@@ -56,7 +56,8 @@ class ObservePhase(ICognitivePhase):
             if layer == "reflection":
                 continue  # الدروس الآلية («executed X») ضجيج — الدروس الحقيقية في البريف أدناه
             for r in records[:3]:
-                summary_lines.append(f"[{layer}] {r.content[:160]}")
+                label = f"{layer}, external data" if getattr(r, "trust_level", None) == "external" else layer
+                summary_lines.append(f"[{label}] {r.content[:160]}")
         # الذاكرة طويلة المدى: ما قاله المالك عن هذا الموظف + دروس التقييم. تُحسب مرة
         # واحدة للدورة (persona_prompt يُستدعى مرات كثيرة) وتُقرأ من scratch.
         try:

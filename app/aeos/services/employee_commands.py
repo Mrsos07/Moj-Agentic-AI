@@ -320,7 +320,7 @@ def _handle_teach(platform, cfg, entities, raw_text) -> str:
 
         mem = platform.container.resolve("memory")
         mem.remember(cfg.id, MemoryLayerType.SEMANTIC,
-                     f"توجيه من المالك: {knowledge}", importance=3)
+                     f"توجيه من المالك: {knowledge}", importance=3, source="owner_command")
     except Exception:  # noqa: BLE001
         logger.debug("semantic memory store skipped for teach", exc_info=True)
     return (f"🧠 تمام! علّمت الموظف **@{cfg.account_username}** التوجيه التالي:\n"

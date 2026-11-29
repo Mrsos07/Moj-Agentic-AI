@@ -45,7 +45,9 @@ class MemoryManager:
         key: Optional[str] = None,
         importance: int = 1,
         metadata: Optional[Dict] = None,
+        source: str = "agent",
     ) -> None:
+        """``source`` (provenance.SOURCES) sets the trust level: web/timeline/tool content is ``external``."""
         authorize_memory([f"employee:{employee_id}"], "remember")
         self._layers[layer].store(
             employee_id,
@@ -55,13 +57,15 @@ class MemoryManager:
                 key=key,
                 importance=importance,
                 metadata=clean(metadata or {}),
+                source=source,
             ),
         )
 
     def learn(self, employee_id: str, lesson: str, importance: int = 3) -> None:
         """Persist a reflection lesson (used by the Learn phase)."""
         self.remember(
-            employee_id, MemoryLayerType.REFLECTION, lesson, importance=importance
+            employee_id, MemoryLayerType.REFLECTION, lesson, importance=importance,
+            source="self_critique",
         )
 
     # ---- read helpers ---------------------------------------------------

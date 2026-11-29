@@ -114,6 +114,11 @@ class WakeScheduler:
                             cfg.id, compute_next_wake(cfg.scheduler, now))
                 if woke:
                     logger.info("scheduled %d due employee(s)", woke)
+                try:
+                    from app.aeos.memory import lifecycle
+                    lifecycle.maybe_sweep()
+                except Exception:  # noqa: BLE001
+                    logger.exception("memory sweep failed")
             except Exception:  # noqa: BLE001
                 logger.exception("scheduler loop error")
             self._stop.wait(self._poll)

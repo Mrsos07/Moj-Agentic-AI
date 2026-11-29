@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Column, Integer, String, DateTime, ForeignKey, Index, Text, Boolean, UniqueConstraint, text
+from sqlalchemy import JSON, Column, Float, Integer, String, DateTime, ForeignKey, Index, Text, Boolean, UniqueConstraint, text
 from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
@@ -258,7 +258,9 @@ class AgentMemory(Base):
     جدول جديد (لا عمود جديد) فيُنشأ تلقائياً بـ ``create_all`` بلا ترحيل.
     """
     __tablename__ = "agent_memories"
-    __table_args__ = (Index("ix_agent_memories_scope_kind", "scope", "kind"),)
+    __table_args__ = (Index("ix_agent_memories_scope_kind", "scope", "kind"),
+                      Index("ix_agent_memories_scope_status_kind", "scope", "status", "kind"),
+                      Index("ix_agent_memories_status_expires", "status", "expires_at"))
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     scope = Column(String(100), nullable=False, index=True)
@@ -272,12 +274,23 @@ class AgentMemory(Base):
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     last_used_at = Column(DateTime, nullable=True)
+    status = Column(String(16), nullable=False, default="ACTIVE", server_default="ACTIVE")
+    status_reason = Column(FreeText(255), nullable=True)
+    source_type = Column(String(32), nullable=False, default="legacy", server_default="legacy")
+    trust_level = Column(String(16), nullable=False, default="derived", server_default="derived")
+    confidence = Column(Float, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    embedding_model = Column(String(120), nullable=True)
+    version = Column(Integer, nullable=False, default=1, server_default="1")
+    supersedes_id = Column(Integer, nullable=True, index=True)
 
 
 class EmployeeMemoryRecord(Base):
     """A single memory item across any memory layer for one employee."""
     __tablename__ = "employee_memories"
-    __table_args__ = (Index("ix_employee_memories_emp_layer_created", "employee_id", "layer", "created_at"),)
+    __table_args__ = (Index("ix_employee_memories_emp_layer_created", "employee_id", "layer", "created_at"),
+                      Index("ix_employee_memories_emp_layer_status", "employee_id", "layer", "status"),
+                      Index("ix_employee_memories_status_expires", "status", "expires_at"))
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     employee_id = Column(String(64), ForeignKey("ai_employees.id"), nullable=False, index=True)
@@ -288,6 +301,15 @@ class EmployeeMemoryRecord(Base):
     embedding = Column(Text, nullable=True)                  # JSON list[float] (optional)
     extra_metadata = Column(Text, nullable=True)             # JSON
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    last_used_at = Column(DateTime, nullable=True)
+    status = Column(String(16), nullable=False, default="ACTIVE", server_default="ACTIVE")
+    status_reason = Column(FreeText(255), nullable=True)
+    source_type = Column(String(32), nullable=False, default="legacy", server_default="legacy")
+    trust_level = Column(String(16), nullable=False, default="derived", server_default="derived")
+    confidence = Column(Float, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    embedding_model = Column(String(120), nullable=True)
 
     def __repr__(self):
         return f"<EmployeeMemory(employee={self.employee_id}, layer={self.layer})>"

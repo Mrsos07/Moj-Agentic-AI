@@ -353,7 +353,7 @@ def _record(cfg, action: str, done: List[Dict[str, Any]]) -> None:
         platform.container.resolve("memory").remember(
             cfg.id, MemoryLayerType.REFLECTION,
             f"بأمر المالك: {ACTIONS[action]['label']} — " + "، ".join(_describe(t) for t in done)[:400],
-            importance=3)
+            importance=3, source="owner_command")
     except Exception:  # noqa: BLE001 - الذاكرة تحسين لا شرط
         logger.debug("x_control memory note failed", exc_info=True)
 

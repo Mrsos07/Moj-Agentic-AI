@@ -1006,6 +1006,29 @@ def add_memory(body: MemoryIn, current_user: User = Depends(get_current_user)) -
     return {"ok": True, "memory": saved}
 
 
+@router.get("/memory/quarantined")
+def quarantined_memory(employee_id: str = "",
+                       current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """ذكريات عُزلت لأنها تتصرّف كتعليمات نظام — للمراجعة قبل إعادتها."""
+    from ..memory import agent_memory as AM
+
+    scope = _memory_scope(current_user, employee_id)
+    return {"ok": True, "scope": scope, "memories": AM.list_by_status([scope], "QUARANTINED")}
+
+
+@router.post("/memory/{memory_id}/{action}")
+def change_memory_status(memory_id: int, action: str, employee_id: str = "",
+                         current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    from ..memory import agent_memory as AM
+
+    status = {"release": "ACTIVE", "quarantine": "QUARANTINED", "archive": "ARCHIVED"}.get(action)
+    if status is None:
+        raise HTTPException(404, "unknown memory action")
+    if not AM.set_status(memory_id, [_memory_scope(current_user, employee_id)], status, f"owner {action}"):
+        raise HTTPException(404, "memory not found in this scope")
+    return {"ok": True, "id": memory_id, "status": status}
+
+
 @router.delete("/memory/{memory_id}")
 def delete_memory(memory_id: int, employee_id: str = "",
                   current_user: User = Depends(get_current_user)) -> Dict[str, Any]:

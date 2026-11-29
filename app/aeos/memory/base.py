@@ -38,6 +38,8 @@ class MemoryRecord:
     importance: int = 1                 # 1..5
     metadata: Dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    source: Optional[str] = None        # provenance.SOURCES key; decides trust_level
+    trust_level: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -47,6 +49,8 @@ class MemoryRecord:
             "importance": self.importance,
             "metadata": self.metadata,
             "created_at": self.created_at.isoformat(),
+            "source": self.source,
+            "trust_level": self.trust_level,
         }
 
 

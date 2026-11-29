@@ -781,7 +781,7 @@ class PublishContentCapability(ICapability):
         context.memory.remember(
             context.config.id, MemoryLayerType.LONG_TERM,
             f"Published post: {text[:200]}", importance=3,
-            metadata={"tweet_url": res.data.get("tweet_url")},
+            metadata={"tweet_url": res.data.get("tweet_url")}, source="agent_action",
         )
         _mark_topic_engaged(context, text)
         _record_trend(context, request)
@@ -1055,7 +1055,7 @@ class BrowseTimelineCapability(ICapability):
             preview = "; ".join(t.get("text", "")[:80] for t in tweets[:3])
             context.memory.remember(
                 context.config.id, MemoryLayerType.WORKING,
-                f"Timeline seen ({len(tweets)} tweets): {preview}", importance=1,
+                f"Timeline seen ({len(tweets)} tweets): {preview}", importance=1, source="x_timeline",
             )
         return CapabilityResult.ok(self.name, count=len(tweets), tweets=tweets)
 
@@ -1127,7 +1127,7 @@ class BrowseXTrendsCapability(ICapability):
             if best:
                 note += f" | participating in: {best['name']} via {best.get('action')}"
             context.memory.remember(
-                context.config.id, MemoryLayerType.WORKING, note, importance=1,
+                context.config.id, MemoryLayerType.WORKING, note, importance=1, source="x_timeline",
             )
         return CapabilityResult.ok(
             self.name, trends=screened, count=len(screened),
@@ -1179,7 +1179,7 @@ class BrowseTopPostsCapability(ICapability):
             preview = "; ".join((t.get("text", "") or "")[:70] for t in posts[:3])
             context.memory.remember(
                 context.config.id, MemoryLayerType.WORKING,
-                f"Top posts seen ({len(posts)}): {preview}", importance=1,
+                f"Top posts seen ({len(posts)}): {preview}", importance=1, source="x_timeline",
             )
         return CapabilityResult.ok(self.name, tweets=posts, count=len(posts))
 
@@ -1252,7 +1252,7 @@ class BrowseSpecialtyNewsCapability(ICapability):
             preview = "; ".join(i["title"][:60] for i in items[:3])
             context.memory.remember(
                 context.config.id, MemoryLayerType.WORKING,
-                f"Specialty news via Playwright ({len(items)}): {preview}", importance=1,
+                f"Specialty news via Playwright ({len(items)}): {preview}", importance=1, source="web",
             )
         return CapabilityResult.ok(self.name, news=items, count=len(items), query=query)
 
@@ -1275,7 +1275,7 @@ class ResearchTopicCapability(ICapability):
             context.memory.remember(
                 context.config.id, MemoryLayerType.SEMANTIC,
                 f"Research on {topic or url}: {summary}", importance=2,
-                metadata={"url": url},
+                metadata={"url": url}, source="web",
             )
             return CapabilityResult.ok(self.name, url=url, summary=summary)
         return CapabilityResult.fail("url is required for research", self.name)
@@ -1317,7 +1317,7 @@ class ReadNotificationsCapability(ICapability):
             preview = "; ".join((m.get("text", "") or "")[:70] for m in mentions[:3])
             context.memory.remember(
                 context.config.id, MemoryLayerType.WORKING,
-                f"Mentions/replies seen ({len(mentions)}): {preview}", importance=1,
+                f"Mentions/replies seen ({len(mentions)}): {preview}", importance=1, source="x_timeline",
             )
         return CapabilityResult.ok(self.name, tweets=mentions, count=len(mentions))
 
@@ -1716,7 +1716,7 @@ class PublishThreadCapability(ICapability):
         context.memory.remember(
             context.config.id, MemoryLayerType.LONG_TERM,
             f"Published post (thread {len(parts)} parts): {head[:200]}", importance=3,
-            metadata={"tweet_url": url, "parts": len(parts)},
+            metadata={"tweet_url": url, "parts": len(parts)}, source="agent_action",
         )
         _mark_topic_engaged(context, " ".join(parts))
         _record_strategy(context, request, url=url, text=head,
@@ -1806,7 +1806,7 @@ class QuotePostCapability(ICapability):
         context.memory.remember(
             context.config.id, MemoryLayerType.LONG_TERM,
             f"Published post (quote): {text[:200]}", importance=3,
-            metadata={"quoted": tweet_url},
+            metadata={"quoted": tweet_url}, source="agent_action",
         )
         output = dict(res.data or {})
         output.setdefault("text", text)
@@ -1886,7 +1886,7 @@ class SchedulePostCapability(ICapability):
         context.memory.remember(
             context.config.id, MemoryLayerType.LONG_TERM,
             f"Scheduled post for {run_at} UTC: {text[:180]}", importance=2,
-            metadata={"event_id": event_id, "run_at": run_at},
+            metadata={"event_id": event_id, "run_at": run_at}, source="agent_action",
         )
         output = dict(res.data or {})
         output.update({"text": text, "run_at": run_at, "event_id": event_id})
@@ -1917,7 +1917,7 @@ class BookmarkPostCapability(ICapability):
             context.memory.remember(
                 context.config.id, MemoryLayerType.SEMANTIC,
                 f"مرجع محفوظ (bookmark): {text[:240]}", importance=2,
-                metadata={"url": tweet_url, "kind": "bookmark"},
+                metadata={"url": tweet_url, "kind": "bookmark"}, source="x_timeline",
             )
         return CapabilityResult.ok(self.name, **(res.data or {}))
 
