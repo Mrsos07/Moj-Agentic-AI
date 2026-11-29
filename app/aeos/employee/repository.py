@@ -232,6 +232,8 @@ class SqlEmployeeRepository(IEmployeeRepository):
                     synchronize_session=False)
             db.query(AgentMemory).filter(AgentMemory.scope == f"employee:{employee_id}").delete(
                 synchronize_session=False)
+            from app.aeos.memory.indexer import enqueue_scope_purge
+            enqueue_scope_purge(db, f"employee:{employee_id}")
             db.delete(row)
             db.commit()
             return True

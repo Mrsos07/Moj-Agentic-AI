@@ -288,6 +288,16 @@
          docker compose exec -T backend python scripts/db_migrate.py current
       افحص /health والدخول والموظفين والجدولة، ثم شغّل scripts/backup.sh للاحتفاظ بـ postgres.dump.
 
+■ ١١ج. فهرس الذاكرة الدلالي (Qdrant)
+
+   ضع QDRANT_API_KEY في .env (openssl rand -hex 32). الخدمة qdrant داخلية بلا منافذ عامة.
+   PostgreSQL هو المصدر؛ Qdrant فهرس يُبنى منه، فلا يدخل في النسخة الاحتياطية. بعد أول إقلاع،
+   أو استعادة نسخة، أو تغيير نموذج التضمين:
+      docker compose exec -T backend python scripts/memory_backfill.py
+      docker compose exec -T backend python scripts/memory_backfill.py --status
+   الأمر قابل للاستئناف (يحفظ مؤشره). عند تعطّل qdrant يبحث الموظفون في PostgreSQL ويُفهرَس ما تراكم
+   عند عودته. بعد تغيير النموذج ونجاح --verify احذف المجموعة القديمة بـ --drop-stale.
+
 ■ ١٢. حل المشاكل الشائعة
 ══════════════════════════
 

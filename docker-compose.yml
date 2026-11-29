@@ -118,6 +118,8 @@ services:
       GRAPHITI_DRIVER: neo4j
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?ضع QDRANT_API_KEY في .env}
     expose: ["8000"]
     # للوصول المباشر من الخادم نفسه فقط (تشخيص) — لا يُفتح للإنترنت
     ports: ["127.0.0.1:${BACKEND_LOCAL_PORT:-8000}:8000"]
@@ -141,6 +143,7 @@ services:
       agent-sandbox: { condition: service_started }
       neo4j: { condition: service_healthy }
       redis: { condition: service_healthy }
+      qdrant: { condition: service_started }
     networks: [moj_network]
     logging: *logging
 
@@ -177,6 +180,27 @@ services:
     networks: [moj_network]
     logging: *logging
 
+  # فهرس الذاكرة الدلالي. PostgreSQL هو المصدر، وهذا فهرس يُعاد بناؤه منه في أي وقت
+  # (python scripts/memory_backfill.py)؛ تعطّله يحوّل البحث إلى PostgreSQL ولا يوقف الموظفين.
+  qdrant:
+    image: qdrant/qdrant:v1.20.2-unprivileged
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?ضع QDRANT_API_KEY في .env}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes: [qdrant_data:/qdrant/storage]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: ${QDRANT_MEMORY_LIMIT:-1g}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks: [moj_network]
+    logging: *logging
+
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
@@ -206,3 +230,4 @@ volumes:
   neo4j_data:
   neo4j_logs:
   redis_data:
+  qdrant_data:

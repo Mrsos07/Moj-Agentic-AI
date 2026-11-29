@@ -15,6 +15,27 @@ from app.db import migrations as MIG
 
 _created: list = []
 
+# Tests never touch the live vector index: Qdrant is MOJ_TEST_QDRANT_URL (unset = disabled, PostgreSQL search only)
+# under a per-run collection prefix that is dropped at exit.
+os.environ["QDRANT_URL"] = os.environ.get("MOJ_TEST_QDRANT_URL", "")
+os.environ["QDRANT_API_KEY"] = os.environ.get("MOJ_TEST_QDRANT_API_KEY", "")
+os.environ["MEMORY_QDRANT_PREFIX"] = f"moj_test_{uuid.uuid4().hex[:10]}"
+os.environ.setdefault("MEMORY_INDEXER", "0")
+
+
+@atexit.register
+def _drop_test_collections() -> None:
+    if not os.environ.get("QDRANT_URL"):
+        return
+    try:
+        from app.aeos.memory.vector_store import QdrantMemoryStore
+
+        st = QdrantMemoryStore()
+        for name in st.list_collections():
+            st.drop(name)
+    except Exception:  # noqa: BLE001 - تنظيف أفضل جهد
+        pass
+
 
 def _pg_admin(url: str) -> Engine:
     return create_engine(make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT")

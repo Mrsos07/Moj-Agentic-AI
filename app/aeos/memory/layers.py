@@ -20,6 +20,7 @@ from app.db.models import EmployeeMemoryRecord
 
 from . import provenance as P
 from .base import IMemoryLayer, MemoryLayerType, MemoryRecord
+from .indexer import LAYERS as INDEXED_LAYERS, enqueue, enqueue_many
 
 
 class WorkingMemory(IMemoryLayer):
@@ -70,6 +71,9 @@ class _SqlMemoryLayer(IMemoryLayer):
                 status=P.QUARANTINED if quarantine else P.ACTIVE, status_reason=quarantine,
             )
             db.add(row)
+            if self.layer_type.value in INDEXED_LAYERS:
+                db.flush()
+                enqueue(db, "layer", row.id)
             db.commit()
         finally:
             db.close()
@@ -121,10 +125,13 @@ class _SqlMemoryLayer(IMemoryLayer):
     def clear(self, employee_id: str) -> None:
         db = self._session_factory()
         try:
-            db.query(EmployeeMemoryRecord).filter(
+            q = db.query(EmployeeMemoryRecord).filter(
                 EmployeeMemoryRecord.employee_id == employee_id,
                 EmployeeMemoryRecord.layer == self.layer_type.value,
-            ).delete()
+            )
+            if self.layer_type.value in INDEXED_LAYERS:
+                enqueue_many(db, "layer", [r[0] for r in q.with_entities(EmployeeMemoryRecord.id)], "delete")
+            q.delete()
             db.commit()
         finally:
             db.close()
@@ -152,6 +159,20 @@ class SemanticMemory(_SqlMemoryLayer):
     layer_type = MemoryLayerType.SEMANTIC
 
     def recall(self, employee_id: str, query: str = "", limit: int = 10) -> List[MemoryRecord]:
+        if query.strip():
+            from . import retrieval
+
+            db = self._session_factory()
+            try:
+                hits = retrieval.search(db, EmployeeMemoryRecord, table="layer", scopes=[f"employee:{employee_id}"],
+                                        query=query, k=limit, layers=[self.layer_type.value], min_relevance=0.15)
+                rows = [r for r, _, _ in hits]
+                records = [self._row_to_record(r) for r in rows]
+                self._touch(db, rows)
+                if records:
+                    return records
+            finally:
+                db.close()
         db = self._session_factory()
         try:
             rows = (

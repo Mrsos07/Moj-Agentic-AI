@@ -260,7 +260,9 @@ class AgentMemory(Base):
     __tablename__ = "agent_memories"
     __table_args__ = (Index("ix_agent_memories_scope_kind", "scope", "kind"),
                       Index("ix_agent_memories_scope_status_kind", "scope", "status", "kind"),
-                      Index("ix_agent_memories_status_expires", "status", "expires_at"))
+                      Index("ix_agent_memories_status_expires", "status", "expires_at"),
+                      Index("ix_agent_memories_fts", text("to_tsvector('simple'::regconfig, content)"),
+                            postgresql_using="gin").ddl_if(dialect="postgresql"))
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     scope = Column(String(100), nullable=False, index=True)
@@ -290,7 +292,9 @@ class EmployeeMemoryRecord(Base):
     __tablename__ = "employee_memories"
     __table_args__ = (Index("ix_employee_memories_emp_layer_created", "employee_id", "layer", "created_at"),
                       Index("ix_employee_memories_emp_layer_status", "employee_id", "layer", "status"),
-                      Index("ix_employee_memories_status_expires", "status", "expires_at"))
+                      Index("ix_employee_memories_status_expires", "status", "expires_at"),
+                      Index("ix_employee_memories_fts", text("to_tsvector('simple'::regconfig, content)"),
+                            postgresql_using="gin").ddl_if(dialect="postgresql"))
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     employee_id = Column(String(64), ForeignKey("ai_employees.id"), nullable=False, index=True)
@@ -313,6 +317,49 @@ class EmployeeMemoryRecord(Base):
 
     def __repr__(self):
         return f"<EmployeeMemory(employee={self.employee_id}, layer={self.layer})>"
+
+
+class MemoryOutbox(Base):
+    """Transactional outbox from the memory tables to the vector index (one row per item, coalesced).
+
+    ``item_key``: ``agent:<id>`` / ``layer:<id>`` for one record, ``scope:<scope>`` to purge a whole scope.
+    ``seq`` grows on every enqueue, so a worker that indexed an older version can't mark a newer one done.
+    """
+    __tablename__ = "memory_outbox"
+    __table_args__ = (UniqueConstraint("item_key", name="uq_memory_outbox_item_key"),
+                      Index("ix_memory_outbox_claim", "status", "available_at"))
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    item_key = Column(String(200), nullable=False)
+    record_table = Column(String(16), nullable=True)
+    record_id = Column(Integer, nullable=True)
+    scope = Column(String(100), nullable=True)
+    op = Column(String(16), nullable=False)                 # upsert | delete | purge_scope
+    status = Column(String(16), nullable=False, default="PENDING", server_default="PENDING")
+    seq = Column(Integer, nullable=False, default=1, server_default="1")
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    available_at = Column(DateTime, nullable=True)
+    lease_until = Column(DateTime, nullable=True)
+    last_error = Column(FreeText(1000), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MemoryIndexState(Base):
+    """One vector collection per embedding model and dimension, with its backfill cursor."""
+    __tablename__ = "memory_index_state"
+
+    name = Column(String(200), primary_key=True)
+    model = Column(String(120), nullable=False)
+    dim = Column(Integer, nullable=False)
+    status = Column(String(16), nullable=False, default="BUILDING", server_default="BUILDING")
+    cursor_agent = Column(Integer, nullable=False, default=0, server_default="0")
+    cursor_layer = Column(Integer, nullable=False, default=0, server_default="0")
+    enqueued = Column(Integer, nullable=False, default=0, server_default="0")
+    started_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    verified_at = Column(DateTime, nullable=True)
 
 
 _ACTIVE_JOB = "status IN ('LEASED', 'RUNNING', 'WAITING')"

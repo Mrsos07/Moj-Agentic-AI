@@ -184,11 +184,18 @@ class AEOSPlatform:
     def start(self) -> None:
         self._workers.start()
         self._scheduler.start()
+        try:
+            from .memory import indexer
+            indexer.start()
+        except Exception:  # noqa: BLE001 - the vector index is an accelerator; PostgreSQL search keeps working
+            logger.exception("memory indexer failed to start")
         logger.info("AEOS platform started")
 
     def stop(self) -> None:
         self._scheduler.stop()
         self._workers.stop()   # durable: drain — لا استلام جديد، ينتظر الجاري ثم يلغيه تعاونياً
+        from .memory import indexer
+        indexer.stop()
 
     @property
     def runtime_mode(self) -> str:

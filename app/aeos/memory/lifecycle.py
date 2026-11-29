@@ -132,6 +132,8 @@ def purge_user(user_id: int, db=None) -> Dict[str, int]:
             synchronize_session=False)
         counts["coordinator_memories"] = db.query(AgentMemory).filter(
             AgentMemory.scope == AM.coordinator_scope(user_id)).delete(synchronize_session=False)
+        from .indexer import enqueue_scope_purge
+        enqueue_scope_purge(db, AM.coordinator_scope(user_id))
         counts["social_accounts"] = db.query(SocialAccount).filter(
             SocialAccount.user_id == user_id).delete(synchronize_session=False)
         counts["x_accounts"] = db.query(XAccount).filter(XAccount.user_id == user_id).delete(
@@ -167,9 +169,10 @@ def sweep(db=None, now: Optional[datetime] = None) -> Dict[str, int]:
     - DELETED (صف بلا محتوى) بعد ``MEMORY_TOMBSTONE_DAYS`` ⇒ يُمحى.
     - ذكريات مالك أو موظف أو محادثة لم تعد موجودة ⇒ DELETED.
     """
-    from app.db.models import AgentMemory, AIEmployee, Conversation, EmployeeMemoryRecord, User
+    from app.db.models import AgentMemory, AIEmployee, Conversation, EmployeeMemoryRecord, MemoryOutbox, User
 
     from . import provenance as P
+    from .indexer import enqueue_many
 
     now = now or datetime.utcnow()
     own = db is None
@@ -177,9 +180,13 @@ def sweep(db=None, now: Optional[datetime] = None) -> Dict[str, int]:
     counts: Dict[str, int] = {}
     try:
         for name, M in (("agent", AgentMemory), ("layer", EmployeeMemoryRecord)):
-            counts[f"{name}_archived"] = db.query(M).filter(
-                M.status == P.ACTIVE, M.expires_at.isnot(None), M.expires_at <= now).update(
-                {M.status: P.ARCHIVED, M.status_reason: "expired", M.updated_at: now}, synchronize_session=False)
+            expired = [r[0] for r in db.query(M.id).filter(
+                M.status == P.ACTIVE, M.expires_at.isnot(None), M.expires_at <= now)]
+            for i in range(0, len(expired), 500):
+                db.query(M).filter(M.id.in_(expired[i:i + 500])).update(
+                    {M.status: P.ARCHIVED, M.status_reason: "expired", M.updated_at: now}, synchronize_session=False)
+            enqueue_many(db, name, expired, "delete")
+            counts[f"{name}_archived"] = len(expired)
             counts[f"{name}_archive_purged"] = db.query(M).filter(
                 M.status == P.ARCHIVED, M.trust_level == "external",
                 M.updated_at < now - timedelta(days=_days("MEMORY_ARCHIVE_RETENTION_DAYS", 180))).delete(
@@ -207,9 +214,14 @@ def sweep(db=None, now: Optional[datetime] = None) -> Dict[str, int]:
                 {AgentMemory.status: P.DELETED, AgentMemory.status_reason: "owner no longer exists",
                  AgentMemory.content: "", AgentMemory.embedding: None, AgentMemory.extra_metadata: "{}",
                  AgentMemory.key: None, AgentMemory.updated_at: now}, synchronize_session=False)
-        counts["layer_orphans_deleted"] = db.query(EmployeeMemoryRecord).filter(
-            EmployeeMemoryRecord.created_at < started,
-            EmployeeMemoryRecord.employee_id.notin_(emps or {""})).delete(synchronize_session=False)
+        enqueue_many(db, "agent", dead, "delete")
+        layer_orphans = db.query(EmployeeMemoryRecord).filter(
+            EmployeeMemoryRecord.created_at < started, EmployeeMemoryRecord.employee_id.notin_(emps or {""}))
+        enqueue_many(db, "layer", [r[0] for r in layer_orphans.with_entities(EmployeeMemoryRecord.id)], "delete")
+        counts["layer_orphans_deleted"] = layer_orphans.delete(synchronize_session=False)
+        counts["outbox_completed_purged"] = db.query(MemoryOutbox).filter(
+            MemoryOutbox.status == "COMPLETED", MemoryOutbox.updated_at < now - timedelta(days=1)).delete(
+            synchronize_session=False)
         db.commit()
         return {k: v for k, v in counts.items() if v}
     except Exception:

@@ -206,8 +206,50 @@
 - The 0007 upgrade classifies existing rows from `meta.source` and leaves content untouched. Downgrade refuses while non-ACTIVE rows exist,
   because the old schema would expose them as active (`MOJ_ALLOW_DESTRUCTIVE_DOWNGRADE=1` drops them).
 - Tests: `verify_memory_lifecycle.py` (migration classification, trust, versions, conflicts, quarantine, consistent delete, sweep, layers, briefs).
-- Phases 2–3 are NOT done yet: Qdrant store, unified embedding pipeline, hybrid RRF retrieval (search still scans the last 400 rows),
-  memory outbox and backfill, tracked Graphiti ingest, context builder with token budgets, durable working memory.
+
+## Memory index: Qdrant + hybrid retrieval (P0-5 phase 2, 2026-11-29, schema `0008_memory_index`)
+- PostgreSQL is the source of truth; Qdrant is a rebuildable index. Qdrant only PROPOSES candidate ids. `retrieval.search` always
+  re-reads the rows from PostgreSQL with the scope, status and TTL filters, so a stale or foreign point can never leak or resurrect a memory.
+- `embeddings.pipeline()` is the only path to vectors. It batches (`MEMORY_EMBED_BATCH`), caches, rate-limits (`MEMORY_EMBED_RPM`) and
+  retries transient errors. It rejects a dimension change within one model, and non-finite values.
+  - Rows store `embedding_model`. A vector is compared only with vectors of the same model; older rows get re-embedded by the indexer.
+- `vector_store.QdrantMemoryStore`:
+  - One collection per model and dimension: `<MEMORY_QDRANT_PREFIX>__<model>__<dim>`.
+  - Stable point ids: uuid5 of `agent:<id>` / `layer:<id>`.
+  - Payload indexes on scope/user_id/employee_id/kind/layer/trust_level/source_type.
+  - Every search filters on the authorized scopes AND the principal's user_id.
+  - After any failure it is "down" for 30 s.
+- `retrieval.search` searches the WHOLE scope; the old "last 400/200 rows" windows are gone. It fuses with RRF (k=60):
+  - Vector candidates come from Qdrant. When Qdrant can't answer, an exact cosine pass runs over the embeddings stored in PG.
+  - Lexical candidates come from PG full-text search: the GIN indexes `ix_*_memories_fts` on `to_tsvector('simple', content)`.
+    The query is an OR of prefix terms with Arabic prefixes (ال/وال/بال/لل), built from word characters only.
+  - Score = 0.55 relevance + 0.15 RRF + importance + recency + hits + trust.
+  - The FTS indexes are declared in the models with `.ddl_if(dialect="postgresql")`, so the autogenerate drift check passes on both dialects.
+- Indexed: `agent_memories` with kinds preference/instruction/fact/decision/person/lesson/event, plus `employee_memories` layers semantic and long_term.
+  `SemanticMemory.recall(query=…)` uses hybrid retrieval; with no hit it falls back to the old term scoring.
+- Transactional outbox `memory_outbox`:
+  - Every write enqueues in the SAME transaction: add, supersede, reinforce, set_status, delete, sweep, layer store/clear,
+    `purge_user` and `repository.delete` (whole-scope purge).
+  - Entries coalesce by `item_key`, and each enqueue bumps `seq`. The indexer marks COMPLETED only if `seq` is unchanged.
+  - Claims use FOR UPDATE SKIP LOCKED with a lease.
+  - Failures back off 5·2ⁿ s and become DEAD after `MEMORY_INDEX_MAX_ATTEMPTS` (8).
+  - While Qdrant or the embedder is unavailable nothing is claimed, so no attempts are burned.
+  - A NEW code path that writes or deletes memory rows MUST enqueue.
+- `indexer.MemoryIndexer` starts and stops with the AEOS platform (`MEMORY_INDEXER=0` disables it).
+  - It reconciles every `MEMORY_RECONCILE_SECONDS` (6 h): missing points are enqueued, stale points deleted, and the collection becomes READY when everything matches.
+- `scripts/memory_backfill.py` builds, verifies and repairs the index:
+  - Plain run = resumable backfill: cursors per table live in `memory_index_state`.
+  - Flags: `--status`, `--verify`, `--reconcile`, `--retry-dead`, `--drop-stale`.
+  - Changing the embedding model creates a new collection. Run the backfill again; the old collection stays until `--drop-stale`.
+- Admin status: `GET /api/aeos/memory-index` (health, outbox counts, where retrieval answered from).
+- Local: container `moj-qdrant` (`qdrant/qdrant:v1.20.2-unprivileged`, volume `moj_qdrant_data`, `127.0.0.1:6333`, API key in `.env` as
+  `QDRANT_URL`/`QDRANT_API_KEY`). Compose: service `qdrant` (internal only, cap_drop ALL, healthcheck through bash `/dev/tcp`, since the image has no curl).
+  Backups don't include Qdrant: after a restore run `scripts/memory_backfill.py --reconcile`.
+- Tests: `app/db/testing` points Qdrant at `MOJ_TEST_QDRANT_URL` (unset = disabled) under a per-run prefix that is dropped at exit.
+  Tests never touch the live index. `verify_memory_index.py`: pipeline, outbox atomicity/coalescing/seq fencing, more than 400 rows,
+  idempotent ids, scope and user filters, status/delete/supersede propagation, Qdrant down ⇒ PG fallback, DLQ, reconcile, model change and backfill resume,
+  layers, employee deletion, and FTS without an embedder.
+- Phase 3 is NOT done yet: tracked Graphiti ingest, a context builder with token budgets, durable working memory, one unified memory API.
 
 ## Pixabay + stock_media
 - `system/mcps/pixabay`: in-process Python port of Unlock-MCP/pixabay-mcp-server (MIT, see

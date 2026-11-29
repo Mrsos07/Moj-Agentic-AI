@@ -396,6 +396,17 @@ def runtime_metrics(current_user: User = Depends(get_current_user)) -> Dict[str,
     return get_platform().runtime_stats()
 
 
+@router.get("/memory-index")
+def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """صحة فهرس الذاكرة: Qdrant، خط التضمين، الطابور الصادر (PENDING/DEAD)، ومصدر نتائج الاسترجاع."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from ..memory import indexer, retrieval
+    from ..memory.vector_store import store
+
+    return {"ok": True, "health": store().health(), "outbox": indexer.outbox_counts(), **retrieval.describe()}
+
+
 # ─────────── هوية X من البرسونا (اسم/بايو/صورة/هيدر) ───────────
 @router.post("/employees/{employee_id}/identity/preview")
 def identity_preview(employee_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:

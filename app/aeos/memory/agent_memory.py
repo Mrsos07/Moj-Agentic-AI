@@ -84,7 +84,6 @@ KIND_LABELS = {"preference": "تفضيل", "instruction": "تعليمة", "fact"
 _DUP_COSINE = 0.9
 _DUP_MIN_LEXICAL = 0.15
 _MAX_CONTENT = 400
-_SCAN_LIMIT = 400
 SHORT_TERM_TURNS = 12      # رسائل حرفية في الموجّه
 _COMPACT_MIN_NEW = 8       # لا نلخّص إلا بعد تراكم رسائل جديدة كافية
 _COMPACT_MAX_MESSAGES = 60  # سقف رسائل كل تحديث للملخّص
@@ -115,14 +114,22 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "")).strip()
 
 
-def _embed(texts: Sequence[str]) -> Optional[List[List[float]]]:
-    try:
-        from app.aeos.employee import topic_intel
+def _embed_one(text: str):
+    """``(vector, model)`` from the unified pipeline, or ``(None, None)``."""
+    from .embeddings import pipeline
 
-        return topic_intel.embed_texts(list(texts))
+    try:
+        emb = pipeline().embed_one(text, retries=1, budget_s=10.0)
     except Exception:  # noqa: BLE001
         logger.debug("memory embeddings unavailable", exc_info=True)
-        return None
+        emb = None
+    return (emb.vectors[0], emb.model) if emb else (None, None)
+
+
+def _index(db, row_id: int, op: str = "upsert") -> None:
+    from .indexer import enqueue
+
+    enqueue(db, "agent", row_id, op)
 
 
 def _cos(a: Sequence[float], b: Sequence[float]) -> float:
@@ -192,7 +199,7 @@ def add(scope: str, content: str, kind: str = "fact", importance: int = 2,
     importance = max(1, min(int(importance or 2), 3 if trust == "external" else 5))
     quarantine = P.suspicious(content, trust)
     M = _model()
-    vec = (_embed([content]) or [None])[0] if kind in LONG_KINDS else None
+    vec, emb_model = _embed_one(content) if kind in LONG_KINDS else (None, None)
     now = datetime.utcnow()
     db = _session()
     try:
@@ -200,8 +207,14 @@ def add(scope: str, content: str, kind: str = "fact", importance: int = 2,
         if key:
             match = db.query(M).filter(M.scope == scope, M.key == key, P.active(M, now)).first()
         elif kind in LONG_KINDS and not quarantine:
-            rows = (db.query(M).filter(M.scope == scope, M.kind.in_(LONG_KINDS), P.active(M, now))
-                    .order_by(M.created_at.desc()).limit(_SCAN_LIMIT).all())
+            from sqlalchemy import func
+
+            from . import retrieval
+            exact = (db.query(M).filter(M.scope == scope, M.kind.in_(LONG_KINDS), P.active(M, now),
+                                        func.lower(M.content) == content.lower()).all())
+            similar = [r for r, _, _ in retrieval.search(db, M, table="agent", scopes=[scope], query=content,
+                                                         k=12, kinds=LONG_KINDS)]
+            rows = list({r.id: r for r in exact + similar}.values())
             dups = [r for r in rows if _near_duplicate(vec, content, r)]
             match = next((r for r in dups if r.content.lower() == content.lower()), None) or (
                 max(dups, key=lambda r: P.TRUST_RANK.get(r.trust_level, 0)) if dups else None)
@@ -224,11 +237,14 @@ def add(scope: str, content: str, kind: str = "fact", importance: int = 2,
                 match.importance = max(match.importance or 1, importance)
                 match.updated_at = now
                 if vec and match.content.lower() == content.lower():
-                    match.embedding = json.dumps(vec)
+                    match.embedding, match.embedding_model = json.dumps(vec), emb_model
+                elif key:
+                    match.embedding, match.embedding_model = None, None
+                _index(db, match.id)
                 db.commit()
                 return {**_row_dict(match), "merged": True}
         row = M(scope=scope, kind=kind, key=key, content=content, importance=importance,
-                embedding=json.dumps(vec) if vec else None,
+                embedding=json.dumps(vec) if vec else None, embedding_model=emb_model if vec else None,
                 extra_metadata=json.dumps(meta, ensure_ascii=False),
                 source_type=source_type, trust_level=trust,
                 confidence=confidence if confidence is not None else default_conf,
@@ -242,7 +258,10 @@ def add(scope: str, content: str, kind: str = "fact", importance: int = 2,
             row.importance = max(match.importance or 1, importance)
             row.hits = match.hits or 0
             match.status, match.status_reason, match.updated_at = P.SUPERSEDED, "replaced by a newer version", now
+            _index(db, match.id, "delete")
         db.add(row)
+        db.flush()
+        _index(db, row.id)
         db.commit()
         db.refresh(row)
         return {**_row_dict(row), "merged": match is not None}
@@ -265,6 +284,7 @@ def set_status(memory_id: int, scopes: Sequence[str], status: str, reason: str =
         row.status, row.status_reason, row.updated_at = status, (reason or None), datetime.utcnow()
         if status == P.ACTIVE:
             row.expires_at = None if row.expires_at and row.expires_at <= datetime.utcnow() else row.expires_at
+        _index(db, row.id)
         db.commit()
         return True
     finally:
@@ -295,6 +315,7 @@ def reinforce(memory_id: int, scope: str, max_importance: int = 4) -> bool:
         row.hits = int(row.hits or 0) + 1
         row.importance = min(int(row.importance or 2) + 1, max_importance)
         row.updated_at = datetime.utcnow()
+        _index(db, row.id)
         db.commit()
         return True
     finally:
@@ -325,6 +346,7 @@ def delete(memory_id: int, scopes: Optional[Iterable[str]] = None) -> bool:
         while row is not None and row.id not in seen:
             seen.add(row.id)
             _tombstone(row, now)
+            _index(db, row.id, "delete")
             row = db.query(M).filter(M.id == row.supersedes_id, M.scope == row.scope).first() \
                 if row.supersedes_id else None
         db.commit()
@@ -334,45 +356,23 @@ def delete(memory_id: int, scopes: Optional[Iterable[str]] = None) -> bool:
 
 
 # ─────────────────────────── read ───────────────────────────
-def _recency(dt: Optional[datetime], half_life_days: float = 30.0) -> float:
-    if not dt:
-        return 0.5
-    age = max((datetime.utcnow() - dt).total_seconds() / 86400.0, 0.0)
-    return 0.5 ** (age / half_life_days)
-
-
 def search(scopes: Sequence[str], query: str, k: int = 6,
            kinds: Sequence[str] = LONG_KINDS, min_relevance: float = 0.22) -> List[Dict[str, Any]]:
-    """استرجاع هجين: صلة (دلالية أو لفظية) + أهمية + حداثة + تكرار استخدام."""
+    """استرجاع هجين على كل ذاكرة النطاقات: متجهات (Qdrant أو PostgreSQL عند تعطله) + نص كامل، بدمج RRF
+    ثم ترتيب بالصلة والأهمية والحداثة والاستخدام والثقة (``retrieval.search``)."""
     authorize_memory(scopes, "search")
     if not scopes or not _norm(query):
         return []
+    from ..security.gateway import current
+    from . import retrieval
+
     M = _model()
+    principal = current.get()
     db = _session()
     try:
-        rows = (db.query(M).filter(M.scope.in_(list(scopes)), M.kind.in_(list(kinds)), P.active(M))
-                .order_by(M.created_at.desc()).limit(_SCAN_LIMIT).all())
-        if not rows:
-            return []
-        qvec = (_embed([_norm(query)[:500]]) or [None])[0]
-        scored = []
-        for r in rows:
-            rel = None
-            if qvec and r.embedding:
-                try:
-                    rel = _cos(qvec, json.loads(r.embedding))
-                except ValueError:
-                    rel = None
-            if rel is None:
-                rel = _lexical(query, r.content)
-            if rel < min_relevance:
-                continue
-            score = (0.6 * rel + 0.15 * (r.importance or 1) / 5
-                     + 0.15 * _recency(r.updated_at or r.created_at)
-                     + 0.10 * min(r.hits or 0, 10) / 10)
-            scored.append((score, r))
-        scored.sort(key=lambda x: x[0], reverse=True)
-        top = scored[:k]
+        top = [(score, r) for r, score, _ in retrieval.search(
+            db, M, table="agent", scopes=scopes, query=_norm(query), k=k, kinds=kinds,
+            min_relevance=min_relevance, user_id=getattr(principal, "user_id", None))]
         now = datetime.utcnow()
         for _, r in top:
             r.hits = (r.hits or 0) + 1
