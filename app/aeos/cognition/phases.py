@@ -50,14 +50,16 @@ class ObservePhase(ICognitivePhase):
     name = "observe"
 
     def run(self, context: "ExecutionContext") -> None:
+        from ..memory.context_builder import Section, build, default_budget
+
         recall = context.memory.recall_all(context.config.id, limit=5)
-        summary_lines: List[str] = []
-        for layer, records in recall.items():
+        layers = Section("layers", "", default_budget("layers", 350))
+        for rank, (layer, records) in enumerate(recall.items()):
             if layer == "reflection":
                 continue  # الدروس الآلية («executed X») ضجيج — الدروس الحقيقية في البريف أدناه
-            for r in records[:3]:
+            for i, r in enumerate(records[:3]):
                 label = f"{layer}, external data" if getattr(r, "trust_level", None) == "external" else layer
-                summary_lines.append(f"[{label}] {r.content[:160]}")
+                layers.add(f"[{label}] {r.content[:160]}", 1.0 - rank / 10 - i / 100)
         # الذاكرة طويلة المدى: ما قاله المالك عن هذا الموظف + دروس التقييم. تُحسب مرة
         # واحدة للدورة (persona_prompt يُستدعى مرات كثيرة) وتُقرأ من scratch.
         try:
@@ -68,9 +70,11 @@ class ObservePhase(ICognitivePhase):
             logger.debug("employee memory brief failed", exc_info=True)
             brief = ""
         context.scratch["memory_brief"] = brief
-        if brief:
-            summary_lines.insert(0, brief)
-        context.scratch["recent_memory_summary"] = "\n".join(summary_lines)
+        text, report = build([Section("brief", "", default_budget("brief", 1500)).add(brief, 1.0, must_keep=True),
+                              layers], total_budget=default_budget("cycle", 1900), dedup_threshold=0.9,
+                             max_line_chars=6000)
+        context.scratch["recent_memory_summary"] = text
+        context.scratch["memory_context_report"] = report
 
         # راجع سجلّ تفاعلاتك المنظّم قبل أن تقرّر: ماذا نشرتَ ورددتَ وأعجبتَ
         # وأعدتَ نشره وتابعتَ — كي تعرف ما شاركت فيه سابقاً ولا تفتح النقاش
@@ -1979,13 +1983,23 @@ class GraphMemoryPhase(ICognitivePhase):
                 "أفضل_ساعات_النشر": [h["hour"] for h in (report.get("best_hours") or [])[:3]],
             }
 
-        self._graph.ingest(
-            context.config.id,
-            episode,
-            name=f"cycle-{context.cycle_id or context.config.runtime_state.cycles_completed}",
-            source_description=f"دورة معرفية لموظف AEOS على {context.config.platform}",
-        )
-        context.scratch["graph_ingested"] = True
+        name = f"cycle-{context.cycle_id or context.config.runtime_state.cycles_completed}"
+        description = f"دورة معرفية لموظف AEOS على {context.config.platform}"
+        if not hasattr(self._graph, "ingest_sync"):
+            self._graph.ingest(context.config.id, episode, name=name, source_description=description)
+            context.scratch["graph_ingested"] = True
+            return
+        # حلقة مُتتبَّعة: PENDING حتى يؤكد Graphiti الاستخراج فعلاً (graph_ingest)، لا «أُرسلت إذن نجحت»
+        from ..memory import graph_ingest
+
+        try:
+            context.scratch["graph_ingest_id"] = graph_ingest.submit(
+                context.config.id, episode, name=name, source_description=description,
+                user_id=getattr(context.config, "user_id", None))
+            context.scratch["graph_ingested"] = "pending"
+        except Exception:  # noqa: BLE001 - الذاكرة لا تُسقط الدورة
+            logger.exception("queueing graph episode failed")
+            context.scratch["graph_ingested"] = False
 
 
 class SavePhase(ICognitivePhase):

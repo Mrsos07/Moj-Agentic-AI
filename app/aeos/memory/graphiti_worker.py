@@ -43,6 +43,7 @@ def main() -> None:
         "recent_facts": store.recent_facts,
         "stats": store.stats,
         "clear": store.clear,
+        "ingest_wait": store.ingest_sync,
     }
 
     stdin = os.fdopen(0, "r", encoding="utf-8", errors="replace")

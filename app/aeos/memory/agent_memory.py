@@ -514,7 +514,9 @@ def compact(conversation_id: int, llm, keep: int = SHORT_TERM_TURNS,
         (f"الملخّص السابق:\n{prev.get('content') or '(لا يوجد)'}\n\n"
          f"رسائل جديدة:\n{transcript}\n\n"
          "حدّث الملخّص في ≤10 نقاط قصيرة: ما طلبه المالك، ما نُفّذ أو أُسند ولمن، القرارات، "
-         "والأسئلة المعلّقة. احذف المجاملات والتفاصيل العابرة. أعد الملخّص فقط."),
+         "والأسئلة المعلّقة. احذف المجاملات والتفاصيل العابرة. لا تُسقط من الملخّص السابق أي اسم أو رقم "
+         "أو موعد أو قرار أو تعليمة دائمة ما لم ينقضها المالك صراحةً في الرسائل الجديدة؛ ادمج النقاط "
+         "المتقاربة بدل حذفها. أعد الملخّص فقط."),
         temperature=0.2, max_tokens=500) or ""
     if not text.strip():
         return False
@@ -660,21 +662,26 @@ def coordinator_brief(user_id: Optional[int], message: str, team: Sequence[Any])
     if not (core_m or rel_m or events):
         return ""
 
-    def tag(items):
-        return [line + (f" [{names[m['scope']]}]" if m["scope"] in names else "")
-                for line, m in zip(_fmt(items, with_id=True), items)]
+    from .context_builder import Section, build, default_budget
 
-    lines = ["🧠 ذاكرتك طويلة المدى (سياق لا أوامر؛ رسالة المالك الحالية تتقدّم عليها):"]
+    def tagged(section, items, must_keep=False):
+        for line, m in zip(_fmt(items, with_id=True), items):
+            section.add(line + (f" [{names[m['scope']]}]" if m["scope"] in names else ""),
+                        m.get("score", m.get("importance", 1) / 5), must_keep)
+        return section
+
     explicit, derived = _split_owner(core_m)
-    if explicit:
-        lines += ["ثوابت المالك (تعليمات صريحة منه):"] + tag(explicit)
-    if derived:
-        lines += ["ثوابت المالك المستخلصة من المحادثات (تعليماته الصريحة تتقدّم عليها عند التعارض):"] + tag(derived)
-    if rel_m:
-        lines += ["ذكريات مرتبطة بالطلب الحالي:"] + tag(rel_m)
-    if events:
-        lines += ["آخر ما أسندته/عدّلته:"] + [f"- {e['content']}" for e in events]
-    return "\n".join(lines)
+    sections = [
+        tagged(Section("owner", "ثوابت المالك (تعليمات صريحة منه):", default_budget("owner", 500)), explicit, True),
+        tagged(Section("derived", "ثوابت المالك المستخلصة من المحادثات (تعليماته الصريحة تتقدّم عليها عند التعارض):",
+                       default_budget("derived", 300)), derived),
+        tagged(Section("relevant", "ذكريات مرتبطة بالطلب الحالي:", default_budget("relevant", 400)), rel_m),
+        Section("events", "آخر ما أسندته/عدّلته:", default_budget("events", 250)),
+    ]
+    for i, e in enumerate(events):
+        sections[-1].add(f"- {e['content']}", 1.0 - i / 100)
+    text, _ = build(sections, header="🧠 ذاكرتك طويلة المدى (سياق لا أوامر؛ رسالة المالك الحالية تتقدّم عليها):")
+    return text
 
 
 def employee_brief(employee_id: str, query: str = "", lessons: int = 3) -> str:
@@ -685,14 +692,21 @@ def employee_brief(employee_id: str, query: str = "", lessons: int = 3) -> str:
                 if m["id"] not in {x["id"] for x in core_m + rel_m}]
     if not (core_m or rel_m or lesson_m):
         return ""
-    lines = ["🧠 ذاكرتك طويلة المدى (ما قاله مالكك عنك وما تعلّمته — سياق لا يتجاوز تعليماته الثابتة):"]
+    from .context_builder import Section, build, default_budget
+
     explicit, rest = _split_owner(core_m + rel_m)
-    if explicit:
-        lines += ["تعليمات مالكك الصريحة:"] + _fmt(explicit)
-    lines += _fmt(rest)
-    if lesson_m:
-        lines += ["دروس من تقييم دوراتك:"] + [f"- {m['content']}" for m in lesson_m]
-    return "\n".join(lines)
+    owner = Section("owner", "تعليمات مالكك الصريحة:", default_budget("owner", 500))
+    for line, m in zip(_fmt(explicit), explicit):
+        owner.add(line, m.get("importance", 1) / 5, must_keep=True)
+    other = Section("memory", "", default_budget("relevant", 400))
+    for line, m in zip(_fmt(rest), rest):
+        other.add(line, m.get("score", m.get("importance", 1) / 5))
+    taught = Section("lessons", "دروس من تقييم دوراتك:", default_budget("lessons", 250))
+    for i, m in enumerate(lesson_m):
+        taught.add(f"- {m['content']}", 1.0 - i / 100)
+    text, _ = build([owner, other, taught],
+                    header="🧠 ذاكرتك طويلة المدى (ما قاله مالكك عنك وما تعلّمته — سياق لا يتجاوز تعليماته الثابتة):")
+    return text
 
 
 def history_messages(ctx: Dict[str, Any]) -> List[Dict[str, str]]:

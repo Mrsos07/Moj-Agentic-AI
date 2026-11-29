@@ -1,19 +1,18 @@
 """
-Concrete memory layers.
+Concrete memory layers — all backed by ``EmployeeMemoryRecord`` in PostgreSQL.
 
-- ``WorkingMemory`` is in-process and ephemeral (lives only for the runtime).
-- The persistent layers share a SQL-backed store (``EmployeeMemoryRecord``),
-  differing only in their ``layer_type`` and recall strategy.
-- ``SemanticMemory`` supports lightweight lexical ranking now and can be upgraded
-  to vector search later without changing the interface.
+- ``WorkingMemory`` is the cycle's scratchpad: rows with a short TTL (``MEMORY_WORKING_TTL_HOURS``), cleared
+  when the cycle is persisted. A worker that dies mid-cycle leaves them in the database, so the cycle resumed
+  on another worker sees the same context; process RAM is never the source.
+- The persistent layers differ only in their ``layer_type`` and recall strategy.
+- ``SemanticMemory`` recall with a query uses hybrid retrieval (``retrieval.search``).
 """
 from __future__ import annotations
 
 import json
-import threading
-from collections import defaultdict
-from datetime import datetime
-from typing import Dict, List
+import os
+from datetime import datetime, timedelta
+from typing import List, Optional
 
 from app.db.database import SessionLocal
 from app.db.models import EmployeeMemoryRecord
@@ -23,29 +22,6 @@ from .base import IMemoryLayer, MemoryLayerType, MemoryRecord
 from .indexer import LAYERS as INDEXED_LAYERS, enqueue, enqueue_many
 
 
-class WorkingMemory(IMemoryLayer):
-    """Ephemeral scratchpad shared within a single runtime (per-process)."""
-
-    layer_type = MemoryLayerType.WORKING
-
-    def __init__(self) -> None:
-        self._store: Dict[str, List[MemoryRecord]] = defaultdict(list)
-        self._lock = threading.RLock()
-
-    def store(self, employee_id: str, record: MemoryRecord) -> None:
-        with self._lock:
-            self._store[employee_id].append(record)
-
-    def recall(self, employee_id: str, query: str = "", limit: int = 10) -> List[MemoryRecord]:
-        with self._lock:
-            items = list(self._store.get(employee_id, ()))
-        return items[-limit:]
-
-    def clear(self, employee_id: str) -> None:
-        with self._lock:
-            self._store.pop(employee_id, None)
-
-
 class _SqlMemoryLayer(IMemoryLayer):
     """Base for persistent layers backed by EmployeeMemoryRecord."""
 
@@ -53,6 +29,9 @@ class _SqlMemoryLayer(IMemoryLayer):
 
     def __init__(self, session_factory=SessionLocal) -> None:
         self._session_factory = session_factory
+
+    def _expiry(self, trust: str) -> Optional[datetime]:
+        return P.expires_at(trust)
 
     def store(self, employee_id: str, record: MemoryRecord) -> None:
         source, trust, confidence = P.classify(record.source)
@@ -67,7 +46,7 @@ class _SqlMemoryLayer(IMemoryLayer):
                 importance=min(record.importance, 3) if trust == "external" else record.importance,
                 extra_metadata=json.dumps(record.metadata, ensure_ascii=False),
                 source_type=source, trust_level=trust, confidence=confidence,
-                expires_at=P.expires_at(trust),
+                expires_at=self._expiry(trust),
                 status=P.QUARANTINED if quarantine else P.ACTIVE, status_reason=quarantine,
             )
             db.add(row)
@@ -135,6 +114,17 @@ class _SqlMemoryLayer(IMemoryLayer):
             db.commit()
         finally:
             db.close()
+
+
+class WorkingMemory(_SqlMemoryLayer):
+    layer_type = MemoryLayerType.WORKING
+
+    def _expiry(self, trust: str) -> Optional[datetime]:
+        try:
+            hours = max(float(os.getenv("MEMORY_WORKING_TTL_HOURS", "24")), 0.1)
+        except ValueError:
+            hours = 24.0
+        return datetime.utcnow() + timedelta(hours=hours)
 
 
 class ConversationMemory(_SqlMemoryLayer):

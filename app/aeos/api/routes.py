@@ -401,10 +401,9 @@ def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[
     """صحة فهرس الذاكرة: Qdrant، خط التضمين، الطابور الصادر (PENDING/DEAD)، ومصدر نتائج الاسترجاع."""
     if not is_admin(current_user):
         raise HTTPException(403, "admin only")
-    from ..memory import indexer, retrieval
-    from ..memory.vector_store import store
+    from ..memory.api import memory_api
 
-    return {"ok": True, "health": store().health(), "outbox": indexer.outbox_counts(), **retrieval.describe()}
+    return {"ok": True, **memory_api.status()}
 
 
 # ─────────── هوية X من البرسونا (اسم/بايو/صورة/هيدر) ───────────
@@ -1015,6 +1014,26 @@ def add_memory(body: MemoryIn, current_user: User = Depends(get_current_user)) -
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True, "memory": saved}
+
+
+@router.get("/memory/search")
+def search_memory(q: str, employee_id: str = "", deep: bool = False,
+                  current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """بحث موحّد في الذاكرة (طويلة المدى + طبقات الموظف + الرسم المعرفي مع deep)، بنطاق المستخدم الموثَّق."""
+    from ..memory.api import memory_api
+
+    scope = _memory_scope(current_user, employee_id)
+    return {"ok": True, "scope": scope,
+            "results": memory_api.recall([scope], q[:500], 10, include_layers=deep, include_graph=deep)}
+
+
+@router.get("/memory/graph-ingest")
+def graph_ingest_status(employee_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """حالة حلقات الرسم المعرفي لموظف: PENDING/PROCESSING/COMPLETED/FAILED."""
+    from ..memory import graph_ingest
+
+    _employee_or_404(employee_id, current_user)
+    return {"ok": True, "employee_id": employee_id, "counts": graph_ingest.counts(employee_id)}
 
 
 @router.get("/memory/quarantined")

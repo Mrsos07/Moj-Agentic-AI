@@ -362,6 +362,35 @@ class MemoryIndexState(Base):
     verified_at = Column(DateTime, nullable=True)
 
 
+class GraphIngest(Base):
+    """One Graphiti episode: PENDING → PROCESSING → COMPLETED | FAILED (retried with backoff in between).
+
+    ``outcome`` records what Graphiti reported (completed / duplicate / empty). ``(employee_id, digest)`` is unique,
+    so the same episode body is queued once per employee.
+    """
+    __tablename__ = "graph_ingest"
+    __table_args__ = (UniqueConstraint("employee_id", "digest", name="uq_graph_ingest_employee_digest"),
+                      Index("ix_graph_ingest_claim", "status", "available_at"),
+                      Index("ix_graph_ingest_employee", "employee_id", "created_at"))
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    employee_id = Column(String(64), nullable=False)
+    user_id = Column(Integer, nullable=True)
+    name = Column(FreeText(200), nullable=False)
+    source_description = Column(FreeText(500), nullable=True)
+    payload = Column(Text, nullable=False)
+    digest = Column(String(64), nullable=False)
+    status = Column(String(16), nullable=False, default="PENDING", server_default="PENDING")
+    outcome = Column(String(16), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    available_at = Column(DateTime, nullable=True)
+    lease_until = Column(DateTime, nullable=True)
+    last_error = Column(FreeText(1000), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+
+
 _ACTIVE_JOB = "status IN ('LEASED', 'RUNNING', 'WAITING')"
 
 

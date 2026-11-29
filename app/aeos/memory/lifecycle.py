@@ -66,6 +66,12 @@ def employee_overview(cfg) -> Dict[str, Any]:
         graph = get_platform().graph_memory.stats(cfg.id) or {}
     except Exception:  # noqa: BLE001 - الرسم اختياري
         logger.debug("graph stats unavailable", exc_info=True)
+    try:
+        from . import graph_ingest
+
+        graph = {**graph, "ingest": graph_ingest.counts(cfg.id)}
+    except Exception:  # noqa: BLE001
+        logger.debug("graph ingest counts unavailable", exc_info=True)
     return {
         "scope": AM.employee_scope(cfg.id),
         "long_term": {"total": sum(long_term.values()), "by_kind": long_term, "by_status": statuses},
@@ -169,7 +175,10 @@ def sweep(db=None, now: Optional[datetime] = None) -> Dict[str, int]:
     - DELETED (صف بلا محتوى) بعد ``MEMORY_TOMBSTONE_DAYS`` ⇒ يُمحى.
     - ذكريات مالك أو موظف أو محادثة لم تعد موجودة ⇒ DELETED.
     """
-    from app.db.models import AgentMemory, AIEmployee, Conversation, EmployeeMemoryRecord, MemoryOutbox, User
+    from sqlalchemy import and_, or_
+
+    from app.db.models import (AgentMemory, AIEmployee, Conversation, EmployeeMemoryRecord, GraphIngest,
+                               MemoryOutbox, User)
 
     from . import provenance as P
     from .indexer import enqueue_many
@@ -180,8 +189,8 @@ def sweep(db=None, now: Optional[datetime] = None) -> Dict[str, int]:
     counts: Dict[str, int] = {}
     try:
         for name, M in (("agent", AgentMemory), ("layer", EmployeeMemoryRecord)):
-            expired = [r[0] for r in db.query(M.id).filter(
-                M.status == P.ACTIVE, M.expires_at.isnot(None), M.expires_at <= now)]
+            q = db.query(M.id).filter(M.status == P.ACTIVE, M.expires_at.isnot(None), M.expires_at <= now)
+            expired = [r[0] for r in (q.filter(M.layer != "working") if name == "layer" else q)]
             for i in range(0, len(expired), 500):
                 db.query(M).filter(M.id.in_(expired[i:i + 500])).update(
                     {M.status: P.ARCHIVED, M.status_reason: "expired", M.updated_at: now}, synchronize_session=False)
@@ -222,6 +231,13 @@ def sweep(db=None, now: Optional[datetime] = None) -> Dict[str, int]:
         counts["outbox_completed_purged"] = db.query(MemoryOutbox).filter(
             MemoryOutbox.status == "COMPLETED", MemoryOutbox.updated_at < now - timedelta(days=1)).delete(
             synchronize_session=False)
+        counts["graph_episodes_purged"] = db.query(GraphIngest).filter(or_(
+            and_(GraphIngest.status == "COMPLETED", GraphIngest.updated_at < now - timedelta(days=7)),
+            and_(GraphIngest.status == "FAILED", GraphIngest.updated_at < now - timedelta(days=30)))).delete(
+            synchronize_session=False)
+        counts["working_expired_deleted"] = db.query(EmployeeMemoryRecord).filter(
+            EmployeeMemoryRecord.layer == "working", EmployeeMemoryRecord.expires_at.isnot(None),
+            EmployeeMemoryRecord.expires_at <= now).delete(synchronize_session=False)
         db.commit()
         return {k: v for k, v in counts.items() if v}
     except Exception:

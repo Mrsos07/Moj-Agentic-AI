@@ -249,7 +249,43 @@
   Tests never touch the live index. `verify_memory_index.py`: pipeline, outbox atomicity/coalescing/seq fencing, more than 400 rows,
   idempotent ids, scope and user filters, status/delete/supersede propagation, Qdrant down ⇒ PG fallback, DLQ, reconcile, model change and backfill resume,
   layers, employee deletion, and FTS without an embedder.
-- Phase 3 is NOT done yet: tracked Graphiti ingest, a context builder with token budgets, durable working memory, one unified memory API.
+
+## Unified memory: tracked graph ingest, durable working memory, context builder (P0-5 phase 3, 2026-11-29, schema `0009_graph_ingest`)
+- `app/aeos/memory/api.py` `memory_api` is the single internal entry point over the four systems:
+  - long-term `agent_memory`, the cycle layers `MemoryManager`, conversations `MemoryService`, and the Graphiti graph.
+  - Methods: remember/remember_layer/forget/set_status/ingest_episode/ingest_status/conversation_context/recall/build_context/status.
+  - The existing modules stay; new code should call `memory_api`.
+  - `recall(include_layers, include_graph)` fuses every origin with RRF. Each item keeps its own `scope` and `origin`.
+  - The graph is asked only about the employees in the authorized scopes; the proxy re-checks ownership.
+  - Wired into the coordinator tool `recall_memory(deep=true)` and `GET /api/aeos/memory/search?q=&employee_id=&deep=`.
+- Graphiti ingest is tracked, not fire-and-forget. `GraphMemoryPhase` queues the episode in `graph_ingest` (`graph_ingest.submit`) and sets
+  `scratch["graph_ingested"] = "pending"` with `graph_ingest_id`. Graph stores without `ingest_sync` (fakes) keep the old direct call.
+  - `GraphIngestWorker` claims one episode at a time (SKIP LOCKED + lease) and binds the episode owner's principal.
+    It calls `ingest_sync`, which WAITS for Graphiti's result (worker op `ingest_wait`).
+  - Outcomes: COMPLETED (completed/duplicate/empty); PENDING with backoff 30·2ⁿ s on failure;
+    FAILED after `GRAPH_INGEST_MAX_ATTEMPTS` (6); "unavailable" releases the episode without burning an attempt.
+  - `retry_failed()` requeues FAILED episodes.
+  - `GraphitiStore` now records the dedup digest only AFTER a successful write. Before, a failed episode was skipped as a "duplicate" forever.
+  - `_add` re-raises, and the proxy's `_call(strict=True)` raises on worker death or an error reply instead of returning a safe default.
+  - `(employee_id, digest)` is unique, so the same body is queued once.
+  - Employee deletion removes its episodes. The sweep purges COMPLETED after 7 days and FAILED after 30.
+  - Owner view: `GET /api/aeos/memory/graph-ingest?employee_id=` and the `graph.ingest` counts in `/memory/overview`.
+  - Limitation kept on purpose: `GraphMemoryPhase` still checks `graph.available` before queueing (so a graph that is disabled can't pile up rows).
+    An episode produced while Neo4j is down is skipped as before; failures AFTER queueing are retried.
+- WorkingMemory is in PostgreSQL (`employee_memories` layer `working`), not process RAM.
+  - TTL `MEMORY_WORKING_TTL_HOURS` (24). It's cleared when the cycle is persisted (`_destroy`).
+  - A worker that dies mid-cycle leaves the rows, so the resumed cycle on another worker sees the same context.
+  - The sweep deletes expired working rows (they're not archived and not indexed).
+- `context_builder.build(sections, header, total_budget)` builds prompt blocks:
+  - Per-section token budgets: `MEMORY_CONTEXT_TOKENS_<SECTION>`, total `MEMORY_CONTEXT_TOKENS_TOTAL` (1500); the estimate is ~3 chars/token.
+  - Cross-section dedup: the higher-priority section wins. Lines that differ in a NUMBER are never merged.
+  - Score order inside a section.
+  - `must_keep` lines (the owner's explicit instructions) are shortened, never dropped. Overflow is reported as «(+N أقل صلة لم تُعرض…)».
+  - Used by `coordinator_brief`, `employee_brief` and `ObservePhase`: budget `cycle` 1900, with the report in `scratch["memory_context_report"]`.
+  - The rolling-summary prompt now forbids dropping names, numbers, dates, decisions or standing instructions from the previous summary.
+- Tests: `verify_memory_context.py` covers the ingest state machine (completed/retry/FAILED/unavailable/duplicate/ownership/principal binding/phase),
+  working memory shared across MemoryManager instances plus TTL sweep, builder budgets/must_keep/dedup/numbers/brief cap, and the unified recall
+  with graph and layers, the cross-tenant denial, and ingest/forget through the API.
 
 ## Pixabay + stock_media
 - `system/mcps/pixabay`: in-process Python port of Unlock-MCP/pixabay-mcp-server (MIT, see

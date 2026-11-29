@@ -559,15 +559,13 @@ class GraphitiStore:
             self.counters["ingest_duplicate"] += 1
             logger.debug("Graphiti ingest skipped (duplicate) for %s", employee_id)
             return None
-        self._last_digest[employee_id] = digest
-        self._save_digests()
         # الرسم على وشك التغيّر ⇒ كل نتيجة بحث محفوظة صارت قديمة
         self._ingest_epoch += 1
         self._search_cache.clear()
 
         kuzu = self._provider != "neo4j"
 
-        async def _add() -> None:
+        async def _add() -> bool:
             async with self._lock():
                 # علامة «كتابة جارية» (Kuzu فقط): إن مات المحرك أصلياً في
                 # المنتصف نكتشفه عند البدء التالي فنحجر الملف بدل حلقة موت
@@ -583,15 +581,37 @@ class GraphitiStore:
                         group_id=employee_id,
                     )
                     self.counters["ingested"] += 1
+                    # البصمة تُسجَّل بعد النجاح فقط: حلقة فشلت تُعاد محاولتها ولا تُعامل كمكرّرة
+                    self._last_digest[employee_id] = digest
+                    self._save_digests()
+                    return True
                 except Exception as exc:  # noqa: BLE001
                     self.counters["ingest_failed"] += 1
                     logger.warning("Graphiti ingest failed: %s", exc)
+                    raise
                 finally:
                     # الوصول إلى هنا يعني أن العملية نجت من الكتابة
                     if kuzu:
                         self._mark_write_end()
 
         return self._submit(_add())
+
+    @_guard_graph
+    def ingest_sync(self, employee_id: str, payload: Union[str, Dict[str, Any]], name: str = "cycle",
+                    source_description: str = "aeos cognitive cycle", timeout: float = 240.0) -> Dict[str, Any]:
+        """أدخل الحلقة وانتظر نتيجتها الفعلية: ``completed`` / ``duplicate`` / ``empty`` / ``unavailable``.
+        فشل الاستخراج أو الكتابة يرفع الاستثناء (المستدعي يعيد المحاولة)."""
+        if not self.available:
+            return {"status": "unavailable"}
+        body, _ = self._episode_body(payload)
+        if not body:
+            return {"status": "empty"}
+        before = self.counters["ingest_duplicate"]
+        fut = self.ingest(employee_id, payload, name=name, source_description=source_description)
+        if fut is None:
+            return {"status": "duplicate" if self.counters["ingest_duplicate"] > before else "unavailable"}
+        fut.result(timeout=timeout)
+        return {"status": "completed"}
 
     def search(self, employee_id: str, query: str, limit: int = 10,
                timeout: float = 25.0) -> List[str]:
@@ -1012,9 +1032,9 @@ class GraphitiStoreProxy:
         logger.info("graphiti worker started (pid=%s)", self._proc.pid)
         return True
 
-    def _call(self, op: str, rpc_timeout: float = 30.0, default: Any = None,
+    def _call(self, op: str, rpc_timeout: float = 30.0, default: Any = None, strict: bool = False,
               **kwargs: Any) -> Any:
-        """طلب/ردّ واحد. موت العامل (انهيار Kuzu) يعيد القيمة الآمنة فوراً."""
+        """طلب/ردّ واحد. موت العامل (انهيار Kuzu) يعيد القيمة الآمنة فوراً — أو يرفع مع ``strict``."""
         from app.aeos.security import gateway
         from app.aeos.security.data import clean
         identity = None
@@ -1045,6 +1065,8 @@ class GraphitiStoreProxy:
                 logger.error("graphiti worker died mid-call (%s op=%s) — "
                              "will respawn on next use", exc, op)
                 self._reap()
+                if strict:
+                    raise RuntimeError(f"graphiti worker died: {exc}") from exc
                 return default
             if not line:
                 code = proc.poll()
@@ -1052,14 +1074,20 @@ class GraphitiStoreProxy:
                     "graphiti worker exited (code=%s) during op=%s — the native "
                     "kuzu crash is contained; respawning on next use", code, op)
                 self._reap()
+                if strict:
+                    raise RuntimeError(f"graphiti worker exited (code={code})")
                 return default
             try:
                 resp = json.loads(line)
             except ValueError:
                 logger.warning("graphiti worker garbled reply for op=%s", op)
+                if strict:
+                    raise RuntimeError("graphiti worker garbled reply")
                 return default
             if not resp.get("ok"):
                 logger.warning("graphiti worker op=%s failed: %s", op, resp.get("error"))
+                if strict:
+                    raise RuntimeError(str(resp.get("error"))[:500])
                 return default
             return resp.get("result", default)
 
@@ -1098,6 +1126,13 @@ class GraphitiStoreProxy:
                source_description: str = "aeos cognitive cycle") -> None:
         self._call("ingest", rpc_timeout=30.0, employee_id=employee_id,
                    payload=payload, name=name, source_description=source_description)
+
+    def ingest_sync(self, employee_id: str, payload: Union[str, Dict[str, Any]], name: str = "cycle",
+                    source_description: str = "aeos cognitive cycle", timeout: float = 240.0) -> Dict[str, Any]:
+        if not self._spawn():
+            return {"status": "unavailable"}
+        return self._call("ingest_wait", rpc_timeout=timeout + 30.0, strict=True, employee_id=employee_id,
+                          payload=payload, name=name, source_description=source_description, timeout=timeout)
 
     def search(self, employee_id: str, query: str, limit: int = 10,
                timeout: float = 25.0) -> List[str]:

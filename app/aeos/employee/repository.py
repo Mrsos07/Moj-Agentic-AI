@@ -218,7 +218,7 @@ class SqlEmployeeRepository(IEmployeeRepository):
         """
         from app.db.models import (
             ActionJournalRecord, AgentMemory, EmployeeMemoryRecord, ExecutionJobRecord, ExecutionLogRecord,
-            TaskCheckpoint,
+            GraphIngest, TaskCheckpoint,
         )
 
         db = self._session_factory()
@@ -227,7 +227,7 @@ class SqlEmployeeRepository(IEmployeeRepository):
             if not row:
                 return False
             for model in (ExecutionLogRecord, EmployeeMemoryRecord, ExecutionJobRecord, TaskCheckpoint,
-                          ActionJournalRecord):
+                          ActionJournalRecord, GraphIngest):
                 db.query(model).filter(model.employee_id == employee_id).delete(
                     synchronize_session=False)
             db.query(AgentMemory).filter(AgentMemory.scope == f"employee:{employee_id}").delete(

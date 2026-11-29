@@ -445,6 +445,8 @@ TOOLS: List[Dict[str, Any]] = [
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string"},
             "include_events": {"type": "boolean", "description": "أضف سجل الإسنادات الأخير"},
+            "deep": {"type": "boolean",
+                     "description": "ابحث أيضاً في معرفة الموظفين ورسمهم المعرفي (أبطأ؛ لأسئلة عن تجاربهم وجمهورهم)"},
         }, "required": ["query"]},
     }},
     {"type": "function", "function": {
@@ -898,6 +900,14 @@ class _Tools:
                                      kinds=AM.LONG_KINDS + ("event",), min_relevance=0.15)}
         if args.get("include_events") or not out["memories"]:
             out["recent_events"] = AM.recent(AM.coordinator_scope(self.user_id), ("event",), 10)
+        if args.get("deep"):
+            from app.aeos.memory.api import memory_api
+
+            related = memory_api.recall(scopes, str(args.get("query") or ""), 8, include_layers=True,
+                                        include_graph=True)
+            out["related_knowledge"] = [{"origin": i["origin"], "scope": i["scope"], "content": i["content"],
+                                         "trust_level": i.get("trust_level")}
+                                        for i in related if i["origin"] != "memory"]
         return out
 
     def forget(self, args):
