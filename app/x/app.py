@@ -763,6 +763,15 @@ def api_health():
     return jsonify({'status': 'healthy', 'service': 'X Suite', 'version': '1.0'}), 200
 
 
+@app.route('/api/browser-pool', methods=['GET'])
+@require_api_token
+def api_browser_pool():
+    """مجمّع المتصفحات: المتصفحات والسياقات النشطة، الذاكرة، الأعطال، p95 التنقّل."""
+    from modules.x_captcha import pool_module
+    pool = pool_module()
+    return jsonify({'success': True, 'enabled': pool.enabled(), 'pool': pool.stats()}), 200
+
+
 @app.route('/api/cookies', methods=['GET'])
 @require_api_token
 def api_cookies():

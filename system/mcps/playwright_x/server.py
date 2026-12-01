@@ -103,11 +103,33 @@ def _failover(fn):
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
-        from app.x.modules.x_captcha import with_proxy_failover
+        from app.x.modules.x_captcha import pool_module, with_proxy_failover
 
-        return with_proxy_failover(fn)(*args, **kwargs)
+        call = with_proxy_failover(fn)
+        pool = pool_module()
+        if not pool.enabled():
+            return call(*args, **kwargs)
+        # على عامل من مجمّع المتصفحات: متصفح مُعاد استخدامه وسياق جديد لهذه القراءة وحدها
+        state = kwargs.get("storage_state_path") or (args[1] if len(args) > 1 else None)
+        wait = float(kwargs.get("lock_timeout") or 0) or None
+        return pool.get().submit(lambda: call(*args, **kwargs), affinity=str(state) if state else None,
+                                 wait=wait, busy_message=_BUSY if wait else None)
 
     return wrapper
+
+
+_BUSY = ("المتصفح مشغول الآن بدورة موظف ذكي (تصفّح/نشر). أعد المحاولة بعد دقيقة، أو أوقف "
+         "الموظف مؤقتاً لتسريع العملية.")
+
+
+def _browser_guard():
+    """قفل المتصفح القديم يُسلسل كل شيء في العملية — المجمّع يحدّ التزامن بنفسه، فلا قفل معه."""
+    import contextlib
+
+    from app.services.x_bridge import browser_lock
+    from app.x.modules.x_captcha import pool_module
+
+    return contextlib.nullcontext() if pool_module().enabled() else browser_lock
 
 
 #: زر شاشة خطأ X («Something went wrong, but don't fret — let's give it another shot.»)
@@ -649,13 +671,12 @@ class PlaywrightXMCP(IMCPServer):
     @_failover
     def _read(self, storage_state_path: str, url: str, limit: int, headless: bool,
               soft: bool = False) -> List[Dict[str, Any]]:
-        from app.services.x_bridge import browser_lock
         from app.x.modules.x_actions import _launch_browser  # reuse chrome-channel launch
 
         seen: Dict[str, Dict[str, Any]] = {}
         # serialize with all other browser automation: sync playwright is not
         # safe to run concurrently across threads and would deadlock the fleet.
-        with browser_lock, _sync_playwright() as pw:
+        with _browser_guard(), _sync_playwright() as pw:
             browser = _launch_browser(pw, headless=headless)
             context = _new_context(browser, storage_state_path,
                                    viewport={"width": 1280, "height": 900})
@@ -703,11 +724,10 @@ class PlaywrightXMCP(IMCPServer):
         account or doesn't surface posts, it returns an empty list instead of
         failing the whole cycle.
         """
-        from app.services.x_bridge import browser_lock
         from app.x.modules.x_actions import _launch_browser
 
         seen: Dict[str, Dict[str, Any]] = {}
-        with browser_lock, _sync_playwright() as pw:
+        with _browser_guard(), _sync_playwright() as pw:
             browser = _launch_browser(pw, headless=headless)
             context = _new_context(browser, storage_state_path,
                                    viewport={"width": 1280, "height": 900})
@@ -755,14 +775,13 @@ class PlaywrightXMCP(IMCPServer):
         ``header_out``: يُملأ برأس الصفحة نفسها (اسم/نبذة/صورة/هيدر) بلا تنقّل إضافي —
         فتبقى بطاقة الموظف مطابقة لهويته على X مع كل قراءة أداء. فشله لا يمس القراءة.
         """
-        from app.services.x_bridge import browser_lock
         from app.x.modules.x_actions import _launch_browser
 
         from app.aeos.employee.strategy import engagement_score
 
         target = f"@{handle.lower()}"
         seen: Dict[str, Dict[str, Any]] = {}
-        with browser_lock, _sync_playwright() as pw:
+        with _browser_guard(), _sync_playwright() as pw:
             browser = _launch_browser(pw, headless=headless)
             context = _new_context(browser, storage_state_path,
                                    viewport={"width": 1280, "height": 1000})
@@ -824,10 +843,12 @@ class PlaywrightXMCP(IMCPServer):
 
         ``lock_timeout`` > 0 لطلب تفاعلي من المالك: يفشل سريعاً برسالة واضحة إن كان
         المتصفح محجوزاً بدورة، بدل انتظار مفتوح حتى تنتهي مهلة الطلب."""
-        from app.services.x_bridge import browser_lock
         from app.x.modules.x_actions import _launch_browser
 
-        slot = _browser_slot(lock_timeout) if lock_timeout > 0 else browser_lock
+        from app.x.modules.x_captcha import pool_module
+
+        pooled = pool_module().enabled()   # المجمّع يطبّق lock_timeout على انتظار العامل
+        slot = _browser_slot(lock_timeout) if lock_timeout > 0 and not pooled else _browser_guard()
         with slot, _sync_playwright() as pw:
             browser = _launch_browser(pw, headless=headless)
             context = _new_context(browser, storage_state_path,
@@ -867,7 +888,6 @@ class PlaywrightXMCP(IMCPServer):
         ``from:<handle>`` في فترات أقدم، لأن التبويبين يعيدان الأحدث فقط: هوية
         مأخوذة من آخر أسبوعين هي «مواضيع المرحلة» لا الشخصية.
         """
-        from app.services.x_bridge import browser_lock
         from app.x.modules.x_actions import _launch_browser
 
         bio_js = r"""
@@ -1072,10 +1092,9 @@ class PlaywrightXMCP(IMCPServer):
     @_failover
     def _read_trends(self, storage_state_path: str, limit: int, headless: bool) -> List[Dict[str, Any]]:
         """Read the account's own Trending tab (what X shows THIS account)."""
-        from app.services.x_bridge import browser_lock
         from app.x.modules.x_actions import _launch_browser
 
-        with browser_lock, _sync_playwright() as pw:
+        with _browser_guard(), _sync_playwright() as pw:
             browser = _launch_browser(pw, headless=headless)
             context = _new_context(browser, storage_state_path,
                                    viewport={"width": 1280, "height": 900})

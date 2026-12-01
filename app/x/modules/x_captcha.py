@@ -38,6 +38,7 @@ sync_playwright = _browser.sync_playwright
 launch_browser = _browser.launch_browser
 goto = _browser.goto
 ProxyRouteError = _browser.ProxyRouteError
+pool_module = _browser.pool_module
 with_proxy_failover = _browser.with_proxy_failover
 
 

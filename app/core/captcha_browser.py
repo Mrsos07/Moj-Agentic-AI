@@ -68,8 +68,26 @@ def _stealth_module():
 
 
 _stealth = _stealth_module()
-#: نقطة الدخول الوحيدة لمتصفح X: ``with sync_playwright() as p: browser = launch_browser(p, headless)``
-sync_playwright = _stealth.sync_playwright
+
+
+def pool_module():
+    """مجمّع المتصفحات (``browser_pool``) — نسخة واحدة لكل العملية مهما كان مسار الاستيراد."""
+    name = "moj_browser_pool"
+    mod = sys.modules.get(name)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name("browser_pool.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+def sync_playwright():
+    """نقطة الدخول الوحيدة لمتصفح X: ``with sync_playwright() as p: browser = launch_browser(p, headless)``.
+    على عامل المجمّع يُعاد مشغّل العامل الدائم (لا يُوقَف عند الخروج)، وإلا مشغّل جديد كما كان."""
+    if pool_module().on_worker() is not None:
+        return pool_module().worker_playwright()
+    return _stealth.sync_playwright()
 
 
 class ProxyRouteError(RuntimeError):
@@ -85,9 +103,15 @@ def goto(page, url: str, **kwargs):
     لتعيد ``with_proxy_failover`` العملية مرة واحدة بالجلسة الجديدة.
     """
     first = (getattr(page, "url", "") or "about:blank") == "about:blank"
+    started = time.monotonic()
     try:
-        return _stealth.goto(page, url, **kwargs)
+        response = _stealth.goto(page, url, **kwargs)
+        if pool_module()._pool:
+            pool_module().get().record_nav(time.monotonic() - started, True)
+        return response
     except Exception as e:  # noqa: BLE001
+        if pool_module()._pool:
+            pool_module().get().record_nav(time.monotonic() - started, False)
         msg = str(e)
         try:
             scope = getattr(page.context, "_moj_proxy_scope", None)
@@ -658,8 +682,12 @@ def launch_proxy_kwargs() -> Dict[str, Any]:
 
 
 def launch_browser(p, headless: bool = True):
-    """Chrome الخفي (``stealth_browser.launch``) مع بروكسي الإطلاق — لكل مسارات X."""
-    return _stealth.launch(p, headless, proxy=launch_proxy_kwargs().get("proxy"))
+    """Chrome الخفي (``stealth_browser.launch``) مع بروكسي الإطلاق — لكل مسارات X. على عامل المجمّع
+    يُعاد متصفح العامل المُعاد استخدامه، و``close()`` يغلق سياقات هذه المهمة فقط."""
+    proxy = launch_proxy_kwargs().get("proxy")
+    if pool_module().on_worker() is not None:
+        return pool_module().lease_browser(headless, proxy)
+    return _stealth.launch(p, headless, proxy=proxy)
 
 
 def cloudflare_clearance(page_url: str, proxy: str = "", *, log: Optional[_LOG] = None,

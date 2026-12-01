@@ -216,7 +216,14 @@ services:
     environment:
       <<: *app_env
       MOJ_ROLES: browser
+      # مجمّع المتصفحات (app/core/browser_pool.py): كل متصفح ≈ 650-700MB تحت الحمل (قيس 2026-12-01)،
+      # فارفع BROWSER_MEMORY_LIMIT مع BROWSER_POOL_SIZE: الحجم × 0.7GB + 0.6GB للعملية
+      BROWSER_POOL_SIZE: ${BROWSER_POOL_SIZE:-2}
+      BROWSER_MAX_RSS_MB: ${BROWSER_MAX_RSS_MB:-1200}
+      BROWSER_TASK_TIMEOUT_SECONDS: ${BROWSER_TASK_TIMEOUT_SECONDS:-600}
     expose: ["5789", "5000"]
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
     volumes:
       - moj_data:/app/data
       - moj_cookies:/app/app/x/cookies                       # جلسات X (حساسة)

@@ -27,8 +27,20 @@ def _browser_lock():
         return None
 
 
+def _affinity(args, kwargs):
+    """مفتاح الجلسة (ملف كوكيز الحساب) — يفضّل العامل الذي خدم الحساب آخر مرة متى كان متفرغاً."""
+    value = kwargs.get("storage_state_path") or (args[0] if args else None)
+    return str(value) if isinstance(value, (str, bytes)) or hasattr(value, "__fspath__") else None
+
+
 def run_sync(fn, *args, **kwargs):
-    """ينفّذ ``fn`` ويضمن ألا تكون داخل event loop."""
+    """ينفّذ ``fn`` على عامل من مجمّع المتصفحات (``BROWSER_POOL=1``، الافتراضي)، وإلا كما كان:
+    خيط مستقل داخل event loop مع قفل المتصفح المشترك."""
+    from .x_captcha import pool_module
+
+    pool = pool_module()
+    if pool.enabled():
+        return pool.get().submit(lambda: fn(*args, **kwargs), affinity=_affinity(args, kwargs))
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:

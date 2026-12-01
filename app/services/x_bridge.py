@@ -387,10 +387,22 @@ def _api_call(method: str, endpoint: str, **kwargs) -> Dict[str, Any]:
     kwargs.setdefault("headers", _HEADERS)
 
     needs_lock = any(endpoint.startswith(e) for e in _BROWSER_ENDPOINTS)
-    if needs_lock:
+    if needs_lock and os.getenv("BROWSER_POOL", "1").strip().lower() in ("0", "false", "off", "no"):
+        # بلا مجمّع: متصفح واحد في كل لحظة كما كان. معه: X Suite يحدّ التزامن (BROWSER_POOL_SIZE)
+        # وحاجز «browser» يحدّه من هذه العملية
         with browser_lock:
             return _request_with_revive(method, url, **kwargs)
+    if needs_lock:
+        from app.core import bulkheads
+
+        with bulkheads.get("browser")():
+            return _request_with_revive(method, url, **kwargs)
     return _request_with_revive(method, url, **kwargs)
+
+
+def browser_pool_stats() -> Dict[str, Any]:
+    """مقاييس مجمّع متصفحات X Suite (العملية التي تشغّل متصفحات X)."""
+    return _request_with_revive("GET", f"{XSUITE_BASE_URL}/api/browser-pool", timeout=10, headers=_HEADERS)
 
 
 def _request_with_revive(method: str, url: str, **kwargs) -> Dict[str, Any]:

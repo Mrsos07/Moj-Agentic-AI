@@ -433,6 +433,22 @@ def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[
     return {"ok": True, **memory_api.status()}
 
 
+@router.get("/browser-pool")
+def browser_pool_status(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """مجمّع المتصفحات: مجمّع X Suite (النشر/التفاعل) ومجمّع هذه العملية (قراءات playwright_x)،
+    مع المتصفحات والسياقات النشطة، الذاكرة والواصفات، معدل الأعطال، وp50/p95 للتنقّل والمهام."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core.captcha_browser import pool_module
+    from app.services import x_bridge
+
+    try:
+        xsuite = x_bridge.browser_pool_stats()
+    except Exception as e:  # noqa: BLE001 - X Suite متوقف لا يُسقط اللوحة
+        xsuite = {"success": False, "error": str(e)[:200]}
+    return {"ok": True, "xsuite": xsuite, "local": pool_module().stats()}
+
+
 # ─────────── هوية X من البرسونا (اسم/بايو/صورة/هيدر) ───────────
 @router.post("/employees/{employee_id}/identity/preview")
 def identity_preview(employee_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:

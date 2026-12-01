@@ -1026,6 +1026,42 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## Browser pool (P0-8, 2026-12-01): reused browsers, one context per task — `app/core/browser_pool.py`
+- Every X browser task (`sync_bridge.run_sync` → all `@sync_safe` X functions, and `playwright_x` reads via `_failover`)
+  runs on a pool worker thread. Each worker owns ONE Playwright driver + ONE browser process, reused across tasks.
+  - Inside a task, `captcha_browser.sync_playwright()`/`launch_browser()` return the worker's driver/browser
+    (`PooledBrowser`); its `close()` closes only that task's contexts. The X modules did not change.
+  - Isolation is the context: each task's context has its own cookies/storage, and all are closed when it ends.
+  - Sync Playwright is thread-bound: never hand a pooled browser to another thread. A nested X call on a worker runs inline.
+- Limits (env, all in `.env.docker.example`): `BROWSER_POOL_SIZE` (2; capped to `CLOAKBROWSER_MAX_SESSIONS` with cloak),
+  task timeout, queue wait (`PoolSaturated`), max pages per context, max lifetime/tasks per browser, idle close,
+  max RSS/FDs per worker. CPU/RAM are compose limits; the browser container has `nofile` 65536.
+  - Task timeout kills that worker's browser processes (psutil) so the stuck task fails on its own thread.
+  - Crashed/disconnected browsers are recycled before the next task. Affinity prefers the worker that served the
+    same cookie file if it is idle.
+- The old `x_bridge.browser_lock` (one browser per process) is only used with `BROWSER_POOL=0`. With the pool,
+  backend → X Suite browser requests go through the `browser` bulkhead.
+- Process attribution: a worker's browsers are the direct children of ITS driver process (driver starts serialized).
+  The first version diffed process trees during concurrent launches: it counted other workers' Chromes
+  (37 GB «RSS» on a 31 GB box), recycled every browser for «memory», and reuse never happened.
+- Metrics: `GET /api/aeos/browser-pool` (admin; X Suite pool via `/api/browser-pool` + local pool) — active
+  browsers/contexts, RSS, FDs, crash rate, p50/p95 of nav/task/launch/queue, recycle reasons.
+- Egress stays `app/aeos/security/browser.restrict`: https only, x.com/twitter.com/twimg.com hosts only, no userinfo,
+  port 443, 4096 requests per context, downloads off, service workers blocked. Cookies stay Fernet-sealed
+  and bound to the account name (`sealed.load_browser_state`).
+- Measured 2026-12-01 on this node (24 CPU, 31 GB, Patchright Chrome, local 200 KB page, 5 navs/task), with
+  `scripts/browser_load_test.py`:
+
+  | N | wave 1 (launch) | wave 2 (reuse) | nav p95 | RSS peak | errors |
+  |---|---|---|---|---|---|
+  | 10 | 10.8 s | 1.1 s | 0.25 s | 6.8 GB | 0 |
+  | 20 | 24.0 s | 3.2 s | 0.77 s | 14.0 GB | 0 |
+  | 40 | 55.2 s | 9.8 s | 1.67 s | 25.7 GB | 0 |
+
+  That is ≈650–700 MB per session, so memory is the limit, not CPU. Real X pages are heavier.
+  An 8 vCPU / 16 GB VPS should not be planned beyond ~15 sessions without measuring.
+  Tests: `verify_browser_pool.py`.
+
 ## CloakBrowser is the default X browser where it runs (2026-12-01)
 - `stealth_browser.engine()` order: `cloak` (CloakBrowser 0.7.3, Chromium 158 with C++ fingerprint patches) → `patchright` → `playwright`.
   - `cloak` needs `CLOAKBROWSER_LICENSE_KEY` (in `.env`, never committed) AND the binary must pass a `chrome --version` probe.
