@@ -674,3 +674,32 @@ class DistributedLock(Base):
     owner = Column(String(120), nullable=True)
     token = Column(Integer, nullable=False, default=0, server_default="0")
     expires_at = Column(DateTime, nullable=True)
+
+
+class LLMUsage(Base):
+    """سجل كل نداء LLM عبر البوابة: الرموز، التكلفة التقديرية والفعلية، الزمن، النتيجة، والمالك/الوكيل/الدورة.
+    الميزانيات اليومية (عامة/مستأجر/وكيل) مجاميع على هذا السجل، فتطبّقها كل العمليات على الإنفاق نفسه."""
+    __tablename__ = "llm_usage"
+    __table_args__ = (Index("ix_llm_usage_created", "created_at"),
+                      Index("ix_llm_usage_user_created", "user_id", "created_at"),
+                      Index("ix_llm_usage_agent_created", "agent_id", "created_at"))
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    created_at = Column(DateTime, nullable=False)
+    provider = Column(String(40), nullable=False)
+    model = Column(String(160), nullable=False)
+    task = Column(String(40), nullable=False)
+    user_id = Column(Integer, nullable=True)
+    agent_id = Column(String(64), nullable=True)
+    cycle_id = Column(String(64), nullable=True)
+    prompt_tokens = Column(Integer, nullable=False)
+    completion_tokens = Column(Integer, nullable=False)
+    estimated_cost_usd = Column(Float, nullable=False)
+    actual_cost_usd = Column(Float, nullable=True)
+    latency_ms = Column(Integer, nullable=False)
+    status = Column(String(24), nullable=False)
+    attempts = Column(Integer, nullable=False)
+    fallback_from = Column(String(160), nullable=True)
+    cached = Column(Boolean, nullable=False)
+    output_chars = Column(Integer, nullable=False)
+    error = Column(String(300), nullable=True)

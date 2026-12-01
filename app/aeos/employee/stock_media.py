@@ -192,16 +192,16 @@ def _vision_ok(text: str, cand: Dict[str, Any]) -> Optional[bool]:
         frame = ("This is ONE frame (thumbnail) of a short stock video clip: judge whether the clip is the "
                  "same kind of scene/event as the post, not whether this single frame shows every detail. "
                  if cand.get("kind") == "video" else "")
-        r = OpenAI(**ep.client_kwargs(), timeout=45).chat.completions.create(
-            model=ep.model, temperature=0, max_tokens=120,
-            messages=[{"role": "system", "content": (
+        from app.core import llm_gateway as GW
+
+        r = GW.chat(ep, task="media_check", temperature=0, max_tokens=120, timeout=45, messages=[{"role": "system", "content": (
                 "You check stock media for a news post on X. Reply JSON only: "
                 '{"match": true|false, "reason": "short"}. ' + frame + "match=true ONLY if the media literally "
                 "shows the post's subject (same kind of object/event/place) and would not mislead a reader: "
                 "no fantasy/sci-fi, no unrelated country's flag or symbols, no staged concept art.")},
                 {"role": "user", "content": [
                     {"type": "text", "text": f"Post: {text[:500]}"},
-                    {"type": "image_url", "image_url": {"url": preview, "detail": "low"}}]}])
+                    {"type": "image_url", "image_url": {"url": preview, "detail": "low"}}]}]).raw
         m = re.search(r"\{.*\}", r.choices[0].message.content or "", re.S)
         return bool(json.loads(m.group(0)).get("match")) if m else None
     except Exception as exc:  # noqa: BLE001

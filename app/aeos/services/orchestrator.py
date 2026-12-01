@@ -1428,7 +1428,23 @@ def _client(user_id: Optional[int] = None):
         return None, None
     from openai import OpenAI
 
-    return OpenAI(**endpoint.client_kwargs(), timeout=60), endpoint.model
+    return _GatewayClient(endpoint, OpenAI(**endpoint.client_kwargs(), timeout=60)), endpoint.model
+
+
+class _GatewayClient:
+    """``client.chat.completions.create(...)`` كما يستدعيه ``_loop``، لكن عبر بوابة LLM (ميزانيات، حدود، قاطع،
+    إعادة محاولة، سجل التكلفة). اقتراح أداة لا أثر خارجياً له بذاته — التنفيذ بعده يمر بالموافقات — فإعادته آمنة."""
+
+    def __init__(self, endpoint, client) -> None:
+        self._endpoint, self._client = endpoint, client
+        self.chat = self
+        self.completions = self
+
+    def create(self, *, model=None, messages, max_tokens=None, temperature=None, **extra):
+        from app.core import llm_gateway as GW
+
+        return GW.chat(self._endpoint, messages, task="coordinator", max_tokens=max_tokens,
+                       temperature=temperature, extra=extra, client=self._client).raw
 
 
 #: رسالة «نداء فقط» (@الموظف بلا نص) — يرحّب الموظف ويقترح بدل أن يُعامل كأمر

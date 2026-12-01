@@ -352,6 +352,10 @@ class RuntimeManager(IRuntimeManager):
         # ثالثاً: نموذج هذا الموظف بعينه إن اختاره المالك من بطاقته (يتقدّم على نموذج الموظفين العام)
         owner_token = LLM_OWNER.set((getattr(config, "user_id", None), "employee",
                                      (config.business_rules or {}).get("llm")))
+        from app.core.llm_gateway import CALLER
+
+        # كل نداء LLM في الدورة يُنسب لهذا الموظف ولهذه الدورة في سجل التكلفة وميزانية الوكيل
+        caller_token = CALLER.set({"agent": str(employee_id), "cycle": str(cycle_id)[:64]})
         try:
             report = cycle.run(context)
         except Exception as exc:  # noqa: BLE001
@@ -359,6 +363,7 @@ class RuntimeManager(IRuntimeManager):
             report = {"cycle_id": cycle_id, "employee_id": employee_id, "error": str(exc)}
         finally:
             LLM_OWNER.reset(owner_token)
+            CALLER.reset(caller_token)
 
         if budget is not None:
             report["runtime"] = self._runtime_outcome(report, budget, lease)

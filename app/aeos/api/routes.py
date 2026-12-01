@@ -433,6 +433,20 @@ def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[
     return {"ok": True, **memory_api.status()}
 
 
+@router.get("/llm-usage")
+def llm_usage(hours: float = 24.0, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """FinOps: نداءات LLM ورموزها وتكلفتها التقديرية/الفعلية حسب النموذج والوكيل والمستأجر والمهمة، p50/p95 للزمن،
+    معدلات الخطأ والردود الفارغة، القواطع، وإنفاق اليوم مقابل الميزانيات. المشرف يرى الكل، والمستخدم نفسه فقط."""
+    from app.core import llm_gateway as GW
+
+    data = GW.stats(hours=max(1.0, min(float(hours), 24 * 31)))
+    if not is_admin(current_user):
+        mine = str(current_user.id)
+        data = {"window_hours": data["window_hours"], "mine": data["by_tenant"].get(mine, {}),
+                "budgets": {k: v for k, v in data["budgets"].items() if k == "tenant"}}
+    return {"ok": True, **data}
+
+
 @router.get("/realtime")
 def realtime_status(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """البث اللحظي: الصندوق الصادر الدائم (العمق، الاحتفاظ، آخر seq)، كل مستمع في هذه النسخة (التأخر p95/p99،

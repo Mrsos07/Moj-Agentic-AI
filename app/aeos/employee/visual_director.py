@@ -232,16 +232,17 @@ def review(image_path: str, brief: Dict[str, Any]) -> Dict[str, Any]:
         ep = resolve_llm()
         if not ep.available:
             return {"ok": True, "severe": False, "issues": [], "score": None, "skipped": "no llm"}
-        client = OpenAI(**ep.client_kwargs(), timeout=60)
-        r = client.chat.completions.create(
-            model=ep.model, temperature=0, max_tokens=300,
+        from app.core import llm_gateway as GW
+
+        r = GW.chat(
+            ep, task="image_review", temperature=0, max_tokens=300, timeout=60,
             messages=[{"role": "system", "content": _REVIEW_SYSTEM},
                       {"role": "user", "content": [
                           {"type": "text", "text": "Brief: " + json.dumps(
                               {k: brief.get(k) for k in ("concept", "subject", "setting", "style")},
                               ensure_ascii=False)},
                           {"type": "image_url", "image_url": {"url": _image_data_url(image_path), "detail": "low"}},
-                      ]}])
+                      ]}]).raw
         raw = (r.choices[0].message.content or "").strip()
         m = re.search(r"\{.*\}", raw, re.S)
         data = json.loads(m.group(0)) if m else {}

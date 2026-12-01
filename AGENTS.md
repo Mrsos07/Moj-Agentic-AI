@@ -1026,6 +1026,43 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## LLM gateway and FinOps (P1-10, 2026-12-01, schema 0012_llm_usage) — `app/core/llm_gateway.py`
+- `resolve_llm()` still decides WHICH endpoint/key. `llm_gateway.chat(endpoint, messages, task=…)` decides HOW.
+  Every chat call goes through it:
+  - `OpenAICompatibleLLMProvider` (all cycle phases)
+  - the coordinator's tool loop (`orchestrator._GatewayClient`)
+  - `stock_media`, `visual_director`, `ai_service`
+- NEVER call `client.chat.completions.create` directly in new code.
+- Not yet through it: the identity child process (`app/identity/services/gemini_service.py`, separate process,
+  requests) and the provider key probe in `llm_catalog.test`.
+- `llm_usage` ledger: one row per attempt.
+  - Contents: tokens, estimated cost (catalog price or `LLM_PRICE_IN/OUT_PER_M`), actual cost (OpenRouter
+    `usage.cost`, requested via `extra_body.usage.include`), latency, status (ok/empty/error/rate_limited/
+    budget/cached), attempts, fallback_from, user/agent/cycle/task.
+  - Agent/cycle come from `llm_gateway.CALLER`, set by `manager._run_cycle_locked`; user comes from `LLM_OWNER`.
+- Daily budgets: `LLM_BUDGET_{GLOBAL,TENANT,AGENT}_DAILY_{USD,TOKENS}`, summed from the ledger, so all processes
+  share them.
+  - The check happens before the call, so the call that crosses the line completes.
+  - `LLMBudgetExceeded` is a `BudgetExceeded` and propagates from the provider; other provider errors still
+    return "" as before.
+  - The per-cycle budget is unchanged (`runtime/budget.py`).
+- Per-process limits: `LLM_RPM`/`LLM_TPM`/`LLM_TENANT_RPM` raise `LLMRateLimited` after `LLM_RATE_WAIT_SECONDS`.
+  Concurrency stays the `llm` bulkhead.
+- Routing and caps:
+  - `LLM_ROUTE_<TASK>` re-routes only the SYSTEM default model, never a user/employee choice.
+  - `LLM_FALLBACK_MODELS` is the fallback chain.
+  - Breaker per provider/model: `LLM_BREAKER_FAILURES` 5, `LLM_BREAKER_OPEN_SECONDS` 30, then one half-open trial.
+  - Retries only on 429/5xx/408/timeouts, with backoff + jitter + Retry-After (`LLM_MAX_RETRIES` 2).
+  - `idempotent=False` never retries or falls back.
+  - `LLM_TIMEOUT_SECONDS` 60 and `LLM_MAX_OUTPUT_TOKENS` 4096 apply to every call.
+- Cache: opt-in (`cache_ttl`), temperature 0 only, keyed by user (never shared across tenants).
+- Report: `GET /api/aeos/llm-usage?hours=24` — by model/agent/tenant/task, p50/p95 latency, error/empty rate,
+  breakers, today's spend vs budgets. Admin sees all; a user sees only their own.
+- Verified:
+  - `verify_llm_gateway.py` (fake provider, real PG ledger) passes.
+  - One real OpenRouter call through the gateway: 13+5 tokens, actual $0.0000322 vs estimated $0.000028,
+    1.86 s, on `openai/gpt-5.4-mini`.
+
 ## Realtime events and Redis (P1-9, 2026-12-01)
 - The distributed event bus is PostgreSQL, not Redis Pub/Sub: replayable events (`assistant_message`, `error`)
   and anything over 7 KB go to `realtime_outbox` (per-user seq under an advisory lock = commit order).

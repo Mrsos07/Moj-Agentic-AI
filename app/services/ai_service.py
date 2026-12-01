@@ -56,13 +56,12 @@ class AIService:
         messages.append({"role": "user", "content": clean(user_message)})
 
         try:
-            response = await self.client.chat.completions.create(
-                model=self._endpoint.model,
-                messages=messages,
-                max_tokens=self._endpoint.max_tokens,
-                temperature=self._endpoint.temperature,
-            )
-            return clean(response.choices[0].message.content)
+            import asyncio
+
+            from app.core import llm_gateway as GW
+
+            res = await asyncio.to_thread(GW.chat, self._endpoint, messages, task="chat_fallback")
+            return clean(res.text)
         except Exception as e:
             error_str = str(e)
             print(f"[AIService] Fallback error: {error_str[:200]}")
@@ -81,20 +80,19 @@ class AIService:
             if len(self.conversation_history) > 20:
                 self.conversation_history = self.conversation_history[-20:]
 
-            response = await self.client.chat.completions.create(
-                model=self._endpoint.model,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": "أنت مساعد ذكي متخصص في إدارة وسائل التواصل الاجتماعي والأتمتة. تتحدث العربية بطلاقة وتساعد المستخدمين في مهامهم."
-                    },
-                    *self.conversation_history
-                ],
-                max_tokens=self._endpoint.max_tokens,
-                temperature=self._endpoint.temperature
-            )
+            import asyncio
 
-            assistant_message = response.choices[0].message.content
+            from app.core import llm_gateway as GW
+
+            res = await asyncio.to_thread(GW.chat, self._endpoint, [
+                {
+                    "role": "system",
+                    "content": "أنت مساعد ذكي متخصص في إدارة وسائل التواصل الاجتماعي والأتمتة. تتحدث العربية بطلاقة وتساعد المستخدمين في مهامهم."
+                },
+                *self.conversation_history
+            ], task="chat_assistant")
+
+            assistant_message = res.text
 
             self.conversation_history.append({
                 "role": "assistant",
