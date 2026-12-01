@@ -60,6 +60,9 @@ pillow==12.1.0
 playwright==1.64.0
 # متصفح X الخفي (app/core/stealth_browser.py): Playwright مُرقَّع ضد الكشف يقود Chrome المثبَّت
 patchright==1.64.1
+# متصفح X الافتراضي (app/core/stealth_browser.py): Chromium مرقّع على مستوى C++ — يحتاج CLOAKBROWSER_LICENSE_KEY؛
+# بدونه أو إن تعذّر تشغيله يعود المشغّل إلى Patchright + Chrome المثبّت
+cloakbrowser==0.7.3
 psutil==7.2.2  # app/x/loginx — كان مستخدماً وغير مُدرج
 proto-plus==1.27.0
 protobuf==5.29.5

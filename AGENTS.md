@@ -1026,6 +1026,24 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## CloakBrowser is the default X browser where it runs (2026-12-01)
+- `stealth_browser.engine()` order: `cloak` (CloakBrowser 0.7.3, Chromium 158 with C++ fingerprint patches) → `patchright` → `playwright`.
+  - `cloak` needs `CLOAKBROWSER_LICENSE_KEY` (in `.env`, never committed) AND the binary must pass a `chrome --version` probe.
+    The probe runs once per process BEFORE `sync_playwright()` picks a driver.
+  - `X_BROWSER_ENGINE=patchright|playwright` forces an engine.
+  - Every X module keeps calling `launch(p, headless, proxy=...)`. For cloak, the launcher uses `cloakbrowser.build_launch_options()` on the
+    plain Playwright driver, strips the wrapper's `--no-sandbox` when not root (`chromium_sandbox=True`), and leaves UA and screen untouched
+    (`context_options` returns early).
+- Free key = ONE concurrent session. `_acquire_seat` takes a file lock in `data/cloakbrowser_sessions/` (shared by the browser and worker
+  containers), waits up to `CLOAKBROWSER_SEAT_WAIT_SECONDS` (900) and frees the seat on close/disconnect or process death.
+  Set `CLOAKBROWSER_MAX_SESSIONS` with a paid plan.
+- Measured, Linux container (non-root, our seccomp, cap_drop ALL + SYS_CHROOT) through our launcher:
+  webdriver false, sannysoft 0 failed, deviceandbrowserinfo «human», CreepJS 0% headless / 0% stealth, x.com/explore 200.
+- THIS Windows machine: the binary dies instantly (0xC0E90002, even `--version`) — Kaspersky Endpoint Security is the suspect.
+  The probe falls back to Patchright + Chrome, and `verify_stealth.py` passes. To use it locally, exclude `%USERPROFILE%\.cloakbrowser` in Kaspersky.
+- Compose: `CLOAKBROWSER_CACHE_DIR=/app/data/cloakbrowser` (the 526 MB binary on the shared volume) and `CLOAKBROWSER_AUTO_UPDATE=false`.
+  The binary downloads on first launch with the key. Windows fonts are not installed in the image (warning only).
+
 ## The X browser is Patchright + the installed Chrome — one launcher, no automation traces
 - Every X browser (`x_post/x_actions/x_delete/x_follow/x_unfollow/x_profile/x_bookmark` and
   the `playwright_x` reads) comes from `app/core/stealth_browser.py` via

@@ -62,9 +62,50 @@ def _driver_present(package: str) -> bool:
     return (driver / ("node.exe" if sys.platform == "win32" else "node")).exists()
 
 
+_cloak_broken: List[str] = []
+_cloak_probe: List[bool] = []
+
+
+def _cloak_binary_runs() -> bool:
+    """يُقاس مرة لكل عملية **قبل** اختيار المحرّك: ``chrome --version`` للملف نفسه. على ويندوز مع
+    Kaspersky يُقتل فوراً (0xC0E90002) فيُختار Patchright من البداية — لا Playwright عادي بعلامات Patchright."""
+    import subprocess
+
+    with _lock:
+        if not _cloak_probe:
+            ok = False
+            try:
+                from cloakbrowser.download import ensure_binary
+
+                path = ensure_binary()
+                ok = subprocess.run([str(path), "--version"], capture_output=True, timeout=30).returncode == 0
+                if not ok:
+                    _cloak_broken.append(f"{path} --version exited abnormally")
+            except Exception as e:  # noqa: BLE001
+                _cloak_broken.append(f"{type(e).__name__}: {str(e).splitlines()[0][:160] if str(e) else ''}")
+            if not ok:
+                _log.error("CloakBrowser لا يعمل هنا (%s) — متصفح X يعمل بـPatchright + Chrome المثبّت. على "
+                           "ويندوز مع Kaspersky استثنِ مجلد ~/.cloakbrowser", _cloak_broken[-1] if _cloak_broken else "")
+            _cloak_probe.append(ok)
+        return _cloak_probe[0]
+
+
+def cloak_available() -> bool:
+    """CloakBrowser مثبّت ومعه مفتاح، وملفه التنفيذي يعمل على هذا الجهاز."""
+    if _cloak_broken or importlib.util.find_spec("cloakbrowser") is None:
+        return False
+    keyed = bool(os.getenv("CLOAKBROWSER_LICENSE_KEY", "").strip()) or (
+        Path(os.getenv("CLOAKBROWSER_CACHE_DIR") or Path.home() / ".cloakbrowser") / "license.key").exists()
+    return keyed and _cloak_binary_runs()
+
+
 def engine() -> str:
-    """``patchright`` (الافتراضي متى كان مثبّتاً وملف تشغيله موجوداً) أو ``playwright``."""
-    if (os.getenv("X_BROWSER_ENGINE") or "").strip().lower() == "playwright":
+    """``cloak`` (CloakBrowser: Chromium مرقّع على مستوى C++، الافتراضي متى توفّر مع مفتاحه)، ثم
+    ``patchright``، ثم ``playwright``. ``X_BROWSER_ENGINE`` يفرض أحدها."""
+    forced = (os.getenv("X_BROWSER_ENGINE") or "").strip().lower()
+    if forced in ("cloak", "cloakbrowser", "") and cloak_available():
+        return "cloak"
+    if forced == "playwright":
         return "playwright"
     if _driver_present("patchright"):
         return "patchright"
@@ -87,8 +128,98 @@ def sync_playwright():
     if engine() == "patchright":
         from patchright.sync_api import sync_playwright as factory
     else:
+        # CloakBrowser يقوده Playwright العادي: التخفّي في الملف التنفيذي نفسه لا في المحرّك
         from playwright.sync_api import sync_playwright as factory
     return factory()
+
+
+# ─────────────── CloakBrowser: جلسات محدودة بالترخيص عبر كل العمليات ───────────────
+def _slots() -> int:
+    try:
+        return max(int(os.getenv("CLOAKBROWSER_MAX_SESSIONS", "1")), 1)
+    except ValueError:
+        return 1
+
+
+def _lock_dir() -> Path:
+    base = os.getenv("MOJ_DATA_DIR") or str(Path(__file__).resolve().parents[2] / "data")
+    path = Path(base) / "cloakbrowser_sessions"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _try_lock(fh) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _acquire_seat(timeout_s: float):
+    """مقعد جلسة (قفل ملف في مجلد البيانات المشترك بين الحاويات): المفتاح المجاني = جلسة واحدة في
+    كل لحظة، فمتصفح ثانٍ ينتظر بدل أن يُرفض. القفل يتحرّر تلقائياً إن ماتت العملية."""
+    import time
+
+    deadline = time.monotonic() + timeout_s
+    while True:
+        for i in range(_slots()):
+            fh = open(_lock_dir() / f"seat-{i}.lock", "a+")
+            if _try_lock(fh):
+                return fh
+            fh.close()
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"CloakBrowser: كل الجلسات ({_slots()}) مشغولة منذ {int(timeout_s)} ث "
+                               "— الترخيص المجاني يسمح بمتصفح واحد في كل لحظة")
+        time.sleep(1.0)
+
+
+def _release_seat(fh) -> None:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        fh.close()
+    except OSError:
+        pass
+
+
+def _launch_cloak(p, headless: bool, proxy: Optional[Dict[str, str]]):
+    from cloakbrowser import build_launch_options, guard_browser
+
+    opts = build_launch_options(headless=headless, proxy=proxy)
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    if not root:
+        # عزل العارض يبقى مفعّلاً (المكتبة تضيف --no-sandbox افتراضياً) — نفس قاعدة المشغّل القديم
+        opts["args"] = [a for a in opts["args"] if a != "--no-sandbox"]
+        opts["chromium_sandbox"] = True
+    if sys.platform.startswith("linux") and "--disable-dev-shm-usage" not in opts["args"]:
+        opts["args"].append("--disable-dev-shm-usage")
+    seat = _acquire_seat(float(os.getenv("CLOAKBROWSER_SEAT_WAIT_SECONDS", "900")))
+    try:
+        browser = p.chromium.launch(**opts)
+    except Exception:
+        _release_seat(seat)
+        raise
+    guard_browser(browser, opts)
+    original = browser.close
+
+    def close(*a, **kw):
+        try:
+            return original(*a, **kw)
+        finally:
+            _release_seat(seat)
+
+    browser.close = close
+    browser.on("disconnected", lambda *_: _release_seat(seat))
+    _mark(browser, "")
+    return browser
 
 
 def chrome_channel() -> str:
@@ -178,6 +309,20 @@ def launch(p, headless: bool = True, *, proxy: Optional[Dict[str, str]] = None):
     القناة المثبّتة أولاً (``chrome_channel()``) ثم Chromium المرفق احتياطياً؛ يُرفع خطأ
     يجمع سببي الفشل إن تعذّر الاثنان.
     """
+    if engine() == "cloak":
+        try:
+            return _launch_cloak(p, headless, proxy)
+        except Exception as e:  # noqa: BLE001
+            from cloakbrowser.browser import license_error_from
+
+            if "مشغولة" in str(e) or license_error_from(e, {}) is not None:
+                raise                      # مقعد/ترخيص: سبب صريح لا يُخفى بمتصفح آخر
+            _cloak_broken.append(str(e).splitlines()[0][:200])
+            _log.error("CloakBrowser لم يعمل هنا (%s) — أكمل بـPatchright + Chrome المثبّت. على ويندوز "
+                       "مع Kaspersky يُقتل الملف فوراً (0xC0E90002): استثنِ مجلد ~/.cloakbrowser", _cloak_broken[0])
+            if engine() == "cloak":
+                raise
+            return launch(p, headless, proxy=proxy)
     base: Dict[str, Any] = {"headless": headless, "args": launch_args()}
     if proxy:
         base["proxy"] = proxy
@@ -205,6 +350,8 @@ def context_options(browser, options: Dict[str, Any]) -> Dict[str, Any]:
     - الشاشة: أكبر من نافذة العرض كما في أي جهاز حقيقي.
     """
     out = dict(options)
+    if (getattr(browser, "_moj_stealth", None) or {}).get("engine") == "cloak":
+        return out          # الملف التنفيذي يبلّغ UA والشاشة متّسقة أصلاً — لا نلمسها
     if not out.get("user_agent") and not is_stealth(browser):
         ua = user_agent_for(str(getattr(browser, "version", "") or ""))
         if ua:
