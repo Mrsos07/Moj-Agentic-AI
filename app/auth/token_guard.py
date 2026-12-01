@@ -8,9 +8,10 @@
 - مفتاح Redis كان التوكن الكامل (``blacklist:<jwt>``).
 
 القواعد هنا: توقيع + انتهاء (``decode_token``) ← غير مُبطَل ← المستخدم موجود ونشط ← صادر بعد
-آخر «إبطال كل جلساته» (تغيير كلمة المرور/التعطيل). الإبطال يُخزَّن **بتجزئة** التوكن في Redis
-وفي ملف محلي دائم (``data/auth_revocations.json``) معاً: تعطّل Redis لا يلغي تسجيل الخروج، وإعادة
-التشغيل لا تُحيي توكناً أُبطل.
+آخر «إبطال كل جلساته» (تغيير كلمة المرور/التعطيل). الإبطال يُخزَّن **بتجزئة** التوكن في PostgreSQL
+(``shared_state``، المرجع المشترك بين نسخ الـAPI)، وفي Redis (نسخة مؤقتة قابلة للطرد) وملف محلي
+(``data/auth_revocations.json``، احتياطي ومسار ترحيل): تعطّل Redis أو طرده لا يلغي تسجيل الخروج، ونسخة
+API أخرى ترى الإبطال فوراً، وإعادة التشغيل لا تُحيي توكناً أُبطل.
 """
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ _PATH = Path(__file__).resolve().parents[2] / "data" / "auth_revocations.json"
 _lock = threading.Lock()
 _state: Optional[Dict[str, Dict[str, float]]] = None
 _MAX_TTL = 7 * 86400
+_NS_TOKENS = "auth_revoked_token"
+_NS_USERS = "auth_revoked_user"
 
 
 def digest(token: str) -> str:
@@ -60,8 +63,18 @@ def _redis():
     return RedisClient.get_client()
 
 
+def _pg():
+    """المخزن الدائم المشترك بين كل نسخ الـAPI: PostgreSQL (``shared_state``)."""
+    from app.services import shared_state
+
+    return shared_state
+
+
 def revoke_token(token: str, exp: Optional[float] = None) -> bool:
-    """أبطل توكناً واحداً (تسجيل الخروج). True فقط إن حُفظ الإبطال فعلاً (الملف المحلي على الأقل)."""
+    """أبطل توكناً واحداً (تسجيل الخروج). True فقط إن حُفظ الإبطال فعلاً في مخزن دائم.
+
+    المرجع PostgreSQL (``shared_state``): مشترك بين كل نسخ الـAPI ولا يُطرد. Redis نسخة مؤقتة فقط
+    (قد يطردها أو يتعطّل)، والملف المحلي احتياطي لو تعذّرت القاعدة لحظتها."""
     h = digest(token)
     until = float(exp) if exp else time.time() + _MAX_TTL
     ttl = max(1, int(until - time.time()))
@@ -69,8 +82,17 @@ def revoke_token(token: str, exp: Optional[float] = None) -> bool:
         client = _redis()
         if client:
             client.setex(f"revoked:{h}", ttl, "1")
-    except Exception as exc:  # noqa: BLE001 - المحلي هو الضمان
+    except Exception as exc:  # noqa: BLE001 - الدائم هو الضمان
+        from app.db.redis_client import RedisClient
+
+        RedisClient.mark_down()
         logger.warning("redis revoke failed: %s", exc)
+    saved = False
+    try:
+        _pg().put(_NS_TOKENS, h, until, ttl=ttl)
+        saved = True
+    except Exception as exc:  # noqa: BLE001
+        logger.error("postgres revoke failed: %s", exc)
     try:
         with _lock:
             state = _load()
@@ -79,20 +101,27 @@ def revoke_token(token: str, exp: Optional[float] = None) -> bool:
         return True
     except OSError as exc:
         logger.error("local revoke failed: %s", exc)
-        return False
+        return saved
 
 
 def revoke_user(user_id: int) -> bool:
     """أبطل **كل** توكنات المستخدم الصادرة حتى الآن (تغيير كلمة المرور، التعطيل، الحذف)."""
+    now = time.time()
+    saved = False
+    try:
+        _pg().put(_NS_USERS, str(int(user_id)), now)
+        saved = True
+    except Exception as exc:  # noqa: BLE001
+        logger.error("postgres revoke_user failed: %s", exc)
     try:
         with _lock:
             state = _load()
-            state["users"][str(int(user_id))] = time.time()
+            state["users"][str(int(user_id))] = now
             _save(state)
         return True
     except OSError as exc:
         logger.error("revoke_user failed: %s", exc)
-        return False
+        return saved
 
 
 def is_revoked(token: str, user_id: Optional[int] = None, iat: Optional[float] = None) -> bool:
@@ -103,12 +132,24 @@ def is_revoked(token: str, user_id: Optional[int] = None, iat: Optional[float] =
         if until and until > time.time():
             return True
         cutoff = state["users"].get(str(user_id)) if user_id is not None else None
+    try:
+        pg_until = _pg().get(_NS_TOKENS, h)
+        if pg_until and float(pg_until) > time.time():
+            return True
+        if user_id is not None:
+            pg_cut = _pg().get(_NS_USERS, str(int(user_id)))
+            cutoff = max(float(cutoff or 0), float(pg_cut or 0)) or None
+    except Exception as exc:  # noqa: BLE001 - القاعدة تعذّرت: الملف وRedis يبقيان
+        logger.warning("postgres revocation check failed: %s", exc)
     if cutoff and (iat is None or iat < cutoff - 1):     # ثانية تسامح لساعة الإصدار
         return True
     try:
         client = _redis()
         return bool(client and client.exists(f"revoked:{h}"))
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - Redis معطّل: لا نكلّف كل طلب مهلة اتصال حتى انتهاء فترة التهدئة
+        from app.db.redis_client import RedisClient
+
+        RedisClient.mark_down()
         return False
 
 

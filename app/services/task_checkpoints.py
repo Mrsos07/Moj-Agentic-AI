@@ -23,6 +23,7 @@ import threading
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+import os
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -43,7 +44,7 @@ SELF_RESUMING = ("campaign",)
 #: في لقطة الاستئناف، وتخزين مؤشر الكتابة يعيد «يكتب…» قديماً.
 REPLAYABLE = frozenset({"assistant_message", "error"})
 
-_OUTBOX_KEEP = timedelta(hours=48)
+_OUTBOX_KEEP = timedelta(hours=float(os.getenv("REALTIME_OUTBOX_RETENTION_HOURS", "48") or 48))
 _OUTBOX_MAX_REPLAY = 300
 _TASK_KEEP = timedelta(days=7)
 _MAX_ACTIONS = 100

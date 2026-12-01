@@ -433,6 +433,18 @@ def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[
     return {"ok": True, **memory_api.status()}
 
 
+@router.get("/realtime")
+def realtime_status(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """البث اللحظي: الصندوق الصادر الدائم (العمق، الاحتفاظ، آخر seq)، كل مستمع في هذه النسخة (التأخر p95/p99،
+    الفارق عن آخر seq، إعادة الاتصال، الرسائل الميتة)، وصحة Redis (الذاكرة، الطرد، AOF)."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.db.redis_client import RedisClient
+    from app.services import realtime_notify
+
+    return {"ok": True, **realtime_notify.stats(), "redis": RedisClient.health()}
+
+
 @router.get("/browser-pool")
 def browser_pool_status(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """مجمّع المتصفحات: مجمّع X Suite (النشر/التفاعل) ومجمّع هذه العملية (قراءات playwright_x)،

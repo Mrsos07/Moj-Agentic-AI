@@ -1026,6 +1026,35 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## Realtime events and Redis (P1-9, 2026-12-01)
+- The distributed event bus is PostgreSQL, not Redis Pub/Sub: replayable events (`assistant_message`, `error`)
+  and anything over 7 KB go to `realtime_outbox` (per-user seq under an advisory lock = commit order).
+  Small ephemeral events (`typing`, `task_update`) travel inline on `NOTIFY moj_realtime` and are never stored.
+  Never put work or must-not-lose events on an ephemeral path.
+  - Every API replica runs one `Listener` (LISTEN connection). The browser dedups by seq (`seenSeqRef`) and sends
+    `resume since=lastSeq` after reconnect. The listener calls `on_gap` after its own reconnect.
+- Measured by `verify_realtime.py`:
+  - Two replicas each got all 200 events, in seq order, no duplicates.
+  - 4 concurrent producers kept commit order.
+  - Killing both LISTEN backends mid-stream: reconnect, `on_gap` fired, all 30 events published during the cut
+    replayable in order.
+- Monitoring `GET /api/aeos/realtime` (admin):
+  - Outbox rows/max seq/oldest/retention (`REALTIME_OUTBOX_RETENTION_HOURS`, 48).
+  - Per listener: lag p50/p95/p99 (publish → local delivery), `behind_seq`, reconnects, dead letters
+    (failed deliveries, bounded 200; replayable by seq).
+  - Redis health.
+- Redis is a CACHE ONLY. It holds the session mirror and the revocation mirror, all with TTL.
+  - Compose: `volatile-lru` (it was `allkeys-lru`, which could evict anything), `REDIS_MAXMEMORY` (256mb),
+    AOF `everysec` + RDB `save 900 1`.
+  - `RedisClient` used to give up for the life of the process after one failed connect. It now retries after
+    `REDIS_RETRY_SECONDS` (15). `mark_down()` after an operation error keeps requests from paying a 1 s timeout
+    each during an outage.
+- Token revocations are authoritative in PostgreSQL `shared_state` (`auth_revoked_token` with TTL, `auth_revoked_user`).
+  - The local JSON file is now a fallback and migration path only: two replicas rewriting it could lose each
+    other's entries.
+  - Verified: still revoked after Redis FLUSHALL and with Redis stopped; another replica with no file state sees
+    it; the Redis client reconnects after Redis restarts.
+
 ## Browser pool (P0-8, 2026-12-01): reused browsers, one context per task — `app/core/browser_pool.py`
 - Every X browser task (`sync_bridge.run_sync` → all `@sync_safe` X functions, and `playwright_x` reads via `_failover`)
   runs on a pool worker thread. Each worker owns ONE Playwright driver + ONE browser process, reused across tasks.

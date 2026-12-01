@@ -308,7 +308,11 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    # Redis = cache فقط (نسخ الجلسات والإبطال، كلها بمهلة TTL). المهام والصندوق الصادر والحالة المشتركة والإبطال
+    # الدائم في PostgreSQL. volatile-lru يطرد المفاتيح ذات المهلة فقط: مفتاح بلا مهلة لا يُطرد أبداً (allkeys-lru كان
+    # يطرد أي مفتاح). AOF كل ثانية + لقطة RDB؛ المراقبة: GET /api/aeos/realtime
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "900 1",
+              "--maxmemory", "${REDIS_MAXMEMORY:-256mb}", "--maxmemory-policy", "volatile-lru"]
     volumes: [redis_data:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
