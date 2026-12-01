@@ -37,6 +37,15 @@ def publish_chat(user_id: Optional[int], payload: Dict[str, Any]) -> None:
 
         {"type": "assistant_message", "message": "...", "timestamp": "..."}
     """
+    from app.services import realtime_notify
+
+    if realtime_notify.transport() == "notify":
+        # أدوار موزّعة على عمليات: الصندوق الصادر + NOTIFY، وكل نسخة API تسلّم لاتصالاتها
+        try:
+            realtime_notify.publish(user_id, payload)
+            return
+        except Exception:  # noqa: BLE001 - القاعدة لم تقبل: سلّم محلياً إن كان في العملية اتصالات
+            logger.exception("realtime notify publish failed; falling back to the local sink")
     with _lock:
         sink = _sink
     if sink is None:

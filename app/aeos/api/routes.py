@@ -396,6 +396,33 @@ def runtime_metrics(current_user: User = Depends(get_current_user)) -> Dict[str,
     return get_platform().runtime_stats()
 
 
+@router.get("/services")
+def list_services(include_stopped: bool = False,
+                  current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """سجل الخدمات: كل عملية حية بأدوارها وحالتها وآخر نبض (للمسؤول)."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core import service_runtime as SR
+
+    return {"ok": True, "self": SR.INSTANCE, "instances": SR.instances(include_stopped=include_stopped)}
+
+
+@router.post("/services/{instance_id}/{action}")
+def control_service(instance_id: str, action: str,
+                    current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """تصريف عملية (لا عمل جديد، الجاري يكتمل، الجاهزية false) أو استئنافها — تلتقطه مع نبضها التالي."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core import service_runtime as SR
+
+    desired = {"drain": "DRAINING", "resume": "RUNNING"}.get(action)
+    if desired is None:
+        raise HTTPException(404, "unknown action")
+    if not SR.request_state(instance_id, desired):
+        raise HTTPException(404, "instance not found")
+    return {"ok": True, "instance": instance_id, "desired_state": desired}
+
+
 @router.get("/memory-index")
 def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """صحة فهرس الذاكرة: Qdrant، خط التضمين، الطابور الصادر (PENDING/DEAD)، ومصدر نتائج الاسترجاع."""

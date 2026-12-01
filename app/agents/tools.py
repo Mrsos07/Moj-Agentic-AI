@@ -653,7 +653,9 @@ def x_bookmark(label: str, tweet_url: str, headless: bool = True) -> Dict[str, A
 
 
 # ── تسجيل دخول حساب X عبر LDPlayer (loginx) ──
-LOGINX_BASE_URL = "http://127.0.0.1:5000"
+from app.core.service_runtime import service_url as _service_url
+
+LOGINX_BASE_URL = _service_url("loginx", 5000)
 
 
 def _loginx_key() -> str:
@@ -687,7 +689,9 @@ def x_login_account(username: str, password: str, email: str = "", headless: boo
         # موج يشتغل افتراضياً على 8000 — يقبل callback من localhost فقط
         from app.auth.internal import signed_url
 
-        callback_url = signed_url("http://127.0.0.1:8000/api/internal/login-callback",
+        from app.core.service_runtime import backend_internal_url
+
+        callback_url = signed_url(f"{backend_internal_url()}/api/internal/login-callback",
                                   "login", user_id)
         payload = {
             "username": username, "password": password, "email": email,

@@ -52,7 +52,7 @@ setup(1, [("e1", "alpha"), ("e2", "beta")])
 SAVED, NOTES, MEMS = [], [], []
 REPO = SimpleNamespace(list_all=lambda: TEAM, get=lambda i: next((c for c in TEAM if c.id == i), None),
                        save=lambda c: SAVED.append(c.id))
-MEM = SimpleNamespace(remember=lambda eid, layer, text, importance=1: MEMS.append((eid, text)))
+MEM = SimpleNamespace(remember=lambda eid, layer, text, importance=1, **kw: MEMS.append((eid, text)))
 PLATFORM = SimpleNamespace(repository=REPO, llm=None,
                            container=SimpleNamespace(resolve=lambda k: MEM),
                            notify_owner=lambda eid, text, intent="": NOTES.append((eid, text)) or True)
@@ -201,7 +201,7 @@ def _call(i, name, args):
     return SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=name, arguments=json.dumps(args)))
 
 
-XC._PENDING.clear()
+from app.services import shared_state as _SS; _SS.delete_where("x_confirm")
 fake = FakeClient([[_call(1, "x_account", {"employee": "alpha", "action": "delete_post", "targets": ["2"]})],
                    "سأحذف «رد قديم». أؤكد؟"])
 out = O.handle("احذف رقم 2 من منشورات ألفا", 1, client_factory=lambda: (fake, "m"))
@@ -230,7 +230,7 @@ r = json.loads(emp_tools.call("x_account", json.dumps({"employee": "beta", "acti
 check("رفض تمرير زميل عبر سياق موظف مقيّد", "error" in r, r)
 
 print("7) التنفيذ الفعلي: مؤكد / لم يكن قائماً / فشل")
-XC._PENDING.clear()
+from app.services import shared_state as _SS; _SS.delete_where("x_confirm")
 NEXT.clear()
 CALLS.clear()
 NOTES.clear()

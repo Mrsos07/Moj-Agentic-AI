@@ -137,30 +137,26 @@ class CycleBudget:
 #: ميزانية الدورة الجارية في هذا الخيط (None = بلا حدود: الوضع القديم)
 CURRENT: ContextVar[Optional[CycleBudget]] = ContextVar("aeos_cycle_budget", default=None)
 
-#: حاجز تزامن نداءات النموذج عبر كل العمال (bulkhead) — يُضبط من WorkerConfig
-_llm_slots: Optional[threading.BoundedSemaphore] = None
-
-
 def configure_llm_bulkhead(n: int) -> None:
-    global _llm_slots
-    _llm_slots = threading.BoundedSemaphore(max(1, int(n))) if n else None
+    """حاجز نداءات النموذج (``app.core.bulkheads`` باسم llm) — يُضبط من WorkerConfig."""
+    if n:
+        from app.core import bulkheads
+
+        bulkheads.configure("llm", int(n))
 
 
 class llm_slot:
-    """``with llm_slot():`` — ينتظر مكاناً في حاجز النموذج، ويحترم إلغاء الدورة ومهلتها."""
+    """``with llm_slot():`` — مكان في حاجز النموذج (مستقل عن حاجزَي المتصفح وMCP)، يحترم إلغاء الدورة
+    ومهلتها، ويفشل سريعاً (``Saturated``) بعد مهلة الانتظار بدل الوقوف بلا حد."""
 
     def __enter__(self):
-        sem = _llm_slots
-        self._sem = sem
-        if sem is None:
-            return self
+        from app.core import bulkheads
+
         b = CURRENT.get()
-        while not sem.acquire(timeout=0.5):
-            if b is not None:
-                b.check()
+        self._bh = bulkheads.get("llm")
+        self._bh.acquire(b.check if b is not None else None)
         return self
 
     def __exit__(self, *exc):
-        if self._sem is not None:
-            self._sem.release()
+        self._bh.release()
         return False

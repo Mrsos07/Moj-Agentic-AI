@@ -66,6 +66,13 @@ app = FastAPI(title="كنق الاتمته - Chatbot API", version="1.0.0")
 # Security Headers Middleware
 @app.middleware("http")
 async def add_security_headers(request, call_next):
+    from app.core import service_runtime as SR
+
+    # عمليات بلا دور api (workers/scheduler/browser/identity) تكشف فحوص الصحة فقط على الشبكة الداخلية
+    if not SR.has("api") and not request.url.path.startswith("/health"):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse({"detail": "this instance does not serve the API"}, status_code=404)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -78,92 +85,135 @@ async def add_security_headers(request, call_next):
 # Initialize database on startup
 @app.on_event("startup")
 async def startup_event():
+    """إقلاع حسب الدور (MOJ_ROLES؛ الافتراضي all = عملية واحدة كما كان). الإعداد يُفحص أولاً."""
+    from app.core import service_runtime as SR
+
+    problems = SR.validate()
+    if problems:
+        for p_ in problems:
+            print(f"Config error: {p_}")
+        if SR.split() or os.getenv("MOJ_STRICT_CONFIG", "0") == "1":
+            raise RuntimeError("invalid configuration for roles " + ",".join(SR.roles()) + ": " + "; ".join(problems))
+    print(f"Roles: {','.join(SR.roles())} — instance {SR.INSTANCE}")
+
     init_db()
     print("Database initialized")
-    
-    try:
-        agent_manager.initialize()
-        print("AI Agents initialized successfully")
-    except Exception as e:
-        print(f"Warning: AI Agents initialization failed: {str(e)}")
-        print("Check .env.agents file for LLM configuration")
+    SR.start_registry()
 
-    try:
-        trend_scheduler.start()
-        print("Trend Detector scheduler started")
-    except Exception as e:
-        print(f"Warning: Trend Detector scheduler failed: {str(e)}")
+    if SR.has("api"):
+        try:
+            agent_manager.initialize()
+            print("AI Agents initialized successfully")
+        except Exception as e:
+            print(f"Warning: AI Agents initialization failed: {str(e)}")
+            print("Check .env.agents file for LLM configuration")
 
-    try:
-        x_bridge.start_xsuite_server()
-    except Exception as e:
-        print(f"Warning: X Suite server failed to start: {str(e)}")
+    if SR.has("browser"):
+        try:
+            SR.mark_ready("xsuite", bool(x_bridge.start_xsuite_server()))
+        except Exception as e:
+            SR.mark_ready("xsuite", False)
+            print(f"Warning: X Suite server failed to start: {str(e)}")
+        try:
+            SR.mark_ready("loginx", bool(x_bridge.start_loginx_server()))
+        except Exception as e:
+            SR.mark_ready("loginx", False)
+            print(f"Warning: LoginX server failed to start: {str(e)}")
 
-    try:
-        x_bridge.start_loginx_server()
-    except Exception as e:
-        print(f"Warning: LoginX server failed to start: {str(e)}")
+    if SR.has("identity"):
+        try:
+            from app.services import identity_bridge
+            SR.mark_ready("identity", bool(identity_bridge.start_identity_server()))
+        except Exception as e:
+            SR.mark_ready("identity", False)
+            print(f"Warning: Identity server failed to start: {str(e)}")
 
-    try:
-        from app.services import identity_bridge
-        identity_bridge.start_identity_server()
-    except Exception as e:
-        print(f"Warning: Identity server failed to start: {str(e)}")
+    if SR.has("api"):
+        # Capture the running loop + register the realtime sink so background
+        # AEOS workers can push live cycle updates to connected chat clients.
+        try:
+            from app.services import realtime_bus, realtime_notify
+            manager.loop = asyncio.get_running_loop()
+            if realtime_notify.transport() == "notify":
+                # العمّال والمجدول في عمليات أخرى: كل رسالة تصل عبر NOTIFY ونسلّمها لاتصالات هذه النسخة
+                global _listener
+                realtime_bus.register_sink(manager.deliver_from_thread)
+                _listener = realtime_notify.Listener(manager.deliver_from_thread, on_gap=manager.resync_from_thread).start()
+                SR.mark_ready("realtime", _listener.wait_connected(10))
+                print("Realtime gateway: PostgreSQL LISTEN moj_realtime")
+            else:
+                realtime_bus.register_sink(manager.push_from_thread)
+                print("Realtime chat bridge registered (AEOS -> WebSocket)")
+        except Exception as e:
+            SR.mark_ready("realtime", False)
+            print(f"Warning: realtime chat bridge failed to register: {str(e)}")
 
-    try:
-        asyncio.create_task(scheduler_tick())
-        print("Scheduler tick started (every 30s)")
-    except Exception as e:
-        print(f"Warning: Scheduler tick failed: {str(e)}")
-
-    # Capture the running loop + register the realtime sink so background
-    # AEOS workers can push live cycle updates to connected chat clients.
-    try:
-        from app.services import realtime_bus
-        manager.loop = asyncio.get_running_loop()
-        realtime_bus.register_sink(manager.push_from_thread)
-        print("Realtime chat bridge registered (AEOS -> WebSocket)")
-    except Exception as e:
-        print(f"Warning: realtime chat bridge failed to register: {str(e)}")
-
-    # قبل تشغيل العمال: كل مهمة ما زالت «جارية» في القاعدة انقطعت بإعادة التشغيل
-    # (بعد التشغيل قد تُعلَّم دورة بدأت للتو خطأً)
+    # قبل تشغيل العمال: المهام «الجارية» لعمليات لم تعد حية انقطعت (لا مهام نسخة أخرى حية)
     interrupted = []
     try:
-        interrupted = TC.mark_interrupted_on_boot()
+        interrupted = TC.mark_interrupted_on_boot(live_instances=SR.live_instance_ids() - {SR.INSTANCE})
         if interrupted:
             print(f"Checkpoints: {len(interrupted)} task(s) interrupted by the restart — awaiting owner resume")
     except Exception as e:
         print(f"Warning: checkpoint recovery failed: {str(e)}")
 
-    try:
-        get_platform().start()
-        print("AEOS (AI Employee OS) started — scheduler + worker pool running")
-    except Exception as e:
-        print(f"Warning: AEOS platform failed to start: {str(e)}")
+    if SR.has("workers") or SR.has("scheduler"):
+        try:
+            get_platform().start(workers=SR.has("workers"), scheduler=SR.has("scheduler"))
+            SR.mark_ready("aeos")
+            print("AEOS (AI Employee OS) started — " + ", ".join(
+                r for r in ("workers", "scheduler") if SR.has(r)))
+        except Exception as e:
+            SR.mark_ready("aeos", False)
+            print(f"Warning: AEOS platform failed to start: {str(e)}")
+
+    if SR.has("scheduler"):
+        try:
+            from app.services import periodic
+            periodic.start(trend_scheduler=trend_scheduler, scheduler_tick=scheduler_tick,
+                           on_interrupted=_announce_interrupted)
+            print("Periodic jobs started (leader-elected: trends, non-X tick, task reconcile)")
+        except Exception as e:
+            print(f"Warning: periodic jobs failed to start: {str(e)}")
 
     try:
         _announce_interrupted(interrupted)
     except Exception as e:
         print(f"Warning: interrupted-task notices failed: {str(e)}")
 
-    # هوية اعتمدها المالك وقطعت إعادة التشغيل تطبيقها ← تُستأنف بالصور المثبّتة نفسها
-    try:
-        from app.aeos.services import identity_service
-        resumed = identity_service.resume_pending()
-        if resumed:
-            print(f"Identity: resumed {resumed} interrupted approved identity apply(s)")
-    except Exception as e:
-        print(f"Warning: identity resume failed: {str(e)}")
+    if SR.has("api") or SR.has("workers"):
+        # هوية اعتمدها المالك وقطعت إعادة التشغيل تطبيقها ← تُستأنف بالصور المثبّتة نفسها
+        try:
+            from app.aeos.services import identity_service
+            resumed = identity_service.resume_pending()
+            if resumed:
+                print(f"Identity: resumed {resumed} interrupted approved identity apply(s)")
+        except Exception as e:
+            print(f"Warning: identity resume failed: {str(e)}")
+
+
+_listener = None
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
+    """إيقاف لطيف: التصريف أولاً (لا استلام جديد، والجاري يكتمل حتى AEOS_DRAIN_SECONDS)."""
+    from app.core import service_runtime as SR
+
+    SR.drain("shutdown")
+    try:
+        from app.services import periodic
+        periodic.stop()
+    except Exception:
+        pass
     try:
         get_platform().stop()
         print("AEOS platform stopped")
     except Exception as e:
         print(f"Warning: AEOS shutdown error: {str(e)}")
+    if _listener is not None:
+        _listener.stop()
+    SR.stop_registry()
 
 # Include auth routes
 app.include_router(auth_router)
@@ -797,6 +847,8 @@ class ConnectionManager:
         self.user_ids: Dict[WebSocket, Optional[int]] = {}
         # main asyncio loop, captured at startup so background threads can push
         self.loop: Optional[asyncio.AbstractEventLoop] = None
+        # آخر seq سُلّم لكل مستخدم عبر NOTIFY (إعادة المزامنة بعد انقطاع المستمع)
+        self.last_seq: Dict[int, int] = {}
 
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
@@ -900,6 +952,25 @@ class ConnectionManager:
             )
         except Exception:  # noqa: BLE001
             pass
+
+    def deliver_from_thread(self, user_id: Optional[int], payload: dict) -> None:
+        """تسليم رسالة محفوظة مسبقاً (وصلت عبر NOTIFY من عملية أخرى) لاتصالات هذه النسخة — بلا حفظ ثانٍ."""
+        loop, uid = self.loop, _norm_uid(user_id)
+        if loop is None or uid is None:
+            return
+        if isinstance(payload.get("seq"), int):
+            self.last_seq[uid] = max(self.last_seq.get(uid, 0), payload["seq"])
+        try:
+            asyncio.run_coroutine_threadsafe(self.broadcast_to_user(uid, payload), loop)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def resync_from_thread(self) -> None:
+        """بعد انقطاع المستمع: ما حُفظ أثناءه لكل مستخدم متصل بهذه النسخة (من آخر seq سلّمناه)."""
+        connected = {u for u in self.user_ids.values() if u is not None}
+        for uid in connected & set(self.last_seq):
+            for msg in TC.outbox_since(uid, self.last_seq[uid]):
+                self.deliver_from_thread(uid, msg)
 
 
 manager = ConnectionManager()
@@ -1763,6 +1834,25 @@ async def send_message_to_n8n(request: MessageRequest, current_user=Depends(_req
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.now().isoformat()}
+
+
+@app.get("/health/live")
+async def health_live():
+    """Liveness: العملية حية وحلقتها تستجيب (لا فحص للاعتماديات — إعادة التشغيل لا تصلح قاعدة متعطلة)."""
+    from app.core import service_runtime as SR
+
+    return SR.liveness()
+
+
+@app.get("/health/ready")
+async def health_ready():
+    """Readiness: القاعدة على head، كل مكوّن بدأ في هذا الدور جاهز، والعملية لا تُصرَّف. 503 = لا ترسل حملاً."""
+    from fastapi.responses import JSONResponse
+
+    from app.core import service_runtime as SR
+
+    state = await asyncio.to_thread(SR.readiness)
+    return JSONResponse(state, status_code=200 if state["ok"] else 503)
 
 
 # ────────────────────────────────────────────────────────────────────────────

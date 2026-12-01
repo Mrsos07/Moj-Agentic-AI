@@ -58,21 +58,23 @@ _PROFILE_URL_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:x|twitter)\.com/([A-Za
 _LAST_RE = re.compile(r"^(?:last|latest|آخر|اخر|الأخير|الاخير|آخر\s*منشور|اخر\s*منشور)$", re.I)
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
-#: (user_id, confirmation_id) -> طلب معلّق
-_PENDING: Dict[tuple, Dict[str, Any]] = {}
-#: (user_id, employee_id) -> (وقت، آخر قائمة عُرضت للمالك) — «احذف 2» تعني رقم 2 فيما رآه
-_LISTINGS: Dict[tuple, tuple] = {}
+#: الطلبات المعلّقة وآخر قائمة عُرضت للمالك في PostgreSQL (shared_state): أي نسخة API ترى ما عرضته الأخرى،
+#: وإعادة التشغيل لا تُسقط تأكيداً معروضاً. «احذف 2» تعني رقم 2 فيما رآه المالك.
+_NS_PENDING, _NS_LISTING = "x_confirm", "x_listing"
 _LISTING_TTL = 60 * 60
-_LOCK = threading.Lock()
 
 
 def remember_listing(user_id, employee_id: str, posts: List[Dict[str, Any]]) -> None:
-    _LISTINGS[(user_id, employee_id)] = (time.time(), posts)
+    from app.services import shared_state as SS
+
+    SS.put(_NS_LISTING, f"{user_id}:{employee_id}", posts, ttl=_LISTING_TTL,
+           user_id=int(user_id) if user_id is not None else None)
 
 
 def last_listing(user_id, employee_id: str) -> Optional[List[Dict[str, Any]]]:
-    hit = _LISTINGS.get((user_id, employee_id))
-    return hit[1] if hit and time.time() - hit[0] < _LISTING_TTL else None
+    from app.services import shared_state as SS
+
+    return SS.get(_NS_LISTING, f"{user_id}:{employee_id}")
 
 
 # ─────────────────────────── منشورات الموظف ───────────────────────────
@@ -229,28 +231,35 @@ def scheduled_for(cfg) -> List[Dict[str, Any]]:
 
 
 # ─────────────────────────── التأكيد على مرحلتين ───────────────────────────
-def _gc() -> None:
-    now = time.time()
-    for k in [k for k, v in _PENDING.items() if v["expires"] < now]:
-        _PENDING.pop(k, None)
+def _pkey(user_id, cid: str) -> str:
+    return f"{user_id}:{cid}"
+
+
+def _uid(user_id) -> Optional[int]:
+    try:
+        return int(user_id)
+    except (TypeError, ValueError):
+        return None
 
 
 def create_pending(user_id, turn: str, cfg, action: str, targets: List[Dict[str, Any]],
                    fields: Dict[str, Any]) -> str:
+    from app.services import shared_state as SS
+
     cid = uuid.uuid4().hex[:8]
-    with _LOCK:
-        _gc()
-        _PENDING[(user_id, cid)] = {"turn": turn, "employee_id": cfg.id, "action": action,
-                                    "targets": targets, "fields": fields,
-                                    "expires": time.time() + _CONFIRM_TTL}
+    SS.put(_NS_PENDING, _pkey(user_id, cid), {"turn": turn, "employee_id": cfg.id, "action": action,
+                                               "targets": targets, "fields": fields,
+                                               "expires": time.time() + _CONFIRM_TTL},
+           ttl=_CONFIRM_TTL, user_id=_uid(user_id))
     return cid
 
 
 def pending_for(user_id, employee_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    with _LOCK:
-        _gc()
-        return [{"confirmation_id": cid, **v} for (uid, cid), v in _PENDING.items()
-                if uid == user_id and (employee_id is None or v["employee_id"] == employee_id)]
+    from app.services import shared_state as SS
+
+    prefix = f"{user_id}:"
+    return [{"confirmation_id": k[len(prefix):], **v} for k, v in SS.items(_NS_PENDING, _uid(user_id))
+            if k.startswith(prefix) and (employee_id is None or v["employee_id"] == employee_id)]
 
 
 def pending_brief(user_id, employee_id: Optional[str] = None) -> str:
@@ -277,31 +286,43 @@ def pending_brief(user_id, employee_id: Optional[str] = None) -> str:
 
 def drop_stale(user_id, turn: str) -> int:
     """أسقط معاينات المالك التي أُنشئت قبل هذه الرسالة ولم تُؤكَّد فيها."""
-    with _LOCK:
-        stale = [k for k, v in _PENDING.items() if k[0] == user_id and v["turn"] != turn]
-        for k in stale:
-            _PENDING.pop(k, None)
-    return len(stale)
+    from app.services import shared_state as SS
+
+    prefix = f"{user_id}:"
+    stale = [k for k, v in SS.items(_NS_PENDING, _uid(user_id)) if k.startswith(prefix) and v["turn"] != turn]
+    return SS.delete_where(_NS_PENDING, keys=stale) if stale else 0
 
 
 def take_pending(user_id, turn: str, cid: str, cfg, action: str, start=None) -> Dict[str, Any]:
-    """أعد الطلب المعلّق واحذفه — فقط من رسالة لاحقة للمالك، لنفس الموظف ونفس الإجراء."""
-    with _LOCK:
-        _gc()
-        req = _PENDING.get((user_id, str(cid or "").strip()))
-        if req is None:
-            raise LookupError("معرّف التأكيد غير صالح أو انتهت صلاحيته (15 دقيقة) — اعرض المعاينة من جديد")
-        if req["turn"] == turn:
-            raise PermissionError("لا يُنفَّذ التأكيد في الرسالة نفسها: اعرض المعاينة على المالك "
-                                  "وانتظر موافقته الصريحة في رسالته التالية")
-        if req["employee_id"] != cfg.id:
-            raise PermissionError("معرّف التأكيد يخص موظفاً آخر")
-        if req["action"] != action:
-            raise PermissionError(f"معرّف التأكيد يخص «{ACTIONS[req['action']]['label']}» "
-                                  f"لا «{ACTIONS.get(action, {}).get('label', action)}»")
-        if start:
+    """أعد الطلب المعلّق واحذفه — فقط من رسالة لاحقة للمالك، لنفس الموظف ونفس الإجراء.
+
+    الأخذ ذرّي (``pop``): تأكيدان متزامنان من نسختين لا ينفّذان الطلب مرتين. ما لا يطابق يُعاد كما كان."""
+    from app.services import shared_state as SS
+
+    key = _pkey(user_id, str(cid or "").strip())
+    req = SS.pop(_NS_PENDING, key)
+    if req is None:
+        raise LookupError("معرّف التأكيد غير صالح أو انتهت صلاحيته (15 دقيقة) — اعرض المعاينة من جديد")
+    problem = None
+    if req["turn"] == turn:
+        problem = ("لا يُنفَّذ التأكيد في الرسالة نفسها: اعرض المعاينة على المالك "
+                   "وانتظر موافقته الصريحة في رسالته التالية")
+    elif req["employee_id"] != cfg.id:
+        problem = "معرّف التأكيد يخص موظفاً آخر"
+    elif req["action"] != action:
+        problem = (f"معرّف التأكيد يخص «{ACTIONS[req['action']]['label']}» "
+                   f"لا «{ACTIONS.get(action, {}).get('label', action)}»")
+    if problem:
+        left = max(req.get("expires", 0) - time.time(), 1)
+        SS.put(_NS_PENDING, key, req, ttl=left, user_id=_uid(user_id))
+        raise PermissionError(problem)
+    if start:
+        try:
             start(cfg, action, req["targets"], req["fields"])
-        return _PENDING.pop((user_id, str(cid).strip()))
+        except Exception:
+            SS.put(_NS_PENDING, key, req, ttl=max(req.get("expires", 0) - time.time(), 1), user_id=_uid(user_id))
+            raise
+    return req
 
 
 # ─────────────────────────── التنفيذ ───────────────────────────

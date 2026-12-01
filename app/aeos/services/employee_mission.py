@@ -304,8 +304,7 @@ def _attach_media_pool(platform, cfg, payload: Dict[str, Any]) -> None:
         if not pool.get("items"):
             return
         payload["media_pool_key"] = SM.pool_key(getattr(cfg, "user_id", None), topic)
-        if not pool.get("announced"):
-            pool["announced"] = True
+        if SM.claim_announcement(payload["media_pool_key"]):
             platform.notify_owner(cfg.id, SM.pool_line(pool), "aeos_cycle_thinking")
     except Exception:  # noqa: BLE001 - الميديا تحسين: الحملة تنشر بالبحث العادي ثم التوليد
         logger.exception("media pool failed for %s", getattr(cfg, "account_username", "?"))

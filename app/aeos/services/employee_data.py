@@ -38,8 +38,26 @@ _LAST_FETCHED: Dict[str, str] = {}
 
 
 def recent_data_text(employee_id: str) -> str:
-    """آخر بيانات جلبها الموظف (أخبار/ترند/…)، أو '' إن لا يوجد."""
-    return _LAST_FETCHED.get(employee_id, "")
+    """آخر بيانات جلبها الموظف (أخبار/ترند/…)، أو '' إن لا يوجد — مشتركة بين العمليات (shared_state)."""
+    hit = _LAST_FETCHED.get(employee_id)
+    if hit:
+        return hit
+    try:
+        from app.services import shared_state as SS
+
+        return SS.get("employee_fetched", employee_id, "") or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _remember(employee_id: str, text: str) -> None:
+    _LAST_FETCHED[employee_id] = text
+    try:
+        from app.services import shared_state as SS
+
+        SS.put("employee_fetched", employee_id, text, ttl=6 * 3600)
+    except Exception:  # noqa: BLE001
+        logger.debug("fetched data not shared", exc_info=True)
 
 
 # ─────────────────────────── public API ───────────────────────────
@@ -77,7 +95,7 @@ def _run(kind: str, cfg, user_id: Optional[int]) -> None:
         text = f"⚠️ تعذّر جلب {_KIND_LABEL.get(kind, 'البيانات')}: {exc}"
 
     try:
-        _LAST_FETCHED[cfg.id] = text
+        _remember(cfg.id, text)
     except Exception:  # noqa: BLE001
         pass
     _push(user_id, text, cfg)
@@ -230,7 +248,7 @@ def _run_analysis(cfg, user_id: Optional[int]) -> None:
         text = f"⚠️ تعذّر إجراء التحليل: {exc}"
         stored = ""
     if stored:
-        _LAST_FETCHED[cfg.id] = stored
+        _remember(cfg.id, stored)
     _push(user_id, text, cfg)
 
 

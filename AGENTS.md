@@ -331,6 +331,71 @@
   - Cancel, UNKNOWN retry gating, compensation once, restart reclaim, the heartbeat keeping a live step, and a stale resume refused.
   - `verify_coordinator` section 9 now drives the durable engine.
 
+## Service separation and horizontal scaling (P0-7, 2026-12-01, schema `0011_services`)
+- One image, one entry point (`python run.py`), several roles: `MOJ_ROLES` = api | workers | scheduler | browser | identity, comma-separated.
+  The default is `all` = everything in one process, which is how local `run.py` still works. `app/core/service_runtime.py` holds the role logic.
+  No microservices beyond that: every role shares the same code, database and models.
+  - api: HTTP API + WebSocket gateway. Can run N replicas (state is in PG/Redis).
+  - workers: durable worker pool + memory indexer + graph ingest. N replicas (leases + fencing).
+  - scheduler: wake scheduler + campaign runner + `periodic` jobs. 1–2 replicas: every scheduler-type loop is leader-elected through `DbLock`.
+  - browser: X Suite 5789 + LoginX 5000. Exactly 1, because X sessions, cookies and the browser lock are per host.
+  - identity: 5990, 1 replica.
+- Startup (`main.startup_event`):
+  - `SR.validate()` runs first. Split roles with an invalid config REFUSE to start; `MOJ_STRICT_CONFIG=1` does the same for `all`.
+  - Checks: PG `DATABASE_URL`; split ⇒ `AEOS_RUNTIME=durable`; `XSUITE_URL`/`LOGINX_URL` when browser is remote; `IDENTITY_URL` when api runs
+    without identity; `BACKEND_INTERNAL_URL` for browser callbacks; keys; `BULKHEAD_*` ranges.
+  - Then each role starts only its own parts.
+  - Processes without the api role answer ONLY `/health*` (middleware); everything else returns 404.
+- Health:
+  - `/health/live`: process up, with roles and uptime.
+  - `/health/ready`: DB at schema head + every started component marked ready (xsuite, loginx, identity, realtime, aeos) + not draining; 503 otherwise.
+  - Compose healthchecks use `/health/ready`.
+- Service registry `service_instances`: every process heartbeats every 10 s with its roles and state (STARTING/RUNNING/DRAINING/STOPPED).
+  - `GET /api/aeos/services` (admin) lists them. `POST /api/aeos/services/{id}/drain|resume` sets `desired_state`, which the instance applies on its next beat.
+  - Drain hooks: workers stop claiming and finish in-flight work; the scheduler and campaign runner stop and release leadership; periodic jobs stop.
+  - SIGTERM ⇒ `shutdown_event` drains first. Compose `stop_grace_period: 90s`.
+- Shared business state: `app/services/shared_state.py`, a `shared_state` table with namespace/key/TTL. `pop` is atomic (`DELETE … RETURNING`)
+  and `add_once` inserts-or-fails. It replaced these per-process dicts:
+  - X confirmations `x_confirm` and listings `x_listing`. `take_pending` is atomic, so 3 concurrent confirms ⇒ 1 execution; a refused one is put back.
+  - The campaign plan awaiting approval `campaign_plan` and its proposals `campaign_proposals`.
+  - Clone-job progress `clone_job`, the last fetched data `employee_fetched`, and media pools `media_pool` with
+    cross-process `media_pool_taken`/`media_pool_announced` claims.
+  - Internal-callback nonces `callback_nonce`; the JSON file is now only a fallback when the DB is down.
+  - Pure caches (search, briefs, embeddings, proxy verification) stay per process ON PURPOSE.
+  - A NEW dict holding business state that another process or a restart must see belongs in shared_state.
+- Tasks: `task_checkpoints.owner_instance`. `mark_interrupted_on_boot(live_instances)` marks only RUNNING tasks of instances that are not alive
+  (or legacy NULL owners), so restarting one api replica no longer marks a worker's running cycle «interrupted».
+  - The periodic leader re-runs it every 60 s with a 120 s staleness and notifies the owners.
+- Realtime across processes: `realtime_bus.publish_chat` ⇒ `realtime_notify.publish`, chosen by `MOJ_REALTIME_TRANSPORT=auto|notify|local`
+  (auto = notify when roles are split).
+  - The message goes to `realtime_outbox` (replayable, or anything over 7000 bytes via `force`), then `pg_notify('moj_realtime', {u, seq | p})`.
+  - Every api replica runs `realtime_notify.Listener` and delivers to its own sockets through `manager.deliver_from_thread`, without recording twice.
+  - After a listener reconnect, `resync_from_thread` replays from each connected user's last delivered seq. The browser's own `resume since seq` covers the rest.
+- Periodic jobs (`app/services/periodic.py`, `DbLock("moj_periodic")`): the trend detector (started and stopped with leadership), the non-X schedule
+  tick (`app/scheduler/tick.tick_once`), task reconcile, shared-state purge and registry prune.
+  Before this, every process started its own trend scheduler and non-X tick.
+- Service discovery: `service_url(name)` = `<NAME>_URL` (compose DNS, e.g. `http://browser:5789`), otherwise this host.
+  - Used by x_bridge, identity_bridge and agents/tools. Callbacks use `backend_internal_url()` (`BACKEND_INTERNAL_URL`) instead of the hard-coded 127.0.0.1:8000.
+  - LoginX now honours `BIND_HOST`/`LOGINX_PORT`.
+  - Outside the browser/identity role, `start_*_server()` only checks the remote service and never spawns a local copy (that includes the X-bridge "revive").
+- Bulkheads (`app/core/bulkheads.py`): separate per-process slots with a bounded wait, raising `Saturated` (fail fast with a reason).
+  - `llm` (16; `BULKHEAD_LLM`/`AEOS_LLM_CONCURRENCY`) covers every RoutedLLMProvider call; `llm_slot` now uses it.
+  - `browser` (2) covers the MCP servers `x` and `playwright_x`; `mcp` (8) covers every other MCP tool. Both are applied in `MCPRegistry.call`.
+  - x_bridge is deliberately NOT wrapped: it is called from inside the `x` MCP server, and a nested acquire would deadlock.
+  - Across N worker containers the total is N × limit.
+  - Process isolation adds the rest: Chrome for X Suite lives in the `browser` container; untrusted MCP code runs in `agent-sandbox`.
+- Compose: the anchors `x-app` / `x-app-env` define `backend` (api), `worker`, `scheduler`, `browser` and `identity`.
+  - Each has its own `mem_limit`/`cpus` (`*_MEMORY_LIMIT`/`*_CPUS`) and a readiness healthcheck, all on the internal network. Only caddy has public ports.
+  - Chromium seccomp and `SYS_CHROOT` are only on worker and browser.
+- Scaling: `docker compose up -d --scale worker=3` is safe. `--scale scheduler=2` gives one leader plus a standby.
+  - api replicas: everything is shared, but nginx resolves `backend` once at start. For more than one api replica, give nginx
+    `resolver 127.0.0.11 valid=10s` with a variable `proxy_pass` (or put the replicas behind caddy) — not done yet.
+  - Limits: browser and identity are single instance. `moj_data` (employee files, revocations, digests) is a named volume, so multi-HOST needs shared
+    storage or moving those files to PG. WebSocket clients reconnect to any replica and replay from their seq.
+- Tests: `verify_services.py` covers roles/validation/discovery; shared state (TTL, atomic pop with 6 racers, add_once, nonce once, X confirm once with 3
+  racers, plan, media pool claims); registry/readiness/drain/resume; boot-marking only dead instances; periodic leader + failover; NOTIFY delivery
+  (seq, inline, oversized by reference); bulkheads; non-api role exposes only health.
+
 ## Pixabay + stock_media
 - `system/mcps/pixabay`: in-process Python port of Unlock-MCP/pixabay-mcp-server (MIT, see
   `UPSTREAM.md`). Same 4 tools. Results are cached 24 h (Pixabay terms). It needs `PIXABAY_API_KEY`,

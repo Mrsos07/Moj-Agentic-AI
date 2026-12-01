@@ -63,7 +63,10 @@ class MCPRegistry:
             from ..security.data import clean
             gateway.mcp(server, request)
             p = gateway.current.get()
-            with gateway.execution(p.user_id, request.employee_id):
+            from app.core import bulkheads
+            # المتصفح (X/Playwright) وبقية أدوات MCP بحاجزين منفصلين: مهمة متصفح ثقيلة لا تحجب البقية
+            with bulkheads.get(bulkheads.for_mcp_server(server.name))(), \
+                    gateway.execution(p.user_id, request.employee_id):
                 result = server.call(request)
             result.data = clean(result.data)
             result.error = clean(result.error)
@@ -71,6 +74,9 @@ class MCPRegistry:
         except PermissionError as exc:
             return MCPResponse.fail(str(exc))
         except Exception as exc:  # noqa: BLE001
+            from app.core.bulkheads import Saturated
+            if isinstance(exc, Saturated):
+                return MCPResponse.fail(f"النظام مشغول الآن ({exc}) — أعد المحاولة بعد قليل")
             logger.exception("MCP call failed: %s.%s", server.name, request.tool)
             return MCPResponse.fail("MCP execution failed")
 

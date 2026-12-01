@@ -490,4 +490,4 @@ def task_status(session_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=False, port=5000, threaded=True)
+    app.run(host=os.getenv('BIND_HOST', '127.0.0.1'), debug=False, port=int(os.getenv('LOGINX_PORT', '5000')), threaded=True)

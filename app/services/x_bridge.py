@@ -20,7 +20,10 @@ from typing import Dict, Any, Optional
 
 # ─── إعدادات ───────────────────────────────────────────────
 XSUITE_PORT = int(os.getenv("XSUITE_PORT", "5789"))
-XSUITE_BASE_URL = f"http://127.0.0.1:{XSUITE_PORT}"
+from app.core.service_runtime import service_url as _service_url
+
+#: compose: XSUITE_URL=http://browser:5789 (دور browser في حاوية أخرى)؛ محلياً هذا الجهاز
+XSUITE_BASE_URL = _service_url("xsuite", XSUITE_PORT)
 # سرّ مولَّد لكل تثبيت (كان الافتراضي المنشور «your-secure-token-here»). أول توكن فقط
 # إن ضبط المالك عدة توكنات مفصولة بفواصل.
 from app.core.internal_secrets import get as _secret  # noqa: E402
@@ -130,6 +133,10 @@ def _kill_process_on_port(port: int) -> bool:
 def start_xsuite_server() -> bool:
     """تشغيل سيرفر app/x بالخلفية (دائماً يحاول يشغّل إذا ما في process محلي)"""
     global _process
+    from app.core import service_runtime as SR
+
+    if not SR.has("browser"):
+        return _is_running()          # دور browser في حاوية أخرى (XSUITE_URL): لا تشغيل محلي
 
     # إذا عندنا process محلي شغال + يستجيب + يحتوي الـ endpoints الجديدة، استخدمه
     if _process and _process.poll() is None and _is_running() and _has_latest_endpoints():
@@ -250,7 +257,7 @@ LOGINX_LOG = XSUITE_DIR / "loginx_server.log"
 def _is_loginx_running() -> bool:
     """تحقق إذا سيرفر loginx شغال"""
     try:
-        r = requests.get(f"http://127.0.0.1:{LOGINX_PORT}/api/health", timeout=3)
+        r = requests.get(f"{_service_url('loginx', LOGINX_PORT)}/api/health", timeout=3)
         return r.status_code == 200
     except Exception:
         return False
@@ -259,6 +266,10 @@ def _is_loginx_running() -> bool:
 def start_loginx_server() -> bool:
     """تشغيل سيرفر loginx بالخلفية"""
     global _loginx_process
+    from app.core import service_runtime as SR
+
+    if not SR.has("browser"):
+        return _is_loginx_running()
 
     if _loginx_process and _loginx_process.poll() is None and _is_loginx_running():
         print(f"[X-Bridge] سيرفر loginx شغال بالفعل على بورت {LOGINX_PORT}")
@@ -386,8 +397,11 @@ def _request_with_revive(method: str, url: str, **kwargs) -> Dict[str, Any]:
     """طلب مع إنعاش تلقائي: لو مات سيرفر app/x (انهيار/قتل يدوي للبورت) كانت كل
     العمليات تفشل بـ«غير متاح» إلى أن يُعاد تشغيل الـbackend كاملاً — نعيد
     تشغيله مرة واحدة ونكرر الطلب."""
+    from app.core import service_runtime as SR
+
     res = _do_request(method, url, **kwargs)
-    if not res.get("success") and "غير متاح" in str(res.get("message", "")):
+    # الإنعاش محلي فقط: حين يعمل دور browser في حاوية أخرى يعيد مشرفها (restart) تشغيله، لا هذه العملية
+    if SR.has("browser") and not res.get("success") and "غير متاح" in str(res.get("message", "")):
         print("[X-Bridge] سيرفر app/x غير متاح — محاولة إعادة تشغيله…", flush=True)
         try:
             if start_xsuite_server():

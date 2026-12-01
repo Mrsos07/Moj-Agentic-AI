@@ -181,35 +181,52 @@ class AEOSPlatform:
                     llm.available, self._num_workers)
 
     # ---- lifecycle ------------------------------------------------------
-    def start(self) -> None:
-        self._workers.start()
-        self._scheduler.start()
-        try:
-            from .memory import indexer
-            indexer.start()
-        except Exception:  # noqa: BLE001 - the vector index is an accelerator; PostgreSQL search keeps working
-            logger.exception("memory indexer failed to start")
-        try:
-            from .memory import graph_ingest
-            if self._graph_memory is not None:
-                graph_ingest.start(self._graph_memory)
-        except Exception:  # noqa: BLE001
-            logger.exception("graph ingest worker failed to start")
-        try:
-            from .services import workflows
-            workflows.start()
-        except Exception:  # noqa: BLE001
-            logger.exception("workflow runner failed to start")
-        logger.info("AEOS platform started")
+    def start(self, workers: bool = True, scheduler: bool = True) -> None:
+        """``workers``: مجمع العمال الدائم + فهرسة الذاكرة + إدخال الرسم. ``scheduler``: مجدول الإيقاظ +
+        مشغّل الحملات (كلاهما بقائد واحد عبر DbLock). أدوار منفصلة ⇒ عمليات/حاويات منفصلة (MOJ_ROLES)."""
+        from app.core import service_runtime as SR
+
+        self._started = {"workers": workers, "scheduler": scheduler}
+        if workers:
+            self._workers.start()
+            try:
+                from .memory import indexer
+                indexer.start()
+            except Exception:  # noqa: BLE001 - the vector index is an accelerator; PostgreSQL search keeps working
+                logger.exception("memory indexer failed to start")
+            try:
+                from .memory import graph_ingest
+                if self._graph_memory is not None:
+                    graph_ingest.start(self._graph_memory)
+            except Exception:  # noqa: BLE001
+                logger.exception("graph ingest worker failed to start")
+            # التصريف: لا استلام جديد ويكتمل الجاري؛ الاستئناف يعيد الاستلام (من سجل الخدمات أو الإيقاف)
+            SR.on_drain(lambda: self._workers.stop(drain=True))
+            SR.on_resume(self._workers.start)
+        if scheduler:
+            self._scheduler.start()
+            try:
+                from .services import workflows
+                workflows.start()
+            except Exception:  # noqa: BLE001
+                logger.exception("workflow runner failed to start")
+            SR.on_drain(self._scheduler.stop)
+            SR.on_drain(workflows.stop)
+            SR.on_resume(self._scheduler.start)
+            SR.on_resume(workflows.start)
+        logger.info("AEOS platform started (workers=%s scheduler=%s)", workers, scheduler)
 
     def stop(self) -> None:
-        self._scheduler.stop()
-        self._workers.stop()   # durable: drain — لا استلام جديد، ينتظر الجاري ثم يلغيه تعاونياً
+        started = getattr(self, "_started", {"workers": True, "scheduler": True})
         from .memory import graph_ingest, indexer
         from .services import workflows
-        workflows.stop()
-        indexer.stop()
-        graph_ingest.stop()
+        if started.get("scheduler"):
+            self._scheduler.stop()
+            workflows.stop()
+        if started.get("workers"):
+            self._workers.stop()   # durable: drain — لا استلام جديد، ينتظر الجاري ثم يلغيه تعاونياً
+            indexer.stop()
+            graph_ingest.stop()
 
     @property
     def runtime_mode(self) -> str:

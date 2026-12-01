@@ -762,7 +762,9 @@ class XAgent:
                 # أرسل للسيرفر app/x ليتولى النشر التلقائي
                 run_at_iso = run_at_for_bridge.strftime('%Y-%m-%d %H:%M:%S')
                 # webhook لإشعار الشات بنتيجة النشر
-                webhook_base = (context or {}).get("webhook_base") or "http://127.0.0.1:3000"
+                from app.core.service_runtime import backend_internal_url
+
+                webhook_base = (context or {}).get("webhook_base") or backend_internal_url()
                 from app.auth.internal import signed_url
 
                 # صالح حتى موعد النشر + يوم (التوقيع v2 بمهلة ومرة واحدة)

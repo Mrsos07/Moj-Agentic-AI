@@ -486,6 +486,8 @@ class TaskCheckpoint(Base):
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     finished_at = Column(DateTime, nullable=True)
+    #: العملية التي تنفّذها (service_instances.id): إعادة تشغيل نسخة لا تُعلّم مهام نسخة أخرى حية «مقطوعة»
+    owner_instance = Column(String(120), nullable=True)
 
 
 class RealtimeOutbox(Base):
@@ -550,6 +552,40 @@ class ActionJournalRecord(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     #: خطوة الحملة التي سبّبت الفعل (ExternalAction لسير العمل)؛ المفتاح حينها بنطاق الخطوة لا المهمة
     workflow_step_id = Column(String(40), nullable=True, index=True)
+
+
+class SharedState(Base):
+    """حالة أعمال مشتركة بين العمليات (بدل القواميس داخل العملية): مفتاح/قيمة JSON بمهلة صلاحية."""
+    __tablename__ = "shared_state"
+    __table_args__ = (UniqueConstraint("namespace", "key", name="uq_shared_state_namespace_key"),
+                      Index("ix_shared_state_expires", "expires_at"),
+                      Index("ix_shared_state_user", "namespace", "user_id"))
+
+    #: ``namespace|key`` — مفتاح أساسي مفرد (أداة النقل لا تدعم المركّب)
+    id = Column(String(250), primary_key=True)
+    namespace = Column(String(48), nullable=False)
+    key = Column(String(200), nullable=False)
+    user_id = Column(Integer, nullable=True)
+    value = Column(Text, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ServiceInstance(Base):
+    """سجل الخدمات: كل عملية تنبض بأدوارها وجاهزيتها؛ ``desired_state=DRAINING`` يطلب منها التصريف."""
+    __tablename__ = "service_instances"
+    __table_args__ = (Index("ix_service_instances_heartbeat", "heartbeat_at"),)
+
+    id = Column(String(120), primary_key=True)
+    roles = Column(String(200), nullable=False)
+    host = Column(String(255), nullable=True)
+    pid = Column(Integer, nullable=True)
+    version = Column(String(64), nullable=True)
+    state = Column(String(16), nullable=False, default="STARTING", server_default="STARTING")
+    desired_state = Column(String(16), nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    heartbeat_at = Column(DateTime, nullable=True)
+    details = Column(Text, nullable=True)
 
 
 class Workflow(Base):

@@ -22,6 +22,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -138,13 +139,11 @@ def has_pending_x(user_id: Optional[int]) -> bool:
         return False
 
 
-_campaign_cache: Dict[tuple, Dict[str, Any]] = {}
 _CAMPAIGN_TTL = 30 * 60
 
 #: خطة حملة عرضها المنسّق وتنتظر موافقة المالك (لكل مستخدم: الموضوع والموظفون ووقت العرض).
 #: قيس 2026-11-12: المنسّق عرض خطة للفريق وسأل «أوجّههم؟»، فردّ المالك من محادثة موظف «نعم قم
 #: بالنشر» — فذهب الرد للموظف المخاطَب لا للمنسّق، فنشر ذلك الموظف وحده ولم يصل زميله شيء.
-_pending_plans: Dict[int, Dict[str, Any]] = {}
 #: رد على خطة معروضة: موافقة/رفض/تعديل في أول الرسالة («نعم»، «وجّههم»، «بس @x»، «لا»، «غيّر…»)
 _PLAN_REPLY_RE = re.compile(
     r"^\s*(?:نعم|ايه|إيه|ايوه|أيوه|اكيد|أكيد|تمام|موافق|اوكي|أوكي|ماشي|طيب|يلا|توكل|"
@@ -159,19 +158,28 @@ _NEW_TOPIC_RE = re.compile(r"(?<!\w)(?:عن|حول|بخصوص|بشأن)(?!\w)")
 
 
 def note_pending_plan(user_id: Optional[int], topic: str, handles: List[str]) -> None:
-    _pending_plans[int(user_id or 0)] = {"topic": topic, "employees": list(handles), "at": time.time()}
+    # PostgreSQL (shared_state) لا قاموس العملية: «نعم» قد تصل نسخة API أخرى أو بعد إعادة تشغيل
+    from app.services import shared_state as SS
+
+    SS.put("campaign_plan", str(int(user_id or 0)),
+           {"topic": topic, "employees": list(handles), "at": time.time()}, ttl=_CAMPAIGN_TTL,
+           user_id=int(user_id) if user_id else None)
 
 
 def clear_pending_plan(user_id: Optional[int]) -> None:
-    _pending_plans.pop(int(user_id or 0), None)
+    from app.services import shared_state as SS
+
+    SS.delete_key("campaign_plan", str(int(user_id or 0)))
 
 
 def pending_plan(user_id: Optional[int]) -> Optional[Dict[str, Any]]:
-    plan = _pending_plans.get(int(user_id or 0))
-    if plan and time.time() - plan["at"] <= _CAMPAIGN_TTL:
-        return plan
-    _pending_plans.pop(int(user_id or 0), None)
-    return None
+    from app.services import shared_state as SS
+
+    return SS.get("campaign_plan", str(int(user_id or 0)))
+
+
+def _plan_key(key: tuple) -> str:
+    return hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()[:40]
 
 
 def is_plan_reply(message: str, user_id: Optional[int]) -> bool:
@@ -647,13 +655,17 @@ class _Tools:
         if not cfgs:
             raise ValueError("لا يوجد موظفون لتوجيههم")
         key = (self.user_id or 0, MB._norm(topic), tuple(sorted(c.account_username for c in cfgs)))
-        plan = _campaign_cache.get(key)
+        # الخطة المعروضة هي ما يُوجَّه بالموافقة ولو وصلت لنسخة API أخرى (shared_state بمهلة الحملة)
+        from app.services import shared_state as SS
+
+        plan = SS.get("campaign_proposals", _plan_key(key))
         if not plan or time.time() - plan["at"] > _CAMPAIGN_TTL:
             llm = getattr(_platform(), "llm", None)
             brief = MB.build(topic, user_id=self.user_id, llm=llm)
             plan = {"at": time.time(), "brief": brief,
                     "proposals": _propose_assignments(brief, topic, cfgs, llm)}
-            _campaign_cache[key] = plan
+            SS.put("campaign_proposals", _plan_key(key), plan, ttl=_CAMPAIGN_TTL,
+                   user_id=int(self.user_id) if self.user_id else None)
         brief, proposals = plan["brief"], plan["proposals"]
         out: Dict[str, Any] = {"media_brief": MB.owner_summary(brief), "proposals": proposals}
         if not args.get("dispatch"):

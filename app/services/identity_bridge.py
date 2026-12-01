@@ -15,7 +15,9 @@ from typing import Dict, Any, Optional
 
 
 IDENTITY_PORT = int(os.getenv("IDENTITY_PORT", "5990"))
-IDENTITY_BASE_URL = f"http://127.0.0.1:{IDENTITY_PORT}"
+from app.core.service_runtime import service_url as _service_url
+
+IDENTITY_BASE_URL = _service_url("identity", IDENTITY_PORT)
 IDENTITY_DIR = Path(__file__).resolve().parent.parent / "identity"
 API_TIMEOUT = 120  # الطلبات النصية
 # generate-full = نص + صورتا Gemini متتاليتان (بروفايل + هيدر)، كل صورة قد
@@ -76,6 +78,10 @@ def _kill_process_on_port(port: int) -> bool:
 def start_identity_server() -> bool:
     """تشغيل سيرفر identity إذا لم يكن شغالاً"""
     global _process
+    from app.core import service_runtime as SR
+
+    if not SR.has("identity"):
+        return _is_running()          # دور identity في حاوية أخرى (IDENTITY_URL): لا تشغيل محلي
 
     if _process and _process.poll() is None and _is_running():
         print(f"[Identity-Bridge] السيرفر شغّال على بورت {IDENTITY_PORT}")

@@ -302,6 +302,16 @@ _JOBS_LOCK = threading.Lock()
 _JOB_TTL = 3600
 
 
+def _save(job: Dict[str, Any]) -> None:
+    # PostgreSQL (shared_state): استطلاع الواجهة قد يصل نسخة API غير التي تنفّذ الاستنساخ
+    from app.services import shared_state as SS
+
+    try:
+        SS.put("clone_job", job["id"], job, ttl=_JOB_TTL)
+    except Exception:  # noqa: BLE001 - التقدّم يبقى في ذاكرة هذه النسخة
+        logger.debug("clone job state not shared", exc_info=True)
+
+
 def start_job(owner_id: Any, run: Callable[[Callable[[str], None]], Dict[str, Any]]) -> str:
     """شغّل ``run(progress)`` في الخلفية وأعد معرّف المهمة. النتيجة/الخطأ يُقرآن بـ``get_job``."""
     job_id = uuid.uuid4().hex[:12]
@@ -311,9 +321,11 @@ def start_job(owner_id: Any, run: Callable[[Callable[[str], None]], Dict[str, An
         for k in [k for k, v in _JOBS.items() if time.time() - v["started"] > _JOB_TTL]:
             _JOBS.pop(k, None)
         _JOBS[job_id] = job
+    _save(job)
 
     def progress(msg: str) -> None:
         job["progress"] = msg
+        _save(job)
 
     def worker() -> None:
         try:
@@ -323,6 +335,7 @@ def start_job(owner_id: Any, run: Callable[[Callable[[str], None]], Dict[str, An
             logger.exception("persona clone job %s failed", job_id)
             job["error"] = str(exc) or exc.__class__.__name__
             job["status"] = "error"
+        _save(job)
 
     threading.Thread(target=carry(worker), daemon=True, name=f"clone-{job_id}").start()
     return job_id
@@ -331,6 +344,13 @@ def start_job(owner_id: Any, run: Callable[[Callable[[str], None]], Dict[str, An
 def get_job(job_id: str, owner_id: Any) -> Optional[Dict[str, Any]]:
     """حالة المهمة لمالكها فقط (مستخدم آخر لا يرى نتيجة استنساخ غيره)."""
     job = _JOBS.get(job_id)
+    if job is None:
+        from app.services import shared_state as SS
+
+        try:
+            job = SS.get("clone_job", str(job_id))
+        except Exception:  # noqa: BLE001
+            job = None
     if not job or job["owner"] != owner_id:
         return None
     return {k: job[k] for k in ("id", "status", "progress", "result", "error")} | {

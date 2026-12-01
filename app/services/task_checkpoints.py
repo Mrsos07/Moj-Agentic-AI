@@ -164,9 +164,11 @@ def begin(task_id: str, kind: str, user_id: Any, *, title: str = "",
             if row.user_id == uid:
                 return _view(row), False
             task_id = uuid.uuid4().hex
+        from app.core.service_runtime import INSTANCE
+
         row = TaskCheckpoint(id=task_id, kind=kind, user_id=uid, employee_id=employee_id,
                              session_id=session_id, title=(title or "")[:500], status=RUNNING,
-                             request=_dumps(request or {}), state=_dumps(state or {}))
+                             request=_dumps(request or {}), state=_dumps(state or {}), owner_instance=INSTANCE)
         db.add(row)
         try:
             db.commit()
@@ -268,7 +270,9 @@ def claim_resume(task_id: str, user_id: Any, new_status: str) -> Optional[Dict[s
     try:
         values = {"status": new_status, "updated_at": datetime.utcnow(), "error": None}
         if new_status == RUNNING:
-            values.update(attempts=TaskCheckpoint.attempts + 1, finished_at=None)
+            from app.core.service_runtime import INSTANCE
+
+            values.update(attempts=TaskCheckpoint.attempts + 1, finished_at=None, owner_instance=INSTANCE)
         else:
             values["finished_at"] = datetime.utcnow()
         n = (db.query(TaskCheckpoint)
@@ -323,12 +327,20 @@ def for_user(user_id: Any, limit: int = 12) -> List[Dict[str, Any]]:
         db.close()
 
 
-def mark_interrupted_on_boot() -> List[Dict[str, Any]]:
-    """عند الإقلاع: لا عملية تنفّذ أي مهمة الآن، فكل ``running`` انقطعت فعلاً."""
+def mark_interrupted_on_boot(live_instances: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+    """المهام «الجارية» لعمليات لم تعد حية انقطعت فعلاً. ``live_instances``: عمليات أخرى حية (سجل الخدمات)،
+    فإعادة تشغيل نسخة API لا تُعلّم مهام عامل أو نسخة أخرى ما زالت تنفّذها. يُستدعى عند الإقلاع ودورياً."""
     db = _session()
     try:
-        rows = db.query(TaskCheckpoint).filter(TaskCheckpoint.status == RUNNING,
-                                               ~TaskCheckpoint.kind.in_(SELF_RESUMING)).all()
+        q = db.query(TaskCheckpoint).filter(TaskCheckpoint.status == RUNNING,
+                                            ~TaskCheckpoint.kind.in_(SELF_RESUMING))
+        if live_instances is not None:   # None = إقلاع عملية واحدة: لا أحد ينفّذ شيئاً الآن
+            from app.core.service_runtime import INSTANCE
+
+            alive = set(live_instances) | {INSTANCE}
+            q = q.filter((TaskCheckpoint.owner_instance.is_(None))
+                         | ~TaskCheckpoint.owner_instance.in_(list(alive)))
+        rows = q.all()
         out = []
         for row in rows:
             row.status = INTERRUPTED
@@ -360,11 +372,25 @@ def order_task_id(employee_id: str) -> str:
 
 
 # ─────────────────────────── outbox ───────────────────────────
-def outbox_record(user_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """احفظ رسالة قبل دفعها وأعدها مع ``seq``. أي فشل ⇒ الرسالة كما هي (التسليم الحي أهم)."""
+def outbox_get(seq: int, user_id: Any) -> Optional[Dict[str, Any]]:
+    """رسالة محفوظة برقمها لصاحبها فقط (مستمع البث الحي يجلب ما أُعلن عنه بـNOTIFY)."""
+    uid = _uid(user_id)
+    db = _session()
+    try:
+        row = db.get(RealtimeOutbox, int(seq))
+        if row is None or row.user_id != uid:
+            return None
+        return {**_loads(row.payload, {}), "seq": row.id}
+    finally:
+        db.close()
+
+
+def outbox_record(user_id: Any, payload: Dict[str, Any], force: bool = False) -> Dict[str, Any]:
+    """احفظ رسالة قبل دفعها وأعدها مع ``seq``. أي فشل ⇒ الرسالة كما هي (التسليم الحي أهم).
+    ``force``: احفظ حتى غير القابل للإعادة (حمولة أكبر من حد NOTIFY تُنقل بمرجعها)."""
     global _inserts
     uid = _uid(user_id)
-    if uid is None or payload.get("type") not in REPLAYABLE or "seq" in payload:
+    if uid is None or (payload.get("type") not in REPLAYABLE and not force) or "seq" in payload:
         return payload
     db = _session()
     try:

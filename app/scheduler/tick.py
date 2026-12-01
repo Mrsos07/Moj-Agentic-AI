@@ -22,6 +22,27 @@ OUTPUTS_DIR = Path(__file__).parent.parent.parent / "data" / "schedule_outputs"
 TICK_INTERVAL = 30
 
 
+def tick_once() -> int:
+    """دورة واحدة: الأحداث المستحقة لمنصات غير X ⇒ READY_TO_PUBLISH + ملف JSON. يشغّلها قائد واحد فقط
+    (app/services/periodic) فلا يُعالَج الحدث مرتين حين يعمل أكثر من مجدول."""
+    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+    handled = 0
+    db = SessionLocal()
+    try:
+        for event in get_due_events(db):
+            # تخطّى تغريدات X — سيرفر app/x يتولاها
+            if event.platform == "x":
+                continue
+            mark_ready_to_publish(db, event)
+            out_file = OUTPUTS_DIR / f"{event.schedule_event_id}.json"
+            out_file.write_text(json.dumps(event.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+            logger.info(f"[Scheduler] {event.schedule_event_id} ({event.platform}) → READY_TO_PUBLISH | JSON: {out_file}")
+            handled += 1
+    finally:
+        db.close()
+    return handled
+
+
 async def scheduler_tick():
     """
     يعمل كل TICK_INTERVAL ثانية:
@@ -32,35 +53,10 @@ async def scheduler_tick():
     ⚠️ تغريدات X لا تمر من هنا — سيرفر app/x يتولاها مباشرة عبر:
        POST /api/scheduled_post في app/x  (مع callback لإشعار الشات)
     """
-    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
     logger.info("Scheduler tick started (non-X platforms handler)")
-
     while True:
         try:
-            db = SessionLocal()
-            try:
-                due = get_due_events(db)
-                for event in due:
-                    # تخطّى تغريدات X — سيرفر app/x يتولاها
-                    if event.platform == "x":
-                        continue
-
-                    mark_ready_to_publish(db, event)
-                    output = event.to_dict()
-                    out_file = OUTPUTS_DIR / f"{event.schedule_event_id}.json"
-                    out_file.write_text(
-                        json.dumps(output, ensure_ascii=False, indent=2),
-                        encoding="utf-8",
-                    )
-                    logger.info(
-                        f"[Scheduler] {event.schedule_event_id} ({event.platform}) "
-                        f"→ READY_TO_PUBLISH | JSON: {out_file}"
-                    )
-            finally:
-                db.close()
+            await asyncio.to_thread(tick_once)
         except Exception as e:
             logger.error(f"[Scheduler] tick error: {e}")
-            import traceback
-            traceback.print_exc()
-
         await asyncio.sleep(TICK_INTERVAL)

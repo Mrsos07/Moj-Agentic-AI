@@ -145,7 +145,8 @@ db.close()
 print("1) كل نقطة ترفض المجهول (تعداد تلقائي من التطبيق)")
 #: عامة عن قصد — كل إضافة هنا قرار يُراجَع
 PUBLIC = {
-    ("GET", "/"), ("GET", "/health"), ("GET", "/api/aeos/health"), ("GET", "/api/x/health"),
+    ("GET", "/"), ("GET", "/health"), ("GET", "/health/live"), ("GET", "/health/ready"),
+    ("GET", "/api/aeos/health"), ("GET", "/api/x/health"),
     ("GET", "/api/agent/health"), ("POST", "/api/auth/register"), ("POST", "/api/auth/login"),
     ("GET", "/api/auth/verify"),
     # قوائم ثابتة بلا بيانات مستخدم (أسماء النوايا واقتراحات نصية)

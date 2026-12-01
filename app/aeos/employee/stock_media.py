@@ -341,11 +341,12 @@ def build_pool(topic: str, message: str, user_id: Optional[int], llm: Any = None
     with _lock:
         lk = _POOL_LOCKS.setdefault(key, threading.Lock())
     with lk:                                   # موظفو الحملة يصلون معاً: بناء واحد لا عشرة
-        hit = _POOLS.get(key)
+        hit = get_pool(key)
         if hit and time.time() - hit["at"] < _POOL_TTL:
             if news_sources and not hit.get("news_done"):   # أول موظف فعّل صور الأخبار يضيفها للحملة
                 hit["news_done"] = True
                 hit["items"] = hit["items"] + news_images(news_sources)
+                _share(key, hit)
             return hit
         if llm is None or mcp is None:
             from app.aeos.bootstrap import get_platform
@@ -369,12 +370,66 @@ def build_pool(topic: str, message: str, user_id: Optional[int], llm: Any = None
         pool = {"at": time.time(), "topic": topic, "items": items, "taken": {}, "announced": False,
                 "news_done": bool(news_sources)}
         _POOLS[key] = pool
+        _share(key, pool)
         return pool
+
+
+def _share(key: str, pool: Dict[str, Any]) -> None:
+    # المكتبة تُبنى عند التوجيه وتُستهلك في دورة الموظف — قد تكون عملية أخرى (shared_state)
+    try:
+        from app.services import shared_state as SS
+
+        SS.put("media_pool", key, {k: v for k, v in pool.items() if k != "taken"},
+               ttl=max(_POOL_TTL - (time.time() - pool["at"]), 1))
+    except Exception:  # noqa: BLE001
+        logger.debug("media pool not shared", exc_info=True)
 
 
 def get_pool(key: str) -> Optional[Dict[str, Any]]:
     hit = _POOLS.get(key or "")
+    if hit is None and key:
+        try:
+            from app.services import shared_state as SS
+
+            hit = SS.get("media_pool", key)
+        except Exception:  # noqa: BLE001
+            hit = None
+        if hit is not None:
+            hit.setdefault("taken", {})
+            _POOLS[key] = hit
     return hit if hit and time.time() - hit["at"] < _POOL_TTL else None
+
+
+def claim_announcement(key: str) -> bool:
+    """أول موظف في الحملة يعلن المكتبة للمالك — مرة واحدة عبر كل العمليات."""
+    try:
+        from app.services import shared_state as SS
+
+        return SS.add_once("media_pool_announced", key, ttl=_POOL_TTL)
+    except Exception:  # noqa: BLE001
+        pool = _POOLS.get(key) or {}
+        first = not pool.get("announced")
+        pool["announced"] = True
+        return first
+
+
+def _claim(key: str, ref: str) -> bool:
+    try:
+        from app.services import shared_state as SS
+
+        return SS.add_once("media_pool_taken", f"{key}|{ref}"[:200], ttl=_POOL_TTL)
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _taken_elsewhere(key: str) -> set:
+    try:
+        from app.services import shared_state as SS
+
+        prefix = f"{key}|"[:200]
+        return {k[len(prefix):] for k, _ in SS.items("media_pool_taken") if k.startswith(prefix)}
+    except Exception:  # noqa: BLE001
+        return set()
 
 
 def pool_line(pool: Dict[str, Any]) -> str:
@@ -396,6 +451,7 @@ def pick_from_pool(context: "ExecutionContext", text: str, key: str) -> str:
     mine = set((_used().get(context.config.id) or {}).keys())
     with _lock:
         taken = set(pool["taken"])
+    taken |= _taken_elsewhere(key)
     news_ok = news_media_enabled(context.config)
     cands = [dict(c) for c in pool["items"]
              if f"{c['kind']}:{c['id']}" not in mine | taken and (want not in ("image", "video") or c["kind"] == want)
@@ -406,7 +462,7 @@ def pick_from_pool(context: "ExecutionContext", text: str, key: str) -> str:
     pick = _verify(text, _choose(context, text, cands, [], 0.0 if want == "image" else _VIDEO_BONUS), trail)
     ref = f"{pick['kind']}:{pick['id']}" if pick else ""
     with _lock:
-        if pick and ref in pool["taken"]:      # زميل سبقه إليه أثناء التقييم
+        if pick and (ref in pool["taken"] or not _claim(key, ref)):      # زميل سبقه إليه أثناء التقييم
             pick = None
         elif pick:
             pool["taken"][ref] = context.config.id

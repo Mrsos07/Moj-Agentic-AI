@@ -62,6 +62,13 @@ def verify(purpose: str, subject: object, sig: str, exp: object = None, nonce: s
     if not hmac.compare_digest(sign(purpose, subject, exp_i, str(nonce)), str(sig)):
         return False
     key = hashlib.sha256(f"{purpose}:{nonce}".encode()).hexdigest()[:32]
+    try:
+        # PostgreSQL: الاستهلاك مرة واحدة عبر كل نسخ API وبعد إعادة التشغيل (الجدولة تعيش أياماً)
+        from app.services import shared_state as SS
+
+        return SS.add_once("callback_nonce", key, ttl=max(exp_i - now, 1))
+    except Exception:  # noqa: BLE001 - القاعدة غير متاحة: الملف المحلي يبقى حامياً داخل هذه النسخة
+        pass
     with _used_lock:
         used = _load_used()
         for k in [k for k, v in used.items() if v < now]:
@@ -69,7 +76,7 @@ def verify(purpose: str, subject: object, sig: str, exp: object = None, nonce: s
         if key in used:
             return False
         used[key] = exp_i
-        _save_used(used)          # دائم: إعادة التشغيل لا تُحيي رابطاً استُخدم (الجدولة تعيش أياماً)
+        _save_used(used)
     return True
 
 
