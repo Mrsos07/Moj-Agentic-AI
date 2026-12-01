@@ -63,18 +63,27 @@ class MCPRegistry:
             from ..security.data import clean
             gateway.mcp(server, request)
             p = gateway.current.get()
-            from app.core import bulkheads
-            # المتصفح (X/Playwright) وبقية أدوات MCP بحاجزين منفصلين: مهمة متصفح ثقيلة لا تحجب البقية
+            from app.core import adapters, bulkheads
+            # المتصفح (X/Playwright) وبقية أدوات MCP بحاجزين منفصلين: مهمة متصفح ثقيلة لا تحجب البقية.
+            # عقد «mcp.call»: قاطع لكل خادم (خادم معطّل لا يُستدعى حتى يتعافى)، عدّادات، وطابور ميت للأعطال
             with bulkheads.get(bulkheads.for_mcp_server(server.name))(), \
-                    gateway.execution(p.user_id, request.employee_id):
+                    gateway.execution(p.user_id, request.employee_id), \
+                    adapters.track("mcp", "call", {"server": server.name, "tool": request.tool},
+                                   guard_key=f"mcp:{server.name}"):
                 result = server.call(request)
+            if not result.success:
+                adapters.dead_letter("mcp", "call", {"server": server.name, "tool": request.tool},
+                                     result.error, kind="unsuccessful")
             result.data = clean(result.data)
             result.error = clean(result.error)
             return result
         except PermissionError as exc:
             return MCPResponse.fail(str(exc))
         except Exception as exc:  # noqa: BLE001
+            from app.core.adapters import AdapterUnavailable
             from app.core.bulkheads import Saturated
+            if isinstance(exc, AdapterUnavailable):
+                return MCPResponse.fail(f"خادم {server.name} متوقف مؤقتاً بعد أعطال متكررة — أعد المحاولة بعد قليل")
             if isinstance(exc, Saturated):
                 return MCPResponse.fail(f"النظام مشغول الآن ({exc}) — أعد المحاولة بعد قليل")
             logger.exception("MCP call failed: %s.%s", server.name, request.tool)

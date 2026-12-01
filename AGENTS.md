@@ -1026,6 +1026,33 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## Adapter contracts for integrations (P1-11, 2026-12-01) — `app/core/adapters.py`
+- Every external integration declares a versioned `AdapterSpec`: typed ops with input/output schema (JSON-schema
+  subset), effect (`read`/`external_write`), `idempotent`, approval policy, timeout, rate/min, capabilities, health,
+  and the provider terms it must respect. Registered: `x` (X Suite writes), `telegram` (send_message), `webhook`
+  (n8n post), `mcp` (call). Report: `GET /api/aeos/adapters` (admin) = versions, ops, health, breakers (one per
+  MCP server too), counters, last dead letters.
+- Wiring:
+  - X: the 10 X Suite write functions in `x_bridge` carry `@adapters.contract("x", op)`.
+    - An input outside the contract returns `{"success": False}` and never reaches X Suite.
+    - An X Suite answer without `success` raises `AdapterContractError` (its API changed).
+    - X idempotency stays the action journal; approval stays the security gateway.
+  - Telegram: `_send_message` uses `adapters.invoke` with a pooled HTTP session and receipt key
+    `reply:<integration>:<update_id>`, so a re-delivered update never sends the reply twice. A 4xx is
+    `AdapterRejected`.
+  - MCP: `MCPRegistry.call` runs inside `adapters.track("mcp", …, guard_key="mcp:<server>")`. A crashing server
+    trips only its own breaker and gets a clear message; unsuccessful responses are dead-lettered.
+  - n8n webhook: `track("webhook", "post")`; a 4xx is rejected (not a breaker failure).
+- `invoke` rules:
+  - Reads retry with backoff; external writes NEVER retry.
+  - Receipts in `shared_state` `adapter_receipt` (7 d): SUCCEEDED/PARTIAL returns the stored result;
+    IN_PROGRESS/UNKNOWN refuses (`AdapterDuplicate`, verify first); FAILED (definite reject) may run again.
+  - A write that raised is UNKNOWN.
+  - Approval `explicit` needs `approved=True`; `security_gateway` ops are gated upstream;
+    `owner_configured` = the owner set up the integration and its recipient.
+  - Dead letters: `adapter_dlq` (14 d), with token/password/secret/cookie/key fields redacted.
+- Tests: `verify_adapters.py`.
+
 ## LLM gateway and FinOps (P1-10, 2026-12-01, schema 0012_llm_usage) — `app/core/llm_gateway.py`
 - `resolve_llm()` still decides WHICH endpoint/key. `llm_gateway.chat(endpoint, messages, task=…)` decides HOW.
   Every chat call goes through it:

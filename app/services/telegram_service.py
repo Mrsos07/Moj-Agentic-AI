@@ -116,22 +116,18 @@ class TelegramService:
         if not response.ok or not data.get("ok"):
             raise ValueError("فشل حذف Telegram webhook")
 
-    def _send_message(self, bot_token: str, chat_id: str, text: str) -> None:
-        try:
-            response = requests.post(
-                self._build_api_url(bot_token, "sendMessage"),
-                json={"chat_id": chat_id, "text": text},
-                allow_redirects=False, timeout=20,
-            )
-        except requests.RequestException as exc:
-            raise ValueError("تعذر الاتصال بـ Telegram لإرسال الرسالة") from None
+    def _send_message(self, bot_token: str, chat_id: str, text: str, idempotency_key: str = "") -> None:
+        """عبر عقد المحوّل ``telegram.send_message``: تحقق المدخلات، حدّ المعدل، القاطع، جلسة HTTP مُجمَّعة، وإيصال
+        بمفتاح التكرار (إعادة تسليم Telegram للتحديث نفسه لا ترسل الرد مرتين)."""
+        from app.core import adapters
 
-        data = self._parse_telegram_response(
-            response,
-            "تعذر قراءة استجابة Telegram أثناء إرسال الرسالة",
-        )
-        if not response.ok or not data.get("ok"):
-            raise ValueError("فشل إرسال الرسالة إلى Telegram")
+        try:
+            adapters.invoke("telegram", "send_message", {"chat_id": str(chat_id), "text": text},
+                            secrets={"bot_token": bot_token}, idempotency_key=idempotency_key or None)
+        except adapters.AdapterDuplicate:
+            return                      # الرد نفسه أُرسل أو قيد الإرسال — لا تكرار
+        except adapters.AdapterError as exc:
+            raise ValueError(f"فشل إرسال الرسالة إلى Telegram ({exc})") from None
 
     @staticmethod
     def callback_secret(token):
@@ -244,7 +240,8 @@ class TelegramService:
             # redirected by the update, tool output or generated reply.
             reply = clean(str(reply))[:4096]
             gateway.decision("telegram.reply", "", {"recipient": integration.chat_id})
-            self._send_message(decrypt_credentials(integration.encrypted_bot_token), integration.chat_id, reply)
+            self._send_message(decrypt_credentials(integration.encrypted_bot_token), integration.chat_id, reply,
+                               idempotency_key=f"reply:{integration.id}:{update_id}")
             integration.last_error = None
             integration.last_connected_at = datetime.utcnow()
             db.commit()

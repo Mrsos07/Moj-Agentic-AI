@@ -10,6 +10,8 @@ import sys
 import time
 import atexit
 import mimetypes
+
+from app.core import adapters
 import signal
 import subprocess
 import threading
@@ -460,6 +462,7 @@ def login(label: str, username: str, password: str, headless: bool = True) -> Di
 
 
 # ── نشر تغريدة ──
+@adapters.contract("x", "post_tweet")
 def post_tweet(cookie_label: str, text: str, media_url: str = "", headless: bool = True) -> Dict[str, Any]:
     """نشر تغريدة عبر API"""
     payload = {
@@ -473,6 +476,7 @@ def post_tweet(cookie_label: str, text: str, media_url: str = "", headless: bool
 
 
 # ── نشر ثريد (سلسلة تغريدات في جلسة واحدة) ──
+@adapters.contract("x", "post_thread")
 def post_thread(cookie_label: str, texts: list, media_url: str = "",
                 headless: bool = True) -> Dict[str, Any]:
     """نشر ثريد كامل بضغطة واحدة؛ الميديا تُرفق برأس الثريد."""
@@ -487,6 +491,7 @@ def post_thread(cookie_label: str, texts: list, media_url: str = "",
 
 
 # ── اقتباس تغريدة (إعادة نشر مع تعليق) ──
+@adapters.contract("x", "quote")
 def quote(cookie_label: str, tweet_url: str, text: str, media_url: str = "",
           headless: bool = True) -> Dict[str, Any]:
     payload = {
@@ -501,6 +506,7 @@ def quote(cookie_label: str, tweet_url: str, text: str, media_url: str = "",
 
 
 # ── حذف تغريدة ──
+@adapters.contract("x", "delete_tweet")
 def delete_tweet(cookie_label: str, tweet_id: str, headless: bool = True,
                  expected_handle: str = "") -> Dict[str, Any]:
     """حذف تغريدة عبر API. ``expected_handle``: يرفض الخادم الحذف إن لم تكن التغريدة لهذا الحساب."""
@@ -601,6 +607,7 @@ def update_profile(cookie_label: str, name: str = "", bio: str = "",
 
 
 # ── لايك ──
+@adapters.contract("x", "like")
 def like(cookie_label: str, tweet_url: str, headless: bool = True) -> Dict[str, Any]:
     return _api_call("POST", "/api/like", json={
         "cookie_label": cookie_label, "tweet_url": tweet_url, "headless": headless,
@@ -608,6 +615,7 @@ def like(cookie_label: str, tweet_url: str, headless: bool = True) -> Dict[str, 
 
 
 # ── ريبوست ──
+@adapters.contract("x", "repost")
 def repost(cookie_label: str, tweet_url: str, headless: bool = True) -> Dict[str, Any]:
     return _api_call("POST", "/api/repost", json={
         "cookie_label": cookie_label, "tweet_url": tweet_url, "headless": headless,
@@ -615,6 +623,7 @@ def repost(cookie_label: str, tweet_url: str, headless: bool = True) -> Dict[str
 
 
 # ── رد ──
+@adapters.contract("x", "reply")
 def reply(cookie_label: str, tweet_url: str, reply_text: str, headless: bool = True) -> Dict[str, Any]:
     return _api_call("POST", "/api/reply", json={
         "cookie_label": cookie_label, "tweet_url": tweet_url,
@@ -623,6 +632,7 @@ def reply(cookie_label: str, tweet_url: str, reply_text: str, headless: bool = T
 
 
 # ── متابعة ──
+@adapters.contract("x", "follow")
 def follow(cookie_label: str, profile_url: str, headless: bool = True) -> Dict[str, Any]:
     return _api_call("POST", "/api/follow", json={
         "cookie_label": cookie_label, "profile_url": profile_url, "headless": headless,
@@ -630,6 +640,7 @@ def follow(cookie_label: str, profile_url: str, headless: bool = True) -> Dict[s
 
 
 # ── إلغاء متابعة ──
+@adapters.contract("x", "unfollow")
 def unfollow(cookie_label: str, profile_url: str, headless: bool = True) -> Dict[str, Any]:
     return _api_call("POST", "/api/unfollow", json={
         "cookie_label": cookie_label, "profile_url": profile_url, "headless": headless,
@@ -637,6 +648,7 @@ def unfollow(cookie_label: str, profile_url: str, headless: bool = True) -> Dict
 
 
 # ── بوكمارك ──
+@adapters.contract("x", "bookmark")
 def bookmark(cookie_label: str, tweet_url: str, headless: bool = True) -> Dict[str, Any]:
     return _api_call("POST", "/api/bookmark", json={
         "cookie_label": cookie_label, "tweet_url": tweet_url, "headless": headless,

@@ -433,6 +433,17 @@ def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[
     return {"ok": True, **memory_api.status()}
 
 
+@router.get("/adapters")
+def adapters_status(dlq: int = 50, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """عقود التكاملات (X، Telegram، MCP، Webhooks): الإصدار، العمليات وأثرها وسياسة موافقتها، الصحة، القاطع
+    (لكل خادم MCP أيضاً)، العدّادات، وآخر الرسائل الميتة (بلا أسرار)."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core import adapters
+
+    return {"ok": True, "adapters": adapters.health(), "dead_letters": adapters.dead_letters(max(1, min(dlq, 500)))}
+
+
 @router.get("/llm-usage")
 def llm_usage(hours: float = 24.0, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """FinOps: نداءات LLM ورموزها وتكلفتها التقديرية/الفعلية حسب النموذج والوكيل والمستأجر والمهمة، p50/p95 للزمن،

@@ -40,16 +40,22 @@ class WebhookService:
         body = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode()
         stamp, nonce = str(int(time.time())), uuid.uuid4().hex
         sig = hmac.new(key.encode(), stamp.encode() + b"." + nonce.encode() + b"." + body, hashlib.sha256)
-        async with self.client.stream("POST", str(self.webhook_url), content=body, follow_redirects=False,
-                headers={"Content-Type": "application/json", "X-Moj-Timestamp": stamp,
-                         "X-Moj-Nonce": nonce, "X-Moj-Signature": sig.hexdigest()}) as response:
-            response.raise_for_status()
-            raw = bytearray()
-            async for chunk in response.aiter_bytes(16384):
-                raw.extend(chunk)
-                if len(raw) > 262144:
-                    raise ValueError("webhook response too large")
-            return clean(json.loads(raw)) if raw else None
+        from app.core import adapters
+
+        # عقد «webhook.post»: قاطع (وجهة معطّلة لا تُستدعى مع كل رسالة)، عدّادات، وطابور ميت بلا أسرار
+        with adapters.track("webhook", "post", {"type": message.get("type"), "user_id": message.get("user_id")}):
+            async with self.client.stream("POST", str(self.webhook_url), content=body, follow_redirects=False,
+                    headers={"Content-Type": "application/json", "X-Moj-Timestamp": stamp,
+                             "X-Moj-Nonce": nonce, "X-Moj-Signature": sig.hexdigest()}) as response:
+                if 400 <= response.status_code < 500 and response.status_code != 429:
+                    raise adapters.AdapterRejected(f"webhook refused ({response.status_code})")
+                response.raise_for_status()
+                raw = bytearray()
+                async for chunk in response.aiter_bytes(16384):
+                    raw.extend(chunk)
+                    if len(raw) > 262144:
+                        raise ValueError("webhook response too large")
+                return clean(json.loads(raw)) if raw else None
 
     async def send_message_to_n8n(
         self,
