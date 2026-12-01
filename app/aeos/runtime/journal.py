@@ -31,19 +31,29 @@ def _key(job_id: str, capability: str, target: str, ordinal: int) -> str:
     return raw if len(raw) <= 255 else f"{job_id}:{capability}:{hashlib.sha256(raw.encode()).hexdigest()}"
 
 
+def step_key(step_id: str, capability: str, target: str, resume_key: str = "") -> str:
+    """مفتاح فعل داخل خطوة سير عمل: ثابت عبر كل محاولات الخطوة ومهامها (لا job ولا ترتيب)،
+    فخطوة أُعيدت أو استؤنفت لا تكرر نشراً/إعجاباً/رداً نجح أو ربما وقع."""
+    raw = f"wfs:{step_id}:{resume_key or (capability + ':' + (target or ''))}"
+    return raw if len(raw) <= 255 else f"wfs:{step_id}:{hashlib.sha256(raw.encode()).hexdigest()}"
+
+
 class ActionJournal:
-    def __init__(self, queue, lease, cycle_id: str, session_factory: Optional[Callable] = None) -> None:
+    def __init__(self, queue, lease, cycle_id: str, session_factory: Optional[Callable] = None,
+                 step_id: Optional[str] = None) -> None:
         self._queue = queue
         self._lease = lease
         self._cycle_id = cycle_id
         self._sf = session_factory or (lambda: _DB.SessionLocal())
         self._ordinals: Dict[Tuple[str, str], int] = {}
+        self._step_id = step_id or None
 
     def begin(self, capability: str, target: str, params: Optional[Dict[str, Any]] = None,
               resume_key: str = "") -> Tuple[str, Optional[int]]:
         n = self._ordinals.get((capability, target), 0) + 1
         self._ordinals[(capability, target)] = n
-        key = _key(self._lease.job_id, capability, target or "", n)
+        key = (step_key(self._step_id, capability, target, resume_key) if self._step_id
+               else _key(self._lease.job_id, capability, target or "", n))
         db = self._sf()
         try:
             self._queue.assert_fence(db, self._lease)
@@ -54,10 +64,11 @@ class ActionJournal:
                 if row.status in (INTENT, UNKNOWN):
                     return "unknown", row.id
                 row.status, row.fence_token, row.updated_at = INTENT, self._lease.token, datetime.utcnow()
+                row.job_id, row.cycle_id = self._lease.job_id, self._cycle_id
             else:
                 row = A(idempotency_key=key, job_id=self._lease.job_id, cycle_id=self._cycle_id,
                         employee_id=self._lease.employee_id, capability=capability, target=target or None,
-                        status=INTENT, fence_token=self._lease.token,
+                        status=INTENT, fence_token=self._lease.token, workflow_step_id=self._step_id,
                         request_json=json.dumps({"params": params or {}, "resume_key": resume_key},
                                                 ensure_ascii=False, default=str))
                 db.add(row)

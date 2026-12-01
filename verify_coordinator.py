@@ -212,33 +212,44 @@ check("موجّه المنسّق يرى الخطة المنتظرة بموضوع
 check("موجّه المنسّق فيه التاريخ والوقت", "بتوقيت الرياض" in sysmsg)
 
 print("9) التوجيه بعد الموافقة ← حملة متابَعة ← خلاصة واحدة للمحادثة التي أمر منها")
+from app.aeos.services import workflows as WF  # noqa: E402
+
 delivered = []
-CP._deliver = lambda camp, text: delivered.append((camp.get("session_id"), text))
+WF._push = lambda uid, session_id, text: delivered.append((session_id, text))
 dispatched.clear()
 out = T.plan_campaign({"topic": "العيد", "dispatch": True})
 cid = out.get("campaign_id", "")
 check("الموافقة تمسح الخطة المنتظرة", O.pending_plan(1) is None)
-check("كل موظف يتلقى معرّف الحملة في أمره", cid and all(d[1].get("campaign_id") == cid for d in dispatched)
-      and [d[0] for d in dispatched] == ["alpha", "beta"], dispatched)
-CP.record(cid, "alpha", True, url="https://x.com/alpha/status/1", kind="publish_thread")
+claimed = {s["handle"]: s for s in WF.claim_due("verify", 4)}
+check("الحملة سير عمل دائم: خطوة لكل موظف تحمل معرّفها في أمره، ولا توجيه مباشر بخيط",
+      cid.startswith("wf_") and sorted(claimed) == ["alpha", "beta"] and dispatched == []
+      and all(s["payload"]["workflow_step_id"] == s["id"] and s["workflow_id"] == cid for s in claimed.values()),
+      claimed.keys())
+a, b = claimed.get("alpha", {}), claimed.get("beta", {})
+CP.record(a.get("id"), True, url="https://x.com/alpha/status/1", kind="publish_thread", lease_token=a.get("token"))
 check("لا خلاصة قبل اكتمال الجميع", delivered == [])
-CP.record(cid, "beta", False, detail="الموظف paused — فعّله ثم أعد الطلب")
+CP.record(b.get("id"), False, detail="الموظف paused — فعّله ثم أعد الطلب", lease_token=b.get("token"))
 check("خلاصة واحدة عند الاكتمال، في المحادثة التي أمر منها", len(delivered) == 1 and delivered[0][0] == "emp_alpha")
 text = delivered[0][1] if delivered else ""
 check("الخلاصة: مَن نشر + نوعه + الرابط، ومَن فشل + السبب",
       "نُفّذ 1 من 2" in text and "ثريد https://x.com/alpha/status/1" in text and "❌ @beta: الموظف paused" in text, text)
-CP.record(cid, "beta", True, url="https://x.com/beta/status/2")
+CP.record(b.get("id"), True, url="https://x.com/beta/status/2")
 check("نتيجة متأخرة بعد الإغلاق لا ترسل خلاصة ثانية", len(delivered) == 1)
-cid2 = CP.start(1, "session_1", "حملة بطيئة", ["alpha", "beta"], timeout=0.05)
-CP.record(cid2, "alpha", True, url="https://x.com/alpha/status/3", kind="publish_content")
+cid2 = CP.start(1, "session_1", "حملة بطيئة", [
+    {"employee_id": "e1", "handle": "alpha", "payload": {}, "caps": ["publish_content"], "label": "x"},
+    {"employee_id": "e2", "handle": "beta", "payload": {}, "caps": ["publish_content"], "label": "x"}], timeout=1)
+slow = {s["handle"]: s for s in WF.claim_due("verify", 4)}
+CP.record(slow["alpha"]["id"], True, url="https://x.com/alpha/status/3", kind="publish_content",
+          lease_token=slow["alpha"]["token"])
 import time as _t  # noqa: E402
 
-_t.sleep(0.3)
+_t.sleep(1.2)
+WF.finalize_due()
 check("بعد المهلة: خلاصة جزئية تذكر مَن لم يصل خبره",
       len(delivered) == 2 and "⏳ @beta" in delivered[1][1] and "منشور https://x.com/alpha/status/3" in delivered[1][1],
       delivered[-1:])
-CP.record("camp_unknown", "alpha", True)
-check("معرّف حملة مجهول لا يكسر شيئاً", len(delivered) == 2)
+CP.record("ws_unknown", True)
+check("معرّف خطوة مجهول لا يكسر شيئاً", len(delivered) == 2)
 
 print("10) النتيجة تحمل رابط X نفسه")
 from app.aeos.services import employee_mission as EM  # noqa: E402

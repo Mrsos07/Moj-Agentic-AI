@@ -548,6 +548,86 @@ class ActionJournalRecord(Base):
     error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    #: خطوة الحملة التي سبّبت الفعل (ExternalAction لسير العمل)؛ المفتاح حينها بنطاق الخطوة لا المهمة
+    workflow_step_id = Column(String(40), nullable=True, index=True)
+
+
+class Workflow(Base):
+    """سير عمل دائم (حملة الفريق): RUNNING ⇒ COMPLETED | PARTIAL | FAILED | CANCELLED، بمهلة وخلاصة واحدة.
+
+    ``summary_sent_at`` يُضبط في معاملة رسالة الخلاصة نفسها: الخلاصة تُرسل مرة واحدة مهما تكرر الإنهاء.
+    """
+    __tablename__ = "workflows"
+    __table_args__ = (Index("ix_workflows_user_status", "user_id", "status", "created_at"),
+                      Index("ix_workflows_open_deadline", "status", "deadline_at"))
+
+    id = Column(String(40), primary_key=True)
+    kind = Column(String(24), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", name="fk_workflows_user_id"), nullable=False)
+    session_id = Column(String(255), nullable=True)
+    title = Column(FreeText(500), nullable=False)
+    status = Column(String(16), nullable=False, default="RUNNING", server_default="RUNNING")
+    correlation_id = Column(String(64), nullable=False)
+    deadline_at = Column(DateTime, nullable=False)
+    summary_text = Column(Text, nullable=True)
+    summary_sent_at = Column(DateTime, nullable=True)
+    meta_json = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+
+
+class WorkflowStep(Base):
+    """خطوة واحدة (موظف + فعل): PENDING ⇒ DISPATCHED ⇒ SUCCEEDED | FAILED | UNKNOWN | TIMED_OUT | CANCELLED.
+
+    الاستلام CAS برمز سياج (``lease_token``) ونبض (``heartbeat_at``)؛ خطوة توقف نبضها تُستعاد.
+    UNKNOWN = بدأ فعل خارجي ولم تتأكد نتيجته ⇒ لا إعادة تلقائية (الفشل مغلق).
+    """
+    __tablename__ = "workflow_steps"
+    __table_args__ = (UniqueConstraint("workflow_id", "seq", name="uq_workflow_steps_seq"),
+                      Index("ix_workflow_steps_claim", "status", "available_at"),
+                      Index("ix_workflow_steps_workflow", "workflow_id"))
+
+    id = Column(String(40), primary_key=True)
+    workflow_id = Column(String(40), ForeignKey("workflows.id", name="fk_workflow_steps_workflow_id",
+                                                ondelete="CASCADE"), nullable=False)
+    seq = Column(Integer, nullable=False)
+    employee_id = Column(String(64), nullable=False)
+    handle = Column(String(64), nullable=False)
+    action = Column(String(32), nullable=False)
+    label = Column(FreeText(300), nullable=True)
+    payload_json = Column(Text, nullable=False)
+    expected_caps_json = Column(Text, nullable=False)
+    status = Column(String(16), nullable=False, default="PENDING", server_default="PENDING")
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    max_attempts = Column(Integer, nullable=False, default=3, server_default="3")
+    available_at = Column(DateTime, nullable=True)
+    lease_owner = Column(String(120), nullable=True)
+    lease_token = Column(Integer, nullable=False, default=0, server_default="0")
+    heartbeat_at = Column(DateTime, nullable=True)
+    task_id = Column(String(80), nullable=True)
+    result_url = Column(FreeText(1000), nullable=True)
+    result_kind = Column(String(32), nullable=True)
+    error = Column(Text, nullable=True)
+    compensation = Column(String(16), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+
+
+class WorkflowEvent(Base):
+    """سجل أحداث سير العمل (إلحاق فقط): كل انتقال ونتيجة واستدعاء مكرر — مصدر التتبّع في الواجهة."""
+    __tablename__ = "workflow_events"
+    __table_args__ = (Index("ix_workflow_events_workflow", "workflow_id", "id"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    workflow_id = Column(String(40), ForeignKey("workflows.id", name="fk_workflow_events_workflow_id",
+                                                ondelete="CASCADE"), nullable=False)
+    step_id = Column(String(40), nullable=True)
+    type = Column(String(40), nullable=False)
+    data_json = Column(Text, nullable=True)
+    correlation_id = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class DistributedLock(Base):

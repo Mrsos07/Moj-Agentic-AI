@@ -334,14 +334,24 @@ def dispatch_directed(cfg, payload: Dict[str, Any], expected_caps: List[str],
 
     from . import campaigns
 
+    from . import workflows as WF
+
     platform = get_platform()
     eid = cfg.id
+    step_id, lease = payload.get("workflow_step_id"), payload.get("workflow_lease_token")
+    if step_id and not WF.step_open(step_id, lease if resume_of is None else None):
+        # خطوة حملة أُغلقت (نجحت/حُسمت) أو تسلّمها توجيه أحدث: الاستئناف القديم لا يعيد الدورة
+        platform.notify_owner(eid, f"ℹ️ ({label}) جزء من حملة حُسمت نتيجته أو يُنفَّذ الآن — لن أكرّره.",
+                              "aeos_directed_blocked")
+        return
     oid = _begin_order(cfg, payload, expected_caps, label)
+    WF.attach_task(step_id, oid)
     source = RuntimeManager.order_source(oid, resume_of)
 
-    def _camp(ok: bool, url: str = "", detail: str = "", kind: str = "") -> None:
-        # جزء من حملة فريق: النتيجة (الرابط أو السبب) تدخل الخلاصة الموحّدة للمالك
-        campaigns.record(payload.get("campaign_id"), cfg.account_username, ok, url, detail, kind)
+    def _camp(ok: bool, url: str = "", detail: str = "", kind: str = "", retryable: bool = False) -> None:
+        # خطوة حملة: النتيجة (الرابط أو السبب) تُحسم بأدلة سجل الأفعال وتدخل الخلاصة الموحّدة للمالك
+        campaigns.record(step_id, ok, url, detail, kind, retryable=retryable, task_id=oid,
+                         lease_token=lease if resume_of is None else None)
 
     # نشر موجّه بلا رسالة إعلامية بعد (أمر الحساب المثبّت/مهمّة نشر): بحث عميق أولاً.
     # نواه أولاً (توجيه لكل الفريق + مسودة بصوت الموظف)، ثم رسالة media_brief القديمة احتياطاً معلَناً.
@@ -414,7 +424,7 @@ def dispatch_directed(cfg, payload: Dict[str, Any], expected_caps: List[str],
             continue
         if report.get("skipped"):
             _close_order(oid, TC.FAILED, str(report.get("reason") or "")[:300])
-            _camp(False, detail=str(report.get("reason") or "سبب غير معروف"))
+            _camp(False, detail=str(report.get("reason") or "سبب غير معروف"), retryable=True)
             platform.notify_owner(
                 eid, f"⚠️ لم تُنفَّذ ({label}): {report.get('reason', 'سبب غير معروف')}.",
                 "aeos_directed_blocked",
@@ -427,7 +437,7 @@ def dispatch_directed(cfg, payload: Dict[str, Any], expected_caps: List[str],
         return
 
     _close_order(oid, TC.FAILED, "بقي الموظف مشغولاً بدورة طويلة")
-    _camp(False, detail="بقي مشغولاً بدورة طويلة — أعد الطلب بعد قليل")
+    _camp(False, detail="بقي مشغولاً بدورة طويلة — أعد الطلب بعد قليل", retryable=True)
     platform.notify_owner(
         eid,
         f"⚠️ لم أتمكّن من تنفيذ ({label}) لأن الموظف بقي مشغولاً بدورة طويلة. "

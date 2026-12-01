@@ -677,21 +677,23 @@ class _Tools:
             {"id": cfg.id, "proposal": proposal} for cfg, proposal in chosen]}, sensitive=True)
         clear_pending_plan(self.user_id)
 
-        # حملة متابَعة: كل موظف يسجّل رابطه أو سبب فشله، وتصل خلاصة واحدة لهذه المحادثة
-        cid = campaigns.start(self.user_id, self.session_id, topic,
-                              [cfg.account_username for cfg, _ in chosen]) if chosen else ""
-        sent = []
+        # حملة دائمة (workflows): الخطوات تُحفظ قبل أي توجيه، والمشغّل القائد يوزّعها ويستأنفها بعد أي
+        # إعادة تشغيل، وتصل خلاصة واحدة لهذه المحادثة عند اكتمال الجميع أو انتهاء المهلة
+        steps, sent = [], []
         for cfg, p in chosen:
             angle = f"{p.get('topic', '')} — {p.get('angle', '')}".strip(" —")
             if p.get("hook"):
                 angle += f" (خطّاف مقترح: {p['hook']})"
             payload = {"directed_topic": f"{topic}\nموضوعك: {p.get('topic') or topic}",
                        "media_brief": MB.for_employee(brief, angle_text=angle),
-                       "media_brief_items": MB.research_items(brief), "campaign_id": cid}
+                       "media_brief_items": MB.research_items(brief)}
             caps = ["publish_thread", "publish_content"] if p.get("format") == "thread" \
                 else ["publish_content", "publish_thread"]
-            self._dispatch(cfg, payload, caps, f"نشر عن «{re.sub(chr(10), ' ', p.get('topic') or topic)[:80]}»")
+            steps.append({"employee_id": cfg.id, "handle": cfg.account_username, "payload": payload, "caps": caps,
+                          "label": f"نشر عن «{re.sub(chr(10), ' ', p.get('topic') or topic)[:80]}»"})
+            self._mark(cfg)
             sent.append(cfg.account_username)
+        cid = campaigns.start(self.user_id, self.session_id, topic, steps) if steps else ""
         out.update(dispatched=sent, campaign_id=cid,
                    note=("النشر يجري في الخلفية. كل موظف يبلّغ في محادثته، وتصل لهذه المحادثة خلاصة واحدة "
                          "للحملة (مَن نشر + الرابط، ومَن فشل + السبب) عند اكتمال الجميع."))

@@ -37,16 +37,18 @@ const toTaskView = (t) => t && ({
   startedAt: t.started_at,
   finishedAt: t.finished_at,
 })
-const LEVEL_OF = { running: 'info', succeeded: 'success', failed: 'error', interrupted: 'warning' }
+const LEVEL_OF = { running: 'info', succeeded: 'success', failed: 'error', interrupted: 'warning', partial: 'warning' }
+const STEP_MARK = { SUCCEEDED: '✅', FAILED: '❌', UNKNOWN: '❓', TIMED_OUT: '⌛', CANCELLED: '⛔', PENDING: '⏳', DISPATCHED: '⏳' }
 const toTaskEvent = (t) => ({
   id: t.id,
   taskId: t.id,
   title: t.title || (t.kind === 'cycle' ? 'دورة موظف' : 'طلب'),
   detail: [
     TASK_STATUS[t.status]?.label || t.status,
-    t.phase_label && t.status !== 'succeeded' ? `المرحلة: ${t.phase_label}` : null,
+    t.phase_label && t.status !== 'succeeded' && t.kind !== 'campaign' ? `المرحلة: ${t.phase_label}` : null,
     t.done_actions ? `${t.done_actions} فعل نُفّذ على X` : null,
     t.error,
+    ...(t.kind === 'campaign' ? (t.steps || []).map(s => `${STEP_MARK[s.status] || '•'} @${s.handle}${s.url ? ` ${s.url}` : ''}`) : []),
   ].filter(Boolean).join(' · '),
   timestamp: t.finished_at || t.started_at,
   level: LEVEL_OF[t.status] || 'info',

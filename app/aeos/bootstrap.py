@@ -195,12 +195,19 @@ class AEOSPlatform:
                 graph_ingest.start(self._graph_memory)
         except Exception:  # noqa: BLE001
             logger.exception("graph ingest worker failed to start")
+        try:
+            from .services import workflows
+            workflows.start()
+        except Exception:  # noqa: BLE001
+            logger.exception("workflow runner failed to start")
         logger.info("AEOS platform started")
 
     def stop(self) -> None:
         self._scheduler.stop()
         self._workers.stop()   # durable: drain — لا استلام جديد، ينتظر الجاري ثم يلغيه تعاونياً
         from .memory import graph_ingest, indexer
+        from .services import workflows
+        workflows.stop()
         indexer.stop()
         graph_ingest.stop()
 

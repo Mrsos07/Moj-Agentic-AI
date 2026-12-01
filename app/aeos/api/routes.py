@@ -1016,6 +1016,68 @@ def add_memory(body: MemoryIn, current_user: User = Depends(get_current_user)) -
     return {"ok": True, "memory": saved}
 
 
+@router.get("/workflows")
+def list_workflows(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """حملات المالك (سير عمل دائم): الحالة وعدد الخطوات الناجحة."""
+    from ..services import workflows as WF
+
+    return {"ok": True, "workflows": WF.list_for_user(current_user.id)}
+
+
+@router.get("/workflows/{workflow_id}")
+def get_workflow(workflow_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """تتبّع حملة: خطواتها، أفعالها الخارجية على X (من سجل الأفعال)، سجل أحداثها، والخلاصة."""
+    from ..services import workflows as WF
+
+    try:
+        return {"ok": True, "workflow": WF.detail(workflow_id, current_user.id)}
+    except LookupError:
+        raise HTTPException(404, "workflow not found") from None
+
+
+class StepRetryIn(BaseModel):
+    verified_not_posted: bool = False
+
+
+@router.post("/workflows/{workflow_id}/cancel")
+def cancel_workflow(workflow_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    from ..services import workflows as WF
+
+    try:
+        return {"ok": True, "workflow": WF.cancel(workflow_id, current_user.id)}
+    except LookupError:
+        raise HTTPException(404, "workflow not found") from None
+
+
+@router.post("/workflows/{workflow_id}/steps/{step_id}/retry")
+def retry_workflow_step(workflow_id: str, step_id: str, body: StepRetryIn,
+                        current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    from ..services import workflows as WF
+
+    try:
+        return {"ok": True, "workflow": WF.retry_step(workflow_id, step_id, current_user.id,
+                                                      verified_not_posted=body.verified_not_posted)}
+    except LookupError:
+        raise HTTPException(404, "workflow or step not found") from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+
+
+@router.post("/workflows/{workflow_id}/compensate")
+def compensate_workflow(workflow_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """تعويض ما يمكن تعويضه: حذف منشورات الحملة الناجحة (بموافقة المالك على كل حساب)."""
+    from ..services import workflows as WF
+
+    try:
+        return {"ok": True, **WF.compensate(workflow_id, current_user.id)}
+    except LookupError:
+        raise HTTPException(404, "workflow not found") from None
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+
+
 @router.get("/memory/search")
 def search_memory(q: str, employee_id: str = "", deep: bool = False,
                   current_user: User = Depends(get_current_user)) -> Dict[str, Any]:

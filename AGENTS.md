@@ -287,6 +287,50 @@
   working memory shared across MemoryManager instances plus TTL sweep, builder budgets/must_keep/dedup/numbers/brief cap, and the unified recall
   with graph and layers, the cross-tenant denial, and ingest/forget through the API.
 
+## Durable campaign workflows (P0-6, 2026-11-29, schema `0010_workflows`)
+- `app/aeos/services/workflows.py` replaces the in-process `_CAMPAIGNS` dict + `threading.Timer`. `campaigns.py` is only a compatibility layer.
+  - Records:
+    - `workflows`: owner, correlation_id, deadline, status RUNNING → COMPLETED | PARTIAL | FAILED | CANCELLED, and summary_text/summary_sent_at.
+    - `workflow_steps`: one employee + one action; PENDING → DISPATCHED → SUCCEEDED | FAILED | UNKNOWN | TIMED_OUT | CANCELLED,
+      with attempts/max_attempts, lease_owner/lease_token/heartbeat_at, task_id, result_url/kind, error, compensation.
+    - `workflow_events`: append-only log of every transition, callback, duplicate, late result, reclaim and summary.
+    - `aeos_action_journal.workflow_step_id`: the step's external actions.
+- `plan_campaign(dispatch=true)` no longer starts threads. It creates the workflow and its steps in ONE transaction (`campaigns.start(...,
+  steps)`). `WorkflowRunner` (started with the platform, `WORKFLOW_RUNNER=0` disables it) dispatches them.
+  - Only the holder of `DbLock("aeos_workflows")` ticks.
+  - Each claim is a CAS PENDING→DISPATCHED that bumps `lease_token` (SKIP LOCKED), so no duplicate dispatch.
+  - `WORKFLOW_MAX_PARALLEL` (4) steps run at a time; the live ones heartbeat each tick.
+- Outcome = EVIDENCE first (`_judge`):
+  - The step's journal rows: any SUCCEEDED ⇒ SUCCEEDED with the URL from `result_json`, even if the callback was lost.
+  - Any INTENT/UNKNOWN ⇒ UNKNOWN: never retried automatically, retried by the owner only with `verified_not_posted` + approval
+    (`workflow.retry_unknown`), which resolves those rows as FAILED.
+  - Otherwise the report: a transient error (network/timeout/busy regex, or `retryable=True`) ⇒ PENDING with backoff 30·2ⁿ s up to
+    `WORKFLOW_STEP_MAX_ATTEMPTS` (3); anything else ⇒ FAILED.
+- Inside a step the journal key is step-scoped: `journal.step_key(step, cap, target, resume_key)` with no job and no ordinal.
+  The manager passes `event.payload["workflow_step_id"]` to `ActionJournal`. A retried or resumed step (new job) gets "done" or "unknown",
+  so it never posts, likes or replies twice. Outside campaigns the key is job-scoped as before.
+- Callbacks (`record_step_result`) are idempotent. The first result for an open step wins, and repeats become `duplicate_callback` events.
+  A callback carrying an old `lease_token` (a superseded dispatcher) can only report success. `dispatch_directed` refuses to rerun a step
+  that is closed or owned by a newer dispatch (`step_open`), e.g. the owner resuming a stale order.
+- `reclaim_stale`: a DISPATCHED step whose heartbeat is older than `WORKFLOW_HEARTBEAT_TIMEOUT_SECONDS` (90) (the process died) is judged by its
+  evidence. It is retried only if nothing started on X, and its old order checkpoint is claimed as RESUMED.
+- Summary exactly once (`maybe_finalize`): when every step is final, at `deadline_at` (`WORKFLOW_CAMPAIGN_TIMEOUT_SECONDS`, 2400), or on cancel.
+  - The conversation message is written in the same transaction that sets `summary_sent_at`.
+  - At the deadline, undispatched steps become TIMED_OUT. Results arriving after the summary are stored as `late_result` without a second summary.
+- UI: the campaign is mirrored into the task log (`TC.mirror`, kind `campaign`, status running/succeeded/partial/failed/cancelled,
+  progress and per-step status + URL). `mark_interrupted_on_boot` skips kind campaign (`SELF_RESUMING`), because the runner resumes it.
+  - API: `GET /api/aeos/workflows`, `GET /api/aeos/workflows/{id}` (steps, external actions, events, summary),
+    `POST …/cancel`, `POST …/steps/{step}/retry {verified_not_posted}`.
+  - `POST …/compensate`: deletes the campaign's published posts through `x_control.run_background(delete_post)`, which goes through the
+    owner-approval x_batch; `compensation=REQUESTED` is set once per step.
+- Tests: `verify_workflows.py` covers:
+  - Persistence, events, the UI mirror and ownership.
+  - The single-owner tick, a 4-worker claim race, and a crash before, after and during the external action.
+  - Duplicate and stale callbacks, a single summary saved once, network retry then FAILED, and decision failures not retried.
+  - Step-scoped journal idempotency, the timeout partial summary and late results.
+  - Cancel, UNKNOWN retry gating, compensation once, restart reclaim, the heartbeat keeping a live step, and a stale resume refused.
+  - `verify_coordinator` section 9 now drives the durable engine.
+
 ## Pixabay + stock_media
 - `system/mcps/pixabay`: in-process Python port of Unlock-MCP/pixabay-mcp-server (MIT, see
   `UPSTREAM.md`). Same 4 tools. Results are cached 24 h (Pixabay terms). It needs `PIXABAY_API_KEY`,

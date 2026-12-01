@@ -34,7 +34,10 @@ logger = logging.getLogger("app.task_checkpoints")
 
 RUNNING, SUCCEEDED, FAILED = "running", "succeeded", "failed"
 INTERRUPTED, RESUMED, CANCELLED = "interrupted", "resumed", "cancelled"
-TERMINAL = {SUCCEEDED, FAILED, RESUMED, CANCELLED}
+PARTIAL = "partial"
+TERMINAL = {SUCCEEDED, FAILED, RESUMED, CANCELLED, PARTIAL}
+#: أنواع يستأنفها مشغّلها تلقائياً بعد الإقلاع (سير العمل الدائم) فلا تُعلَّم «مقطوعة بانتظار المالك»
+SELF_RESUMING = ("campaign",)
 
 #: أنواع الرسائل التي تُحفظ للإعادة. typing/pong/task_update لا: حالة المهام تصل كاملة
 #: في لقطة الاستئناف، وتخزين مؤشر الكتابة يعيد «يكتب…» قديماً.
@@ -55,6 +58,7 @@ PHASE_LABELS = {
     "graph_memory": "الذاكرة المعرفية", "support": "طلب الدعم", "save": "الحفظ",
     # أمر المالك قبل أن تبدأ دورته (employee_mission.dispatch_directed)
     "research": "تجهيز الرسالة الإعلامية", "queued": "بانتظار انتهاء الدورة الجارية",
+    "campaign": "تنفيذ الحملة",
 }
 
 _inserts = 0
@@ -111,7 +115,37 @@ def _view(row: TaskCheckpoint) -> Dict[str, Any]:
     }
     if row.kind == "cycle" and total and row.status == RUNNING:
         view["progress"] = min(99, int(len(phases) * 100 / total))
+    if row.kind == "campaign":
+        view["progress"] = state.get("progress", 0) if row.status == RUNNING else 100
+        view["steps"] = state.get("steps") or []
     return view
+
+
+def mirror(task_id: str, kind: str, user_id: Any, *, title: str, session_id: Optional[str], status: str,
+           phase: str, detail: str, progress: int, state: Dict[str, Any], finished: bool) -> Optional[Dict[str, Any]]:
+    """اعرض كياناً دائماً آخر (حملة) كمهمة في سجل التنفيذ: إنشاء أو تحديث بالمعرّف نفسه."""
+    uid = _uid(user_id)
+    db = _session()
+    try:
+        row = db.get(TaskCheckpoint, task_id)
+        if row is None:
+            row = TaskCheckpoint(id=task_id, kind=kind, user_id=uid, session_id=session_id, request=_dumps({}))
+            db.add(row)
+        elif row.user_id != uid:
+            return None
+        row.title, row.status, row.phase, row.error = title[:500], status, phase, detail
+        row.state = _dumps({**state, "progress": max(0, min(int(progress), 100))})
+        row.updated_at = datetime.utcnow()
+        if finished and row.finished_at is None:
+            row.finished_at = datetime.utcnow()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return None
+        return _view(row)
+    finally:
+        db.close()
 
 
 # ─────────────────────────── tasks ───────────────────────────
@@ -293,7 +327,8 @@ def mark_interrupted_on_boot() -> List[Dict[str, Any]]:
     """عند الإقلاع: لا عملية تنفّذ أي مهمة الآن، فكل ``running`` انقطعت فعلاً."""
     db = _session()
     try:
-        rows = db.query(TaskCheckpoint).filter(TaskCheckpoint.status == RUNNING).all()
+        rows = db.query(TaskCheckpoint).filter(TaskCheckpoint.status == RUNNING,
+                                               ~TaskCheckpoint.kind.in_(SELF_RESUMING)).all()
         out = []
         for row in rows:
             row.status = INTERRUPTED

@@ -18,6 +18,7 @@ export const STATUS = {
   succeeded:   { label: 'اكتملت',        Icon: CheckCircle2, cls: 'text-green-600 dark:text-green-400' },
   failed:      { label: 'تعذّر التنفيذ',  Icon: XCircle, cls: 'text-red-600 dark:text-red-400' },
   cancelled:   { label: 'أُلغيت',        Icon: Ban, cls: 'text-text-secondary-light dark:text-text-secondary-dark' },
+  partial:     { label: 'اكتملت جزئياً', Icon: AlertTriangle, cls: 'text-amber-600 dark:text-amber-400' },
   interrupted: { label: 'مقطوعة — بانتظار قرارك', Icon: AlertTriangle, cls: 'text-amber-600 dark:text-amber-400' },
   resumed:     { label: 'استُؤنفت',      Icon: RotateCcw, cls: 'text-text-secondary-light dark:text-text-secondary-dark' },
 }

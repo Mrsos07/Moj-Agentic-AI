@@ -343,7 +343,8 @@ class RuntimeManager(IRuntimeManager):
                 TC.finish(task_id, TC.CANCELLED, "فُقد العقد قبل البدء — تسلّمها عامل آخر")
                 return {"skipped": True, "reason": "stale_lease", "cycle_id": cycle_id}
             context.budget = budget
-            context.journal = ActionJournal(queue, lease, cycle_id)
+            context.journal = ActionJournal(queue, lease, cycle_id,
+                                            step_id=(event.payload or {}).get("workflow_step_id"))
             context.fail_closed = bool(queue.cfg.guard_fail_closed)
         # كل نداءات LLM في هذه الدورة تذهب لنموذج «الموظفين» الذي اختاره مالكه (إن اختار)
         from app.core.llm_provider import LLM_OWNER
