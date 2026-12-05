@@ -98,7 +98,7 @@ const VoiceProfileView = ({ profile, pending, fidelity }) => {
           )}
           {fidelity?.samples && (
             <div className="rounded border border-dashed border-purple-400/50 p-1.5 space-y-1">
-              <div className="text-[11px] font-semibold">اختبار: هكذا سيكتب الموظف بالهوية الجديدة</div>
+              <div className="text-[11px] font-semibold">اختبار: هكذا سيكتب الوكيل بالهوية الجديدة</div>
               {(fidelity.samples.posts || []).map((p, i) => (
                 <div key={i} className="text-[11px] whitespace-pre-wrap text-text-primary-light dark:text-text-primary-dark">📝 {p}</div>
               ))}

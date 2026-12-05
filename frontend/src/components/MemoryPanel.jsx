@@ -3,7 +3,7 @@ import axios from 'axios'
 import authHeaders from '../authHeaders'
 
 /**
- * الذاكرة طويلة المدى لموظف (employeeId) أو للمنسّق العام (userId):
+ * الذاكرة طويلة المدى لوكيل (employeeId) أو للمنسّق العام (userId):
  * عرض + إضافة يدوية + حذف. ما يقوله المالك في الشات يُحفظ هنا تلقائياً.
  */
 const KIND = {
@@ -54,10 +54,10 @@ const MemoryPanel = ({ employeeId, userId, compact }) => {
       {error && <div className="text-[11px] text-red-500">{error}</div>}
       <div className="flex gap-1.5">
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()}
-          placeholder={employeeId ? 'شيء يجب أن يتذكّره هذا الموظف دائماً…' : 'شيء يجب أن يتذكّره المنسّق عنك وعن فريقك…'}
-          className="flex-1 text-xs px-2 py-1.5 rounded-lg border border-border-light dark:border-border-dark bg-transparent text-text-primary-light dark:text-text-primary-dark" />
+          placeholder={employeeId ? 'شيء يجب أن يتذكّره هذا الوكيل دائماً…' : 'شيء يجب أن يتذكّره المنسّق عنك وعن فريقك…'}
+          className="moj-glass-input flex-1 text-xs px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" />
         <button type="button" onClick={add} disabled={busy || !text.trim()}
-          className="text-xs px-3 py-1.5 rounded-lg bg-primary text-white disabled:opacity-50">حفظ</button>
+          className="moj-primary moj-hover text-xs px-3 py-1.5 rounded-xl text-white font-semibold disabled:opacity-50">حفظ</button>
       </div>
       {items === null ? (
         <div className="text-[11px] text-text-secondary-light">جارٍ التحميل…</div>
@@ -68,7 +68,7 @@ const MemoryPanel = ({ employeeId, userId, compact }) => {
       ) : (
         <>
           {facts.map(m => (
-            <div key={m.id} className="flex items-start gap-2 rounded-lg border border-border-light dark:border-border-dark px-2 py-1.5">
+            <div key={m.id} className="flex items-start gap-2 rounded-xl border border-white/60 dark:border-white/10 bg-white/45 dark:bg-white/[0.04] px-2 py-1.5">
               <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{KIND[m.kind] || m.kind}</span>
               <span className="flex-1 text-[11px] text-text-primary-light dark:text-text-primary-dark">{m.content}</span>
               <span className="shrink-0 text-[10px] text-amber-500" title="الأهمية">{'★'.repeat(m.importance || 1)}</span>

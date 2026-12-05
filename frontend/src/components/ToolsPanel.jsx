@@ -3,12 +3,12 @@ import axios from 'axios'
 import authHeaders from '../authHeaders'
 
 /**
- * أدوات الموظف على مستويين:
- * 1) **أدوات النظام**: خوادم ثبّتها المطوّر (لوحة التحكم) وأتاحها للموظفين — المالك يربط ويفصل.
- * 2) **أدوات هذا الموظف الخاصة**: خوادم MCP يضيفها المالك لموظفه وحده (HTTP عام فقط —
+ * أدوات الوكيل على مستويين:
+ * 1) **أدوات النظام**: خوادم ثبّتها المطوّر (لوحة التحكم) وأتاحها للوكلاء — المالك يربط ويفصل.
+ * 2) **أدوات هذا الوكيل الخاصة**: خوادم MCP يضيفها المالك لوكيله وحده (HTTP عام فقط —
  *    stdio والحزم تشغّل كوداً على الجهاز فهي أدوات نظام للمطوّر).
  */
-const inputCls = 'w-full text-xs px-2 py-1.5 rounded-lg border border-border-light dark:border-border-dark bg-transparent text-text-primary-light dark:text-text-primary-dark'
+const inputCls = 'moj-glass-input w-full text-xs px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60'
 const parseKV = (text) => Object.fromEntries(
   (text || '').split('\n').map(l => l.trim()).filter(l => l.includes('='))
     .map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
@@ -30,7 +30,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
         name: form.name.trim(), url: form.url.trim(), headers: parseKV(form.headers),
         description: form.description.trim(), research_tool: form.research_tool.trim(),
       }, { headers: authHeaders(), timeout: 90000 })
-      onNotify?.(`🔌 أُضيفت أداة «${res.data.server.label}» (${res.data.server.tools.length} أداة) لهذا الموظف فقط.`)
+      onNotify?.(`🔌 أُضيفت أداة «${res.data.server.label}» (${res.data.server.tools.length} أداة) لهذا الوكيل فقط.`)
       setForm(null)
       await load()
     } catch (e) { setError(e?.response?.data?.detail || 'تعذّر الاتصال بالخادم') }
@@ -47,7 +47,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
       const res = await axios.post(`/api/aeos/employees/${employeeId}/tools/private/upload`, fd,
         { headers: authHeaders(), timeout: 120000 })
       const bad = res.data.errors.map(e => `${e.name}: ${e.error}`).join('؛ ')
-      onNotify?.(`🔌 أُضيف ${res.data.saved.length} خادم لهذا الموظف${bad ? ` — تعذّر: ${bad}` : ''}`)
+      onNotify?.(`🔌 أُضيف ${res.data.saved.length} خادم لهذا الوكيل${bad ? ` — تعذّر: ${bad}` : ''}`)
       fileRef.current.value = ''
       await load()
     } catch (e) { setError(e?.response?.data?.detail || 'فشل الرفع') }
@@ -55,7 +55,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
   }
 
   const removePrivate = async (s) => {
-    if (!window.confirm(`حذف الأداة الخاصة «${s.label}» من هذا الموظف؟`)) return
+    if (!window.confirm(`حذف الأداة الخاصة «${s.label}» من هذا الوكيل؟`)) return
     setBusy(s.name)
     try { await axios.delete(`/api/aeos/employees/${employeeId}/tools/private/${s.name}`, { headers: authHeaders() }); await load() }
     catch (e) { setError(e?.response?.data?.detail || 'تعذّر الحذف') }
@@ -126,13 +126,13 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
           <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-1">🧩 أدوات النظام</div>
           {data.external.length === 0 && (
             <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark">
-              لا توجد خوادم نظام متاحة للموظفين بعد. يثبّتها المطوّر من لوحة التحكم.
+              لا توجد خوادم نظام متاحة للوكلاء بعد. يثبّتها المطوّر من لوحة التحكم.
             </p>
           )}
           {[...data.external, ...(data.private || []).map(p => ({ ...p, _private: true }))].map((s, i, all) => (
             <div key={s.name}>
             {s._private && !all[i - 1]?._private && (
-              <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-2 pb-1">🔒 أدوات هذا الموظف الخاصة</div>
+              <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-2 pb-1">أدوات هذا الوكيل الخاصة</div>
             )}
             <div key={s.name} className="rounded-lg border border-border-light dark:border-border-dark p-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -175,12 +175,12 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
           ))}
 
           {!(data.private || []).length && (
-            <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-2">🔒 أدوات هذا الموظف الخاصة</div>
+            <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-2">أدوات هذا الوكيل الخاصة</div>
           )}
           {!form ? (
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => setForm({ ...emptyForm })}
-                className="text-xs px-3 py-1.5 rounded-lg border border-dashed border-primary/50 text-primary">➕ إضافة أداة MCP لهذا الموظف</button>
+                className="text-xs px-3 py-1.5 rounded-lg border border-dashed border-primary/50 text-primary">إضافة أداة MCP لهذا الوكيل</button>
               <label className="text-xs px-3 py-1.5 rounded-lg border border-dashed border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark cursor-pointer">
                 {busy === 'upload' ? 'جارٍ الاتصال…' : '📄 رفع ملف إعداد JSON'}
                 <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={uploadPrivate} />
@@ -196,7 +196,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
               <textarea rows={2} placeholder="ترويسات سرية (Authorization=Bearer ... سطر لكل ترويسة)" value={form.headers} onChange={(e) => setForm({ ...form, headers: e.target.value })} className={inputCls} dir="ltr" />
               <input placeholder="أداة البحث قبل الكتابة (اختياري، اسم الأداة)" value={form.research_tool} onChange={(e) => setForm({ ...form, research_tool: e.target.value })} className={inputCls} dir="ltr" />
               <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark">
-                خادم MCP عام عبر HTTP، لهذا الموظف وحده. يتصل النظام به ويكتشف أدواته قبل الحفظ، والأسرار لا تُعرض مرة أخرى.
+                خادم MCP عام عبر HTTP، لهذا الوكيل وحده. يتصل النظام به ويكتشف أدواته قبل الحفظ، والأسرار لا تُعرض مرة أخرى.
                 العناوين الداخلية (هذا الجهاز أو الشبكة المحلية) وخوادم stdio غير مسموحة هنا — يثبّتها المطوّر كأدوات للنظام.
               </p>
               <div className="flex gap-2">

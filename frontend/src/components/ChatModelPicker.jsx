@@ -15,7 +15,7 @@ const ctx = (n) => (!n ? '' : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_
 
 // employeeId (اختياري): المنتقي نفسه في بطاقة الموظف — يحفظ نموذج هذا الموظف وحده
 // (business_rules.llm) بدل نموذج الشات، و«الافتراضي» فيه = نموذج الموظفين العام من الإعدادات.
-export default function ChatModelPicker({ employeeId = null, onChanged = null }) {
+export default function ChatModelPicker({ employeeId = null, onChanged = null, placement = 'down', compact = false }) {
   const [data, setData] = useState(null)
   const [emp, setEmp] = useState(null)            // اختيار الموظف + ما يعمل به فعلاً
   const [open, setOpen] = useState(false)
@@ -110,15 +110,15 @@ export default function ChatModelPicker({ employeeId = null, onChanged = null })
   return (
     <div className="relative" ref={ref}>
       <button type="button" onClick={openMenu} disabled={busy}
-        className="moj-pill moj-hover flex items-center gap-2 h-10 px-3 rounded-xl text-sm font-medium text-text-primary-light dark:text-text-primary-dark max-w-[240px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1"
+        className={`moj-pill moj-hover flex items-center gap-2 rounded-xl font-medium text-text-primary-light dark:text-text-primary-dark transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1 ${compact ? 'h-9 px-2.5 text-xs max-w-[200px]' : 'h-10 px-3 text-sm max-w-[240px]'}`}
         title={`${employeeId ? 'نموذج هذا الوكيل' : 'نموذج النظام'}: ${currentLabel} — ${current}`}>
         <GlassIcon size="sm"><Brain size={14} /></GlassIcon>
         <span className="truncate" dir="ltr">{current}</span>
         {employeeId && !sel.provider && <span className="shrink-0 text-[10px] opacity-60">(عام)</span>}
-        <ChevronDown size={14} className="shrink-0 opacity-60" aria-hidden />
+        <ChevronDown size={14} className={`shrink-0 opacity-60 ${placement === 'up' ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open && (
-        <div className="moj-glass-strong absolute z-50 mt-2 w-[22rem] max-h-[28rem] flex flex-col rounded-2xl text-sm" style={{ insetInlineStart: 0 }}>
+        <div className={`moj-glass-strong absolute z-50 w-[22rem] max-h-[28rem] flex flex-col rounded-2xl text-sm ${placement === 'up' ? 'bottom-full mb-2' : 'mt-2'}`} style={{ insetInlineStart: 0 }}>
           <div className="p-2 border-b border-border-light dark:border-border-dark">
             <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} dir="ltr"
               placeholder="ابحث: claude، gemini flash، gpt-4o…"

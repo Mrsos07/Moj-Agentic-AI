@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { LayoutDashboard, Settings, User, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History } from 'lucide-react'
+import { LayoutDashboard, Settings, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History, ListChecks } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import { useNavigate, useLocation } from 'react-router-dom'
 import axios from 'axios'
@@ -13,6 +13,10 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [conversations, setConversations] = useState([])
   const [loading, setLoading] = useState(false)
+  // هوية الوكلاء (أفاتار/اسم) تُبثّ من درج الوكلاء — عرض فقط، بلا طلبات
+  const [agentIdentity, setAgentIdentity] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('mwj_agent_avatars')) || {} } catch { return {} }
+  })
 
   const handleNewChatClick = () => {
     if (onNewChat) return onNewChat()
@@ -43,6 +47,14 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
     window.addEventListener('mwj:conversation_updated', handler)
     return () => window.removeEventListener('mwj:conversation_updated', handler)
   }, [user])
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (e?.detail && typeof e.detail === 'object') setAgentIdentity(e.detail)
+    }
+    window.addEventListener('mwj:agents_identity', handler)
+    return () => window.removeEventListener('mwj:agents_identity', handler)
+  }, [])
 
   const fetchConversations = async () => {
     setLoading(true)
@@ -113,7 +125,7 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
     <aside className={`hidden md:flex flex-col w-[260px] h-full shrink-0 transition-all duration-300 ${glass ? 'moj-glass border-0 border-e border-e-white/40 dark:border-e-white/10' : 'bg-sidebar-light dark:bg-sidebar-dark'}`}>
       <div className="flex flex-col h-full p-4 gap-4">
         {/* فاصل خفيف في الأعلى */}
-        <div className="border-b border-border-light dark:border-border-dark pb-4">
+        <div className={`border-b pb-4 ${glass ? 'border-white/40 dark:border-white/10' : 'border-border-light dark:border-border-dark'}`}>
           <div className="flex justify-center px-3 py-4">
             <button
               type="button"
@@ -149,21 +161,30 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
             </div>
           ) : conversations.length > 0 ? (
             <div className="flex flex-col gap-1">
-              {conversations.map((conv) => (
+              {conversations.map((conv) => {
+                const agentHandle = conv.session_id?.startsWith('emp_') ? conv.session_id.slice(4) : null
+                const ident = agentHandle ? agentIdentity[agentHandle] : null
+                const isActive = (() => { try { return localStorage.getItem('session_id') === conv.session_id } catch { return false } })()
+                return (
                 <div
                   key={conv.id}
-                  className={`group flex items-center gap-2 h-11 px-2 rounded-xl transition-colors ${glass ? 'hover:bg-white/50 dark:hover:bg-white/5' : 'hover:bg-gray-50 dark:hover:bg-card-dark'}`}
+                  className={`group flex items-center gap-2 min-h-11 px-2 py-1 rounded-xl transition-colors ${glass ? 'hover:bg-white/50 dark:hover:bg-white/5' : 'hover:bg-gray-50 dark:hover:bg-card-dark'} ${isActive ? 'bg-white/60 dark:bg-white/10 ring-1 ring-white/70 dark:ring-white/10' : ''}`}
                 >
                   <button
                     onClick={() => handleLoadConversation(conv.id)}
                     className={`flex items-center gap-2.5 flex-1 min-w-0 text-start ${glass ? 'moj-hover rounded-md' : ''}`}
                   >
-                    <MessageSquare className="text-text-secondary-light dark:text-text-secondary-dark group-hover:text-primary shrink-0" size={16} />
+                    {!agentHandle && (
+                      <span className="size-9 rounded-full shrink-0 flex items-center justify-center bg-white/50 dark:bg-white/5 border border-white/60 dark:border-white/10">
+                        <MessageSquare className="text-text-secondary-light dark:text-text-secondary-dark group-hover:text-primary" size={15} />
+                      </span>
+                    )}
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark truncate">
                         {conv.title || 'محادثة بدون عنوان'}
                       </span>
-                      <span className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark">
+                      <span className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark truncate">
+                        {agentHandle && <span dir="ltr" className="inline-block">@{agentHandle} · </span>}
                         {new Date(conv.updated_at).toLocaleDateString('ar-SA')}
                       </span>
                     </div>
@@ -177,8 +198,27 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
                   >
                     <Trash2 className="text-text-secondary-light dark:text-text-secondary-dark" size={16} />
                   </button>
+
+                  {agentHandle && (
+                    <button
+                      type="button"
+                      aria-label={`إعدادات الوكيل @${agentHandle}`}
+                      title="إعدادات الوكيل"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        window.dispatchEvent(new CustomEvent('mwj:open_agents', { detail: { label: agentHandle } }))
+                        if (window.location.pathname !== '/chat') navigate('/chat')
+                      }}
+                      className="size-9 rounded-full overflow-hidden shrink-0 border border-white/60 dark:border-white/10 bg-primary/10 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    >
+                      {ident?.avatar_url
+                        ? <img src={ident.avatar_url} alt="" className="w-full h-full object-cover" />
+                        : <span className="text-sm font-bold text-primary">{(ident?.name || agentHandle).charAt(0)}</span>}
+                    </button>
+                  )}
                 </div>
-              ))}
+                )
+              })}
             </div>
           ) : (
             <p className="text-xs text-text-secondary-light dark:text-text-secondary-dark px-3 py-2">لا توجد محادثات سابقة</p>
@@ -187,7 +227,7 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
 
         <div className="flex-1 overflow-y-auto pe-2"></div>
 
-        <div className="mt-auto border-t border-border-light dark:border-border-dark pt-4 flex flex-col gap-1">
+        <div className={`mt-auto border-t pt-4 flex flex-col gap-1 ${glass ? 'border-white/40 dark:border-white/10' : 'border-border-light dark:border-border-dark'}`}>
           <div className="relative">
             {showUserMenu && (
               <div className={`absolute bottom-full inset-x-0 mb-2 rounded-2xl overflow-hidden ${glass ? 'moj-glass-strong' : 'bg-card-light dark:bg-card-dark shadow-lg border border-border-light dark:border-border-dark'}`}>
@@ -216,11 +256,13 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
                 <button
                   onClick={() => {
                     setShowUserMenu(false)
+                    window.dispatchEvent(new CustomEvent('mwj:open_activity'))
+                    if (location.pathname !== '/chat') navigate('/chat')
                   }}
                   className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors text-start ${glass ? 'moj-hover' : ''}`}
                 >
-                  <User className="text-text-secondary-light dark:text-text-secondary-dark" size={18} />
-                  <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">كاتب المحتوى</span>
+                  <ListChecks className="text-text-secondary-light dark:text-text-secondary-dark" size={18} />
+                  <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">سجل التنفيذ</span>
                 </button>
                 <button
                   onClick={() => {

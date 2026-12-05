@@ -18,11 +18,11 @@ import {
 } from 'react-icons/md'
 
 /**
- * معالج إنشاء موظف ذكي جديد — آلية منظمة من 4 خطوات:
- *  1) الحساب: اختر حساب X متصل (بلا موظف بعد).
+ * معالج إنشاء وكيل ذكي جديد — آلية منظمة من 4 خطوات:
+ *  1) الحساب: اختر حساب X متصل (بلا وكيل بعد).
  *  2) الشخصية: نموذج جاهز / توليد بالذكاء الاصطناعي / استنساخ حساب — ثم عدّل.
  *  3) القواعد والجدولة: الاهتمامات محسومة في الخطوة 2؛ هنا الأهداف والحدود والتوقيت.
- *  4) مراجعة وتفعيل: ملخص كامل ثم إنشاء الموظف وتفعيله بضغطة واحدة.
+ *  4) مراجعة وتفعيل: ملخص كامل ثم إنشاء الوكيل وتفعيله بضغطة واحدة.
  */
 
 const STEPS = [
@@ -84,8 +84,8 @@ const DEFAULT_FORM = {
 }
 
 const inputCls =
-  'w-full text-sm px-3 py-2 rounded-lg border border-border-light dark:border-border-dark ' +
-  'bg-transparent text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:border-primary'
+  'moj-glass-input w-full text-sm px-3 py-2 rounded-xl ' +
+  'text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60'
 const labelCls = 'block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1'
 
 const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
@@ -162,7 +162,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
       })
       const label = res.data?.label
       if (label) {
-        onNotify?.(`✅ تم حفظ كوكيز الحساب @${label} واختياره للموظف الجديد.`)
+        onNotify?.(`✅ تم حفظ كوكيز الحساب @${label} واختياره للوكيل الجديد.`)
         await load()
         set('account', label)
         setAcctMode('list')
@@ -382,14 +382,14 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
             }, { headers: authHeaders(), timeout: 240000 })
             onNotify?.(`✅ تم تحديث هوية الحساب @${form.account} على X (الاسم/النبذة${form.profile_avatar_url ? '/الصورة' : ''}${form.profile_banner_url ? '/الغلاف' : ''}).`)
           } catch (e) {
-            onNotify?.(`⚠️ الموظف أُنشئ لكن تعذّر تحديث ملف الحساب على X: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+            onNotify?.(`⚠️ الوكيل أُنشئ لكن تعذّر تحديث ملف الحساب على X: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
           }
         }
         onCreated?.()
         onClose?.()
       }
     } catch (e) {
-      onNotify?.(`❌ تعذّر إنشاء الموظف: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+      onNotify?.(`❌ تعذّر إنشاء الوكيل: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
     } finally {
       setBusy('')
     }
@@ -543,7 +543,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       </div>
                       {a.hasEmployee && (
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400">
-                          لديه موظف
+                          لديه وكيل
                         </span>
                       )}
                     </button>
@@ -843,7 +843,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                 </div>
 
                 <p className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
-                  عند التفعيل سيبدأ الموظف أول دورة: يقرأ التايم لاين والترندات والهاشتاقات وأهم البوستات،
+                  عند التفعيل سيبدأ الوكيل أول دورة: يقرأ التايم لاين والترندات والهاشتاقات وأهم البوستات،
                   يتفاعل ضمن تخصصه فقط، ويوافيك بكل دورة في الشات. يمكنك توجيهه لاحقاً («انشر عن …»)
                   أو تعديل كل شيء من درج الوكلاء.
                 </p>

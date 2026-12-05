@@ -6,11 +6,13 @@ import {
   MdRefresh,
   MdPerson,
   MdPushPin,
-  MdRadioButtonUnchecked,
+  MdChat,
+  MdTune,
+  MdOpenInNew,
 } from 'react-icons/md'
 
 /**
- * درج "حساباتي" — يعرض حسابات X ويسمح بتثبيت حساب.
+ * درج "حساباتي" — يعرض حسابات X ببطاقات بروفايل غنية ويسمح بتثبيت حساب.
  * أي إجراء لاحق في الشات يُنفّذ على الحساب المثبّت.
  *
  * Props:
@@ -21,6 +23,7 @@ import {
  */
 const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
   const [accounts, setAccounts] = useState([])
+  const [agentsByLabel, setAgentsByLabel] = useState({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -29,14 +32,19 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
     setError('')
     try {
       const token = localStorage.getItem('token')
-      const res = await axios.get('/api/x/accounts', {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        timeout: 8000,
-      })
-      setAccounts(Array.isArray(res.data?.accounts) ? res.data.accounts : [])
+      const headers = token ? { Authorization: `Bearer ${token}` } : {}
+      const [accRes, agentsRes] = await Promise.all([
+        axios.get('/api/x/accounts', { headers, timeout: 8000 }),
+        axios.get('/api/aeos/agents', { headers, timeout: 8000 }).catch(() => ({ data: { agents: [] } })),
+      ])
+      setAccounts(Array.isArray(accRes.data?.accounts) ? accRes.data.accounts : [])
+      const byLabel = {}
+      ;(agentsRes.data?.agents || []).forEach(a => { byLabel[a.account_username] = a })
+      setAgentsByLabel(byLabel)
     } catch (e) {
       setError('تعذّر تحميل الحسابات')
       setAccounts([])
+      setAgentsByLabel({})
     } finally {
       setLoading(false)
     }
@@ -48,6 +56,18 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
 
   const togglePin = (label) => {
     onPin(label === pinned ? null : label)
+  }
+
+  const fmtWake = (iso) => {
+    if (!iso) return '—'
+    try {
+      return new Date(iso).toLocaleString('ar-SA', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
+    } catch { return '—' }
+  }
+
+  const fmtDate = (iso) => {
+    if (!iso) return '—'
+    try { return new Date(iso).toLocaleDateString('ar-SA') } catch { return '—' }
   }
 
   return (
@@ -62,7 +82,7 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
 
       {/* Drawer */}
       <aside
-        className={`moj-glass-strong fixed top-0 right-0 h-full w-full sm:w-[400px] z-50 flex flex-col transition-transform duration-300 ${
+        className={`moj-glass-strong fixed top-0 right-0 h-full w-full sm:w-[440px] z-50 flex flex-col transition-transform duration-300 ${
           open ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
@@ -77,15 +97,17 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
           <div className="flex items-center gap-1">
             <button
               onClick={loadAccounts}
-              className="size-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-card-dark text-text-secondary-light dark:text-text-secondary-dark"
+              className="moj-pill moj-hover size-8 flex items-center justify-center rounded-xl text-text-secondary-light dark:text-text-secondary-dark"
               title="تحديث"
+              aria-label="تحديث"
             >
               <MdRefresh size={20} />
             </button>
             <button
               onClick={onClose}
-              className="size-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-card-dark text-text-secondary-light dark:text-text-secondary-dark"
+              className="moj-pill moj-hover size-8 flex items-center justify-center rounded-xl text-text-secondary-light dark:text-text-secondary-dark"
               title="إغلاق"
+              aria-label="إغلاق"
             >
               <MdClose size={20} />
             </button>
@@ -93,7 +115,7 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
         </div>
 
         {/* Hint + status */}
-        <div className="px-5 py-3 border-b border-border-light dark:border-border-dark bg-gray-50 dark:bg-card-dark/40 shrink-0">
+        <div className="px-5 py-3 border-b border-border-light dark:border-border-dark shrink-0">
           <p className="text-xs text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
             اضغط على حساب <b>لتثبيته</b> — بعدها أي إجراء تطلبه (نشر، رد، لايك،
             متابعة...) يُنفّذ تلقائياً على الحساب المثبّت دون ذكر اسمه.
@@ -102,7 +124,7 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
             {pinned ? (
               <span className="text-text-secondary-light dark:text-text-secondary-dark">
                 المثبّت حالياً:{' '}
-                <span className="text-primary font-bold">@{pinned}</span>
+                <span className="text-primary font-bold" dir="ltr">@{pinned}</span>
               </span>
             ) : (
               <span className="text-text-secondary-light dark:text-text-secondary-dark">
@@ -113,7 +135,7 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
         </div>
 
         {/* List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {loading ? (
             <div className="flex items-center justify-center py-10">
               <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -128,42 +150,134 @@ const AccountsDrawer = ({ open, onClose, pinned, onPin }) => {
             accounts.map((acc) => {
               const label = acc.label
               const isPinned = label === pinned
+              const agent = agentsByLabel[label] || null
+              const xp = agent?.x_profile || null
+              const enabled = agent?.enabled || false
+              const within = agent?.within_active_hours ?? true
+              const employeeId = agent?.employee_id
               return (
-                <button
+                <div
                   key={label}
-                  onClick={() => togglePin(label)}
-                  className={`w-full flex items-center justify-between gap-3 rounded-xl border p-3 text-right transition-colors ${
-                    isPinned
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border-light dark:border-border-dark hover:bg-gray-50 dark:hover:bg-card-dark/60'
-                  }`}
+                  role="group"
+                  className={`moj-card overflow-hidden ${isPinned ? 'ring-1 ring-primary/40' : ''}`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`size-9 rounded-full flex items-center justify-center shrink-0 ${
-                        isPinned ? 'bg-primary/20' : 'bg-gray-100 dark:bg-card-dark'
-                      }`}
-                    >
-                      <MdPerson
-                        className={isPinned ? 'text-primary' : 'text-text-secondary-light dark:text-text-secondary-dark'}
-                        size={20}
-                      />
+                  {/* غلاف X + أفاتار متداخل — منطقة التثبيت */}
+                  <button
+                    type="button"
+                    onClick={() => togglePin(label)}
+                    aria-pressed={isPinned}
+                    title={isPinned ? 'إلغاء التثبيت' : 'تثبيت الحساب'}
+                    className="block w-full text-start"
+                  >
+                    <div className="h-20 overflow-hidden bg-gradient-to-l from-primary/30 to-primary/5">
+                      {xp?.banner_url && <img src={xp.banner_url} alt="" className="w-full h-full object-cover" />}
                     </div>
-                    <div className="min-w-0 text-right">
-                      <p className="text-sm font-bold text-text-primary-light dark:text-text-primary-dark truncate">
-                        @{label}
+                    <div className="px-4">
+                      <div className="-mt-7 flex items-end justify-between gap-2">
+                        <span className="size-14 rounded-full border-4 border-white/90 dark:border-card-dark bg-primary/10 overflow-hidden flex items-center justify-center shrink-0">
+                          {xp?.avatar_url
+                            ? <img src={xp.avatar_url} alt="" className="w-full h-full object-cover" />
+                            : <MdPerson className="text-primary" size={24} />}
+                        </span>
+                        <span
+                          className={`flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl shrink-0 ${
+                            isPinned ? 'moj-primary text-white' : 'moj-pill text-text-primary-light dark:text-text-primary-dark'
+                          }`}
+                        >
+                          <MdPushPin size={13} /> {isPinned ? 'مثبّت' : 'تثبيت'}
+                        </span>
+                      </div>
+                      <div className="mt-2 min-w-0 text-start">
+                        <p className="text-sm font-bold text-text-primary-light dark:text-text-primary-dark truncate">
+                          {xp?.name || label}
+                        </p>
+                        <p className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark truncate">
+                          <span dir="ltr" className="inline-block">@{label}</span>
+                        </p>
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="px-4 pb-4">
+                    {xp?.bio && (
+                      <p className="mt-2 text-xs text-text-primary-light dark:text-text-primary-dark leading-relaxed whitespace-pre-line line-clamp-2">
+                        {xp.bio}
                       </p>
-                      <p className={`text-xs ${isPinned ? 'text-primary' : 'text-text-secondary-light dark:text-text-secondary-dark'}`}>
-                        {isPinned ? 'مثبّت — الإجراءات تُنفّذ عليه' : 'اضغط للتثبيت'}
-                      </p>
+                    )}
+
+                    {agent ? (
+                      <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2 mt-3">
+                        <div className="moj-stat">
+                          <span className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark">الحالة</span>
+                          <span className={`block text-[11px] font-semibold ${enabled ? (within ? 'text-green-600 dark:text-green-400' : 'text-amber-500') : 'text-text-secondary-light dark:text-text-secondary-dark'}`}>
+                            {enabled ? (within ? 'نشط ويعمل' : 'خارج الساعات') : 'متوقف'}
+                          </span>
+                        </div>
+                        <div className="moj-stat">
+                          <span className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark">الدورات</span>
+                          <span className="block text-sm font-semibold text-primary">{agent?.cycles_completed ?? 0}</span>
+                        </div>
+                        <div className="moj-stat">
+                          <span className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark">الإيقاظ التالي</span>
+                          <span className="block text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark">{fmtWake(agent?.next_wake_at)}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-3 flex items-center gap-2">
+                        <span className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark">لا يوجد وكيل لهذا الحساب بعد</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            window.dispatchEvent(new CustomEvent('mwj:open_agents', { detail: { label } }))
+                            onClose?.()
+                          }}
+                          className="moj-pill moj-hover text-[11px] font-semibold px-2.5 py-1 rounded-xl text-primary"
+                        >
+                          إنشاء وكيل
+                        </button>
+                      </div>
+                    )}
+
+                    <p className="mt-2.5 text-[10px] text-text-secondary-light dark:text-text-secondary-dark truncate">
+                      ملف الكوكيز: <span dir="ltr" className="inline-block">{acc.filename || '—'}</span> · أُضيف {fmtDate(acc.created_at)}
+                    </p>
+
+                    <div className="flex items-center gap-2 mt-2.5">
+                      <button
+                        type="button"
+                        disabled={!employeeId}
+                        onClick={() => {
+                          window.dispatchEvent(new CustomEvent('mwj:open_employee_chat', { detail: { label } }))
+                          onClose?.()
+                        }}
+                        className="moj-pill moj-hover flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark disabled:opacity-40"
+                        title="افتح شاتاً خاصاً بهذا الوكيل"
+                      >
+                        <MdChat size={14} /> دردشة مع الوكيل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          window.dispatchEvent(new CustomEvent('mwj:open_agents', { detail: { label } }))
+                          onClose?.()
+                        }}
+                        className="moj-pill moj-hover flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark"
+                        title="افتح بطاقة الوكيل في درج الوكلاء"
+                      >
+                        <MdTune size={14} /> إعدادات الوكيل
+                      </button>
+                      <a
+                        href={`https://x.com/${label}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="moj-pill moj-hover flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark"
+                        title={`فتح @${label} على X`}
+                      >
+                        <MdOpenInNew size={14} /> فتح على X
+                      </a>
                     </div>
                   </div>
-                  {isPinned ? (
-                    <MdPushPin className="text-primary shrink-0" size={20} />
-                  ) : (
-                    <MdRadioButtonUnchecked className="text-gray-300 dark:text-gray-600 shrink-0" size={20} />
-                  )}
-                </button>
+                </div>
               )
             })
           )}

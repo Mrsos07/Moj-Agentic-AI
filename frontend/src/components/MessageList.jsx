@@ -12,7 +12,7 @@ const SUGGESTION_ICONS = {
   'تفعيل الحساب': Zap,
 }
 
-const MessageList = ({ messages, isTyping, messagesEndRef, showSuggestions, onSuggestionClick }) => {
+const MessageList = ({ messages, isTyping, workingTask, messagesEndRef, showSuggestions, onSuggestionClick }) => {
   const suggestions = [
     'أضف حساب تويتر',
     'إدارة المحتوى',
@@ -68,7 +68,7 @@ const MessageList = ({ messages, isTyping, messagesEndRef, showSuggestions, onSu
                 </div>
               )}
 
-              {isTyping && <TypingIndicator />}
+              {(isTyping || workingTask) && <TypingIndicator task={workingTask} />}
             </>
           )}
           <div ref={messagesEndRef} />

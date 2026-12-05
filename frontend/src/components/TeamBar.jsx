@@ -7,9 +7,9 @@ import MemoryPanel from './MemoryPanel'
  * شريط الفريق في الشات الرئيسي (المنسّق العام).
  * props:
  *  - team: [{handle, name, role, enabled, status, counters}]
- *  - pinned: الموظف المثبّت (اختياري — يصبح الافتراضي للمنسّق)
+ *  - pinned: الوكيل المثبّت (اختياري — يصبح الافتراضي للمنسّق)
  *  - onMention(handle): إدراج @handle في صندوق الكتابة
- *  - onOpenChat(handle): فتح محادثة الموظف الخاصة
+ *  - onOpenChat(handle): فتح محادثة الوكيل الخاصة
  *  - onQuick(text, send): اقتراح سريع (send=true يرسل فوراً)
  */
 const TeamBar = ({ team, pinned, onMention, onOpenChat, onQuick, disabled, userId }) => {

@@ -122,3 +122,7 @@ backups/
 
 # ملفات حسابات يرفعها المستخدم (أسماء وكلمات مرور) — لا تُرفع لـGit أبداً
 app/x/loginx/uploads/
+
+# أدوات ونسخ محلية — لا تُرفع لـGit
+.agents/
+.frontend_backup/

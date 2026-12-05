@@ -1,13 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import axios from 'axios'
-import { Menu, Sun, Moon, Users, CircleUserRound, Pin, X, MessageSquare, Brain, Newspaper, TrendingUp, ListTree, Trophy, BarChart3, Lightbulb, FileText, ListChecks, CalendarDays, Play } from 'lucide-react'
+import { Menu, Sun, Moon, CircleUserRound, Pin, X, MessageSquare, Brain, Newspaper, TrendingUp, ListTree, Trophy, BarChart3, Lightbulb, FileText, ListChecks, CalendarDays, Play, AlertTriangle } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import MessageList from './MessageList'
 import MessageInput from './MessageInput'
 import AccountsDrawer from './AccountsDrawer'
 import AgentsDrawer from './AgentsDrawer'
 import TeamBar from './TeamBar'
-import ChatModelPicker from './ChatModelPicker'
 import TaskActivityPanel, { STATUS as TASK_STATUS } from './TaskActivityPanel'
 import authHeaders from '../authHeaders'
 import usePinnedAccount from '../hooks/usePinnedAccount'
@@ -100,6 +99,10 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
   const [showSuggestions, setShowSuggestions] = useState(true)
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [agentsOpen, setAgentsOpen] = useState(false)
+  // وكيل يُراد التركيز عليه داخل الدرج (من أفاتار المحادثة في الشريط الجانبي)
+  const [agentsFocus, setAgentsFocus] = useState(null)
+  // درج «سجل التنفيذ» (يُفتح من قائمة المستخدم في الشريط الجانبي)
+  const [activityOpen, setActivityOpen] = useState(false)
   // وضع "الدردشة مع الموظف الذكي": اسم الحساب المرتبط أو null
   const [employeeChat, setEmployeeChat] = useState(null)
   const { pinned: pinnedAccount, setPinned: setPinnedAccount } = usePinnedAccount()
@@ -281,6 +284,28 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       window.removeEventListener('mwj:open_employee_chat', handleOpenEmployeeChat)
     }
   }, [user])
+
+  // فتح درج الوكلاء مركّزاً على وكيل معيّن (من أفاتار المحادثة في الشريط الجانبي)
+  useEffect(() => {
+    const handler = (e) => {
+      setAgentsFocus(e?.detail?.label || null)
+      setAgentsOpen(true)
+    }
+    window.addEventListener('mwj:open_agents', handler)
+    return () => window.removeEventListener('mwj:open_agents', handler)
+  }, [])
+
+  // فتح درج «سجل التنفيذ» من قائمة المستخدم في الشريط الجانبي (وEsc يغلقه)
+  useEffect(() => {
+    const open = () => setActivityOpen(true)
+    const esc = (e) => { if (e.key === 'Escape') setActivityOpen(false) }
+    window.addEventListener('mwj:open_activity', open)
+    document.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('mwj:open_activity', open)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [])
 
   const connectWebSocket = () => {
     // اتصال واحد فقط: لا تنشئ سوكتاً جديداً إن كان الحالي مفتوحاً/قيد الفتح
@@ -684,6 +709,10 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
     }
   }
 
+  // مهمة المحادثة المفتوحة الجارية (مؤشر «يعمل» خفيف) والمهام المقطوعة (تنبيه استئناف) — عرض فقط
+  const workingTask = tasks.find(t => t.status === 'running' && t.kind === 'chat' && t.session_id === localStorage.getItem('session_id')) || null
+  const interruptedTasks = tasks.filter(t => t.status === 'interrupted')
+
   return (
       <main className="flex-1 flex flex-col h-full bg-transparent relative">
         <div className="flex flex-col">
@@ -703,7 +732,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
                   الوكيل <span dir="ltr" className="inline-block">@{employeeChat}</span>
                 </span>
               )}
-              <ChatModelPicker />
+              {/* منتقي النموذج و«الوكلاء» انتقلا إلى شريط أدوات المُنشئ (MessageInput) */}
               {pinnedAccount && (
                 <div
                   className="moj-pill flex items-center gap-1.5 ps-1.5 pe-2.5 h-8 rounded-xl text-primary"
@@ -721,14 +750,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
                   </button>
                 </div>
               )}
-              <button
-                onClick={() => setAgentsOpen(true)}
-                className={`${headerBtn} text-primary dark:text-white`}
-                title="الوكلاء — فعّل حساباً ليعمل تلقائياً بالجدولة"
-              >
-                <GlassIcon size="sm"><Users size={16} /></GlassIcon>
-                <span className="hidden sm:inline">الوكلاء</span>
-              </button>
               <button
                 onClick={() => setAccountsOpen(true)}
                 className={`${headerBtn} text-text-primary-light dark:text-text-primary-dark`}
@@ -753,27 +774,11 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
         <MessageList 
           messages={messages}
           isTyping={isTyping}
+          workingTask={workingTask}
           messagesEndRef={messagesEndRef}
           showSuggestions={showSuggestions}
           onSuggestionClick={handleSuggestionClick}
         />
-
-        {/* سجل التنفيذ — مهام الخادم الحيّة: الجارية والمقطوعة (استئناف/تجاهل) وأحدث المنتهية */}
-        <div className="px-4 md:px-6">
-          <div className="max-w-[900px] mx-auto">
-            <TaskActivityPanel
-              task={toTaskView(
-                tasks.find(t => t.status === 'running')
-                || tasks.find(t => t.status === 'interrupted')
-                || tasks[0]
-              )}
-              events={tasks.map(toTaskEvent)}
-              sourceState={!everConnected ? 'loading' : isConnected ? 'ready' : 'disconnected'}
-              onResume={resumeTask}
-              onDismiss={dismissTask}
-            />
-          </div>
-        </div>
 
         {/* شريط الفريق — الشات الرئيسي هو المنسّق العام لكل الموظفين */}
         {!employeeChat && (
@@ -829,6 +834,28 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
           </div>
         )}
 
+        {/* تنبيهات المهام المقطوعة — استئناف/تجاهل فوق المُنشئ مباشرة */}
+        {interruptedTasks.length > 0 && (
+          <div className="max-w-[900px] mx-auto w-full px-4 pb-1 space-y-1.5">
+            {interruptedTasks.slice(0, 2).map(t => (
+              <div key={t.id} className="moj-pill rounded-xl px-3 py-2 text-xs flex items-center gap-2 text-text-primary-light dark:text-text-primary-dark">
+                <AlertTriangle size={14} className="text-amber-500 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  انقطعت: {t.title || 'مهمة'}{t.phase_label ? ` — عند «${t.phase_label}»` : ''}
+                </span>
+                <button type="button" onClick={() => resumeTask(t.id)}
+                  className="shrink-0 px-2 py-0.5 rounded-lg text-primary font-semibold hover:bg-primary/10">
+                  استئناف
+                </button>
+                <button type="button" onClick={() => dismissTask(t.id)}
+                  className="shrink-0 px-2 py-0.5 rounded-lg text-text-secondary-light dark:text-text-secondary-dark hover:bg-black/5 dark:hover:bg-white/10">
+                  تجاهل
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Input */}
         <MessageInput 
           inputValue={inputValue}
@@ -853,9 +880,44 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
         {/* درج الموظفين الذكيين — التفعيل الآلي بالجدولة */}
         <AgentsDrawer
           open={agentsOpen}
-          onClose={() => setAgentsOpen(false)}
+          onClose={() => { setAgentsOpen(false); setAgentsFocus(null) }}
           onNotify={notifyChat}
+          focusLabel={agentsFocus}
         />
+
+        {/* درج «سجل التنفيذ» — السجل الكامل لمهام الخادم (يُفتح من قائمة المستخدم) */}
+        <div
+          className={`fixed inset-0 bg-black/20 z-40 transition-opacity duration-300 ${activityOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+          onClick={() => setActivityOpen(false)}
+        />
+        <aside
+          className={`moj-glass-strong fixed top-0 right-0 h-full w-full sm:w-[440px] z-50 flex flex-col transition-transform duration-300 ${activityOpen ? 'translate-x-0' : 'translate-x-full'}`}
+          aria-label="سجل التنفيذ"
+        >
+          <div className="flex items-center justify-between px-5 py-4 border-b border-border-light dark:border-border-dark shrink-0">
+            <div className="flex items-center gap-2">
+              <ListChecks className="text-primary" size={20} />
+              <h3 className="text-base font-bold text-text-primary-light dark:text-text-primary-dark">سجل التنفيذ</h3>
+            </div>
+            <button onClick={() => setActivityOpen(false)} className="moj-pill moj-hover size-8 flex items-center justify-center rounded-xl text-text-secondary-light dark:text-text-secondary-dark" title="إغلاق" aria-label="إغلاق">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4">
+            <TaskActivityPanel
+              task={toTaskView(
+                tasks.find(t => t.status === 'running')
+                || tasks.find(t => t.status === 'interrupted')
+                || tasks[0]
+              )}
+              events={tasks.map(toTaskEvent)}
+              sourceState={!everConnected ? 'loading' : isConnected ? 'ready' : 'disconnected'}
+              onResume={resumeTask}
+              onDismiss={dismissTask}
+              defaultOpen
+            />
+          </div>
+        </aside>
       </main>
   )
 }
