@@ -1026,6 +1026,35 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## Frontend operations UX (P1-14, 2026-12-06)
+- Approvals screen (`ApprovalsDrawer.jsx`, user menu «الموافقات», event `mwj:open_approvals`).
+  - Data: `GET /api/agent-security/approvals/pending` returns the exact preview (agent, action, arguments) plus expiry.
+    The ledger TTL is 600 s, and the screen shows a countdown.
+  - Approve sends the request digest; if what would run changed, the server refuses.
+  - Reject: `POST …/reject` (new `ledger.reject`) deletes the grant and audits `rejected`.
+  - History: `GET …/approvals/history`, read from the audit chain; owner-only.
+- Usage drawer (`UsageDrawer.jsx`, «الاستخدام والتكلفة»): 24 h calls/tokens/actual vs estimated cost, daily budget
+  bars, concurrency limits, per-model table for admins. A non-admin `/api/aeos/llm-usage` now includes `limits` and
+  their own tenant spend.
+- Execution log:
+  - New `waiting` status; the failure reason is shown as «السبب».
+  - Campaign steps render as a list with per-account status, a link to the post, and the step error.
+  - Safe actions:
+    - retry a FAILED/TIMED_OUT step;
+    - retry an UNKNOWN step only after the owner confirms the post did not land (`verified_not_posted`);
+    - cancel a running campaign;
+    - compensate a finished campaign with posts (each delete still goes through approvals).
+  - The workflow mirror state now carries step `id`/`error`/`attempts`.
+- `ui/SideDrawer.jsx`: role=dialog + aria-label, focus moves in on open and is restored on close, Esc closes.
+  Opens from the right (RTL).
+- The reconnect notice already existed in `MessageInput`. Messages are queued in the outbox and replayed by seq.
+- `verify_frontend_ops.py`:
+  - API part: approvals, isolation, history, workflow state, non-admin usage.
+  - Real browser part: an isolated backend (:8123, api role, temp DB, throw-away keys) + Vite (:3123).
+    It checks RTL, the dialog role and focus, reject + history, Esc, usage limits, campaign links/reasons/retry/
+    compensate, that every visible button has a name, and backend kill → notice → auto-reconnect.
+  - Needs node and Chrome (it falls back to the installed Chrome channel). It is not in CI yet.
+
 ## CI/CD, backup/restore, staging, chaos (P1-13, 2026-12-06)
 - `.github/workflows/ci.yml`: actions are pinned to commit SHAs and tools to exact versions (7-day rule).
   `actionlint` passes. Jobs:
@@ -1055,7 +1084,8 @@ defences it forced are still in the code and still required if you set
   worker, scheduler, browser, identity), reconciles the memory index, and supports `--yes` for drills.
 - `restore_drill.sh`: real restore into a disposable PostgreSQL; head/row counts/schemas/archives/env keys
   compared with the manifest; JSON timings = RTO evidence.
-- `.sh` files are LF (`.gitattributes`). The write tool saves CRLF on Windows: `sed -i 's/$//'` before running
+- `.sh` files are LF (`.gitattributes`). The write tool saves CRLF on Windows: `sed -i 's/
+$//'` before running
   locally. On Windows `python3` is the Store alias: the scripts pick a working interpreter and `cygpath` paths.
 - nginx now re-resolves `backend` every 10 s (`resolver 127.0.0.11`, `proxy_pass $backend_upstream`).
   - Measured: after a full restore another role took backend's old IP and `/api/auth/login` returned 404 until

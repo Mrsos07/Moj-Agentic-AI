@@ -578,7 +578,8 @@ def _mirror(workflow_id: str) -> None:
                              phase="campaign", detail=f"نُفّذ {ok} من {len(steps)}"
                              + (f" · {len(steps) - final} قيد التنفيذ" if final < len(steps) else ""),
                              progress=int(final * 100 / len(steps)) if steps else 0,
-                             state={"steps": [{"handle": s.handle, "status": s.status, "url": s.result_url}
+                             state={"steps": [{"id": s.id, "handle": s.handle, "status": s.status, "url": s.result_url,
+                                               "error": (s.error or "")[:200] or None, "attempts": s.attempts}
                                               for s in steps]},
                              finished=wf.summary_sent_at is not None)
         if view:

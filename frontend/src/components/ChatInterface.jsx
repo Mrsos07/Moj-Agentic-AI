@@ -8,6 +8,8 @@ import AccountsDrawer from './AccountsDrawer'
 import AgentsDrawer from './AgentsDrawer'
 import TeamBar from './TeamBar'
 import TaskActivityPanel, { STATUS as TASK_STATUS } from './TaskActivityPanel'
+import ApprovalsDrawer from './ApprovalsDrawer'
+import UsageDrawer from './UsageDrawer'
 import authHeaders from '../authHeaders'
 import usePinnedAccount from '../hooks/usePinnedAccount'
 import logoLight from '../assets/logos/logo-light.png'
@@ -36,8 +38,7 @@ const toTaskView = (t) => t && ({
   startedAt: t.started_at,
   finishedAt: t.finished_at,
 })
-const LEVEL_OF = { running: 'info', succeeded: 'success', failed: 'error', interrupted: 'warning', partial: 'warning' }
-const STEP_MARK = { SUCCEEDED: '✅', FAILED: '❌', UNKNOWN: '❓', TIMED_OUT: '⌛', CANCELLED: '⛔', PENDING: '⏳', DISPATCHED: '⏳' }
+const LEVEL_OF = { running: 'info', waiting: 'warning', succeeded: 'success', failed: 'error', interrupted: 'warning', partial: 'warning' }
 const toTaskEvent = (t) => ({
   id: t.id,
   taskId: t.id,
@@ -46,9 +47,10 @@ const toTaskEvent = (t) => ({
     TASK_STATUS[t.status]?.label || t.status,
     t.phase_label && t.status !== 'succeeded' && t.kind !== 'campaign' ? `المرحلة: ${t.phase_label}` : null,
     t.done_actions ? `${t.done_actions} فعل نُفّذ على X` : null,
-    t.error,
-    ...(t.kind === 'campaign' ? (t.steps || []).map(s => `${STEP_MARK[s.status] || '•'} @${s.handle}${s.url ? ` ${s.url}` : ''}`) : []),
+    t.error ? `السبب: ${t.error}` : null,
   ].filter(Boolean).join(' · '),
+  status: t.status,
+  steps: t.kind === 'campaign' ? (t.steps || []) : undefined,
   timestamp: t.finished_at || t.started_at,
   level: LEVEL_OF[t.status] || 'info',
   resumable: t.status === 'interrupted',
@@ -103,6 +105,9 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
   const [agentsFocus, setAgentsFocus] = useState(null)
   // درج «سجل التنفيذ» (يُفتح من قائمة المستخدم في الشريط الجانبي)
   const [activityOpen, setActivityOpen] = useState(false)
+  const [approvalsOpen, setApprovalsOpen] = useState(false)
+  const [usageOpen, setUsageOpen] = useState(false)
+  const [workflowNote, setWorkflowNote] = useState('')
   // وضع "الدردشة مع الموظف الذكي": اسم الحساب المرتبط أو null
   const [employeeChat, setEmployeeChat] = useState(null)
   const { pinned: pinnedAccount, setPinned: setPinnedAccount } = usePinnedAccount()
@@ -294,6 +299,30 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
     window.addEventListener('mwj:open_agents', handler)
     return () => window.removeEventListener('mwj:open_agents', handler)
   }, [])
+
+  // دَرجا «الموافقات» و«الاستخدام والتكلفة» من قائمة المستخدم
+  useEffect(() => {
+    const a = () => setApprovalsOpen(true)
+    const u = () => setUsageOpen(true)
+    window.addEventListener('mwj:open_approvals', a)
+    window.addEventListener('mwj:open_usage', u)
+    return () => { window.removeEventListener('mwj:open_approvals', a); window.removeEventListener('mwj:open_usage', u) }
+  }, [])
+
+  // أفعال الحملة الآمنة من سجل التنفيذ: إلغاء، إعادة خطوة فشلت (أو «غير مؤكدة» بعد تأكيد المالك)، تعويض بالحذف.
+  // الحالة الجديدة تصل عبر task_update من الخادم، فلا تُعدَّل محلياً هنا.
+  const workflowAction = async (workflowId, action, stepId, body = {}) => {
+    const url = action === 'retry'
+      ? `/api/aeos/workflows/${workflowId}/steps/${stepId}/retry`
+      : `/api/aeos/workflows/${workflowId}/${action}`
+    try {
+      await axios.post(url, body, { headers: authHeaders() })
+      setWorkflowNote({ cancel: 'أُوقفت الخطوات التي لم تبدأ.', retry: 'أُعيدت الخطوة إلى الطابور.',
+        compensate: 'أُرسلت طلبات الحذف — أكّدها من «الموافقات».' }[action])
+    } catch (e) {
+      setWorkflowNote(e?.response?.data?.detail || 'تعذّر تنفيذ الطلب — أعد المحاولة.')
+    }
+  }
 
   // فتح درج «سجل التنفيذ» من قائمة المستخدم في الشريط الجانبي (وEsc يغلقه)
   useEffect(() => {
@@ -914,10 +943,15 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
               sourceState={!everConnected ? 'loading' : isConnected ? 'ready' : 'disconnected'}
               onResume={resumeTask}
               onDismiss={dismissTask}
+              onWorkflowAction={workflowAction}
               defaultOpen
             />
+            <p role="status" aria-live="polite" className="mt-2 text-xs text-primary min-h-[1rem]">{workflowNote}</p>
           </div>
         </aside>
+
+        <ApprovalsDrawer open={approvalsOpen} onClose={() => setApprovalsOpen(false)} />
+        <UsageDrawer open={usageOpen} onClose={() => setUsageOpen(false)} />
       </main>
   )
 }

@@ -124,6 +124,49 @@ def pending(owner):
             "SELECT id FROM grants WHERE owner=%s AND state='pending' AND expires>%s ORDER BY expires",
             (owner, int(time.time())))]
 
+
+def reject(owner, cid):
+    """Refuse a pending request: the grant is deleted (the action can never consume it) and the refusal audited."""
+    with transaction() as db:
+        row = db.execute("SELECT id FROM grants WHERE owner=%s AND id=%s AND state='pending' AND expires>%s",
+                         (owner, cid, int(time.time()))).fetchone()
+        if not row:
+            raise LookupError("approval unavailable")
+        db.execute("DELETE FROM grants WHERE id=%s", (cid,))
+        audit(db, uuid.uuid4().hex, owner, "approval", "rejected", cid)
+
+
+def pending_details(owner):
+    """Pending requests with their decrypted preview (agent, action, arguments) and expiry — for the approvals screen."""
+    out = []
+    for cid in pending(owner):
+        try:
+            out.append(view(owner, cid))
+        except LookupError:      # expired between the two reads, or tampered: never shown
+            continue
+    return out
+
+
+_DECISIONS = {"approval-required": "requested", "approved": "approved", "rejected": "rejected", "consume": "executed"}
+
+
+def history(owner, limit=50):
+    """The owner's approval decisions, newest first, from the tamper-evident audit chain."""
+    out = []
+    with transaction() as db:
+        rows = db.execute("SELECT event FROM audit ORDER BY seq DESC LIMIT 5000").fetchall()
+    for (event,) in rows:
+        try:
+            ts, _corr, who, action, decision, grant = json.loads(event)
+        except (ValueError, TypeError):
+            continue
+        if who != owner or decision not in _DECISIONS:
+            continue
+        out.append({"at": ts, "action": action, "decision": _DECISIONS[decision], "approval_id": grant})
+        if len(out) >= limit:
+            break
+    return out
+
 def fingerprint(data):
     return hmac.new(_key(b"parameter"), _json(data).encode(), hashlib.sha256).hexdigest()
 

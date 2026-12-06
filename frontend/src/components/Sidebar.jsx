@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { LayoutDashboard, Settings, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History, ListChecks } from 'lucide-react'
+import { LayoutDashboard, Settings, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History, ListChecks, ShieldCheck, Gauge } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import { useNavigate, useLocation } from 'react-router-dom'
 import axios from 'axios'
@@ -264,6 +264,23 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
                   <ListChecks className="text-text-secondary-light dark:text-text-secondary-dark" size={18} />
                   <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">سجل التنفيذ</span>
                 </button>
+                {[
+                  { ev: 'mwj:open_approvals', Icon: ShieldCheck, label: 'الموافقات' },
+                  { ev: 'mwj:open_usage', Icon: Gauge, label: 'الاستخدام والتكلفة' },
+                ].map(({ ev, Icon, label }) => (
+                  <button
+                    key={ev}
+                    onClick={() => {
+                      setShowUserMenu(false)
+                      window.dispatchEvent(new CustomEvent(ev))
+                      if (location.pathname !== '/chat') navigate('/chat')
+                    }}
+                    className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors text-start ${glass ? 'moj-hover' : ''}`}
+                  >
+                    <Icon className="text-text-secondary-light dark:text-text-secondary-dark" size={18} aria-hidden />
+                    <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">{label}</span>
+                  </button>
+                ))}
                 <button
                   onClick={() => {
                     setShowUserMenu(false)

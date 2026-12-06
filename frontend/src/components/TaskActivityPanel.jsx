@@ -1,26 +1,96 @@
 import { useState } from 'react'
 import {
   ListChecks, ChevronDown, Clock, Loader2, CheckCircle2, XCircle, Ban,
-  Info, AlertTriangle, FlaskConical, Square, Play, RotateCcw,
+  Info, AlertTriangle, FlaskConical, Square, Play, RotateCcw, Hourglass, ExternalLink, HelpCircle, Undo2,
 } from 'lucide-react'
 
 /**
- * @typedef {'queued'|'running'|'succeeded'|'failed'|'cancelled'|'interrupted'|'resumed'} TaskStatus
+ * @typedef {'queued'|'running'|'waiting'|'succeeded'|'failed'|'cancelled'|'partial'|'interrupted'|'resumed'} TaskStatus
  * @typedef {'info'|'success'|'warning'|'error'} EventLevel
  * @typedef {{ id:string, title:string, status:TaskStatus, progress?:number, startedAt?:string, finishedAt?:string }} TaskView
- * @typedef {{ id:string, taskId:string, title:string, detail?:string, timestamp?:string, level?:EventLevel, resumable?:boolean }} TaskEventView
+ * @typedef {{ id:string, handle:string, status:string, url?:string, error?:string }} StepView
+ * @typedef {{ id:string, taskId:string, title:string, status?:TaskStatus, detail?:string, timestamp?:string, level?:EventLevel, resumable?:boolean, steps?:StepView[] }} TaskEventView
  * @param {{ task?: TaskView|null, events?: TaskEventView[], sourceState?: 'unbound'|'loading'|'ready'|'disconnected'|'error', isDemo?: boolean, defaultOpen?: boolean, onStartDemo?: () => void, onEndDemo?: () => void, onResume?: (taskId:string) => void, onDismiss?: (taskId:string) => void }} props
  */
 
 export const STATUS = {
   queued:      { label: 'بانتظار التنفيذ', Icon: Clock, cls: 'text-text-secondary-light dark:text-text-secondary-dark' },
   running:     { label: 'جارٍ التنفيذ',   Icon: Loader2, cls: 'text-primary dark:text-blue-300' },
+  waiting:     { label: 'بانتظار حدث (موافقة/موعد)', Icon: Hourglass, cls: 'text-amber-600 dark:text-amber-400' },
   succeeded:   { label: 'اكتملت',        Icon: CheckCircle2, cls: 'text-green-600 dark:text-green-400' },
   failed:      { label: 'تعذّر التنفيذ',  Icon: XCircle, cls: 'text-red-600 dark:text-red-400' },
   cancelled:   { label: 'أُلغيت',        Icon: Ban, cls: 'text-text-secondary-light dark:text-text-secondary-dark' },
   partial:     { label: 'اكتملت جزئياً', Icon: AlertTriangle, cls: 'text-amber-600 dark:text-amber-400' },
   interrupted: { label: 'مقطوعة — بانتظار قرارك', Icon: AlertTriangle, cls: 'text-amber-600 dark:text-amber-400' },
   resumed:     { label: 'استُؤنفت',      Icon: RotateCcw, cls: 'text-text-secondary-light dark:text-text-secondary-dark' },
+}
+
+// حالات خطوات الحملة (workflow_steps) ← وسم + فعل آمن متاح
+const STEP = {
+  SUCCEEDED: { label: 'نُفّذت', Icon: CheckCircle2, cls: 'text-green-600 dark:text-green-400' },
+  FAILED:    { label: 'فشلت', Icon: XCircle, cls: 'text-red-600 dark:text-red-400', retry: true },
+  TIMED_OUT: { label: 'انتهت المهلة', Icon: Clock, cls: 'text-amber-600 dark:text-amber-400', retry: true },
+  UNKNOWN:   { label: 'غير مؤكدة — تحقق من الحساب', Icon: HelpCircle, cls: 'text-amber-600 dark:text-amber-400', retry: 'verify' },
+  CANCELLED: { label: 'أُلغيت', Icon: Ban, cls: 'text-text-secondary-light dark:text-text-secondary-dark' },
+  PENDING:   { label: 'بالانتظار', Icon: Clock, cls: 'text-text-secondary-light dark:text-text-secondary-dark' },
+  DISPATCHED:{ label: 'قيد التنفيذ', Icon: Loader2, cls: 'text-primary dark:text-blue-300' },
+}
+
+function CampaignSteps({ ev, disabled, onAction }) {
+  const steps = ev.steps || []
+  const finished = !['running', 'waiting', 'queued'].includes(ev.status)
+  const anyPosted = steps.some((s) => s.status === 'SUCCEEDED' && s.url)
+  return (
+    <div className="mt-1.5">
+      <ul className="flex flex-col gap-1" aria-label="خطوات الحملة">
+        {steps.map((s) => {
+          const st = STEP[s.status] || STEP.PENDING
+          return (
+            <li key={s.id || s.handle} className="flex flex-wrap items-center gap-1.5 text-xs">
+              <st.Icon size={13} aria-hidden className={`${st.cls} ${s.status === 'DISPATCHED' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+              <span dir="ltr" className="font-medium text-text-primary-light dark:text-text-primary-dark">@{s.handle}</span>
+              <span className={st.cls}>{st.label}</span>
+              {s.url && (
+                <a href={s.url} target="_blank" rel="noopener noreferrer"
+                   className="inline-flex items-center gap-0.5 text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/60 rounded">
+                  <ExternalLink size={11} aria-hidden />الرابط<span className="sr-only"> (يفتح في نافذة جديدة)</span>
+                </a>
+              )}
+              {s.error && <span className="basis-full ps-5 text-[11px] text-red-600 dark:text-red-400 break-words">السبب: {s.error}</span>}
+              {st.retry && onAction && s.id && (
+                <button type="button" disabled={disabled}
+                  onClick={() => {
+                    if (st.retry === 'verify' && !window.confirm(`افتح حساب @${s.handle} على X وتأكد أن الفعل لم يُنشر.
+هل تؤكد أنه لم يُنشر؟ (التكرار قد ينشر مرتين)`)) return
+                    onAction(ev.taskId, 'retry', s.id, { verified_not_posted: st.retry === 'verify' })
+                  }}
+                  className="moj-pill moj-hover inline-flex items-center gap-1 h-6 px-2 rounded-lg text-[11px] font-medium text-text-primary-light dark:text-text-primary-dark disabled:opacity-40">
+                  <RotateCcw size={11} aria-hidden />إعادة هذه الخطوة
+                </button>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {onAction && (
+        <div className="mt-1.5 flex items-center gap-2">
+          {!finished && (
+            <button type="button" disabled={disabled} onClick={() => window.confirm('إيقاف الخطوات التي لم تبدأ بعد؟') && onAction(ev.taskId, 'cancel')}
+              className="moj-pill moj-hover inline-flex items-center gap-1 h-7 px-3 rounded-lg text-xs font-medium text-text-primary-light dark:text-text-primary-dark disabled:opacity-40">
+              <Ban size={12} aria-hidden />إلغاء الحملة
+            </button>
+          )}
+          {finished && anyPosted && (
+            <button type="button" disabled={disabled}
+              onClick={() => window.confirm('حذف منشورات هذه الحملة من X؟ يُطلب منك تأكيد كل حذف في الموافقات.') && onAction(ev.taskId, 'compensate')}
+              className="moj-pill moj-hover inline-flex items-center gap-1 h-7 px-3 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 disabled:opacity-40">
+              <Undo2 size={12} aria-hidden />التراجع (حذف المنشورات)
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 const LEVEL_ICONS = {
@@ -52,6 +122,7 @@ export default function TaskActivityPanel({
   onEndDemo = null,
   onResume = null,
   onDismiss = null,
+  onWorkflowAction = null,
 }) {
   const [open, setOpen] = useState(defaultOpen)
 
@@ -203,6 +274,9 @@ export default function TaskActivityPanel({
                             <p className="text-xs text-text-secondary-light dark:text-text-secondary-dark break-words leading-relaxed">
                               {ev.detail}
                             </p>
+                          )}
+                          {ev.steps && ev.steps.length > 0 && (
+                            <CampaignSteps ev={ev} disabled={sourceState !== 'ready'} onAction={onWorkflowAction} />
                           )}
                           {ev.resumable && (onResume || onDismiss) && (
                             <div className="mt-1.5 flex items-center gap-2">

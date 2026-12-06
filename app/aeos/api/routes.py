@@ -521,8 +521,12 @@ def llm_usage(hours: float = 24.0, current_user: User = Depends(get_current_user
     data = GW.stats(hours=max(1.0, min(float(hours), 24 * 31)))
     if not is_admin(current_user):
         mine = str(current_user.id)
+        budgets = {k: dict(v) for k, v in data["budgets"].items() if k == "tenant"}
+        if "tenant" in budgets:
+            usd, tok = GW._spent_today("tenant", current_user.id)
+            budgets["tenant"].update(spent_usd=round(usd, 6), spent_tokens=tok)
         data = {"window_hours": data["window_hours"], "mine": data["by_tenant"].get(mine, {}),
-                "budgets": {k: v for k, v in data["budgets"].items() if k == "tenant"}}
+                "budgets": budgets, "limits": data["limits"]}
     return {"ok": True, **data}
 
 
