@@ -180,14 +180,21 @@ def _acquire_seat(timeout_s: float):
 
 
 def _release_seat(fh) -> None:
+    """Idempotent: called on close() AND on the browser's «disconnected» event."""
+    if fh.closed:
+        return
     try:
         if sys.platform == "win32":
             import msvcrt
             fh.seek(0)
             msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-        fh.close()
-    except OSError:
+    except (OSError, ValueError):
         pass
+    finally:
+        try:
+            fh.close()
+        except (OSError, ValueError):
+            pass
 
 
 def _launch_cloak(p, headless: bool, proxy: Optional[Dict[str, str]]):

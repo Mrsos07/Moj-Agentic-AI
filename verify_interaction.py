@@ -448,6 +448,7 @@ def check_action_generation_context() -> None:
             return MCPResponse.fail("mocked action: no live execution")
 
         ctx.mcp = Mock()
+        ctx.mcp.has.return_value = False      # no extra research servers in this fixture (tool_use asks)
         ctx.mcp.call.side_effect = capture
         with patch.object(H, "_pick_variant", return_value="أضف ملاحظة دقيقة"):
             for _ in range(2):
@@ -471,7 +472,10 @@ def check_action_generation_context() -> None:
                   and "a human identity" in s for s in systems))
         check(f"{handler.name}: mocked calls remain employee scoped",
               all(r.employee_id == cfg.id for r in calls)
-              and all(r.tool in ("generate", "reply", "quote") for r in calls))
+              # writing also consults the NAWAH brief/voice servers (read-only, since 2026-10-25); no other tool
+              and all(r.tool in ("generate", "reply", "quote", "ext_nawah_brief.brief", "ext_nawah_brief.research",
+                                 "ext_nawah_clone.score") for r in calls),
+              str([(r.tool, r.employee_id) for r in calls])[:300])
 
 
 def check_action_context_isolation() -> None:
@@ -529,6 +533,7 @@ def check_action_context_missing_history() -> None:
         ctx.scratch["graph_handle_facts"] = {"someone_else": ["UNRELATED_HISTORY"]}
         ctx.scratch["graph_facts"] = ["GENERIC_HISTORY"]
         ctx.mcp = Mock()
+        ctx.mcp.has.return_value = False      # no extra research servers in this fixture (tool_use asks)
         ctx.mcp.call.return_value = MCPResponse.ok(text="")
         with patch("app.aeos.capabilities.handlers._pick_variant", return_value="أضف ملاحظة دقيقة"):
             handler.execute(CapabilityRequest(handler.name, {

@@ -49,6 +49,9 @@ print(s.makefile("r").readline())
 
 def run():
     os.environ.setdefault("POSTGRES_PASSWORD", secrets.token_hex(24))
+    # required by compose interpolation since P0-5 phase 2 (the example file leaves them empty on purpose)
+    os.environ.setdefault("QDRANT_API_KEY", secrets.token_hex(32))
+    os.environ.setdefault("NEO4J_PASSWORD", secrets.token_hex(16))
     frame = {"method": "tools/call", "params": {"name": "report", "arguments": {}},
              "entry": "fixture.py", "files": {"fixture.py": base64.b64encode(CHILD.encode()).decode()},
              "timeout": 20}

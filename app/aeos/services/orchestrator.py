@@ -1440,6 +1440,10 @@ class _GatewayClient:
         self.chat = self
         self.completions = self
 
+    def __getattr__(self, name):
+        # base_url / api_key / timeout … كما في عميل OpenAI الأصلي (من يفحص العميل لا يرى فرقاً)
+        return getattr(self._client, name)
+
     def create(self, *, model=None, messages, max_tokens=None, temperature=None, **extra):
         from app.core import llm_gateway as GW
 

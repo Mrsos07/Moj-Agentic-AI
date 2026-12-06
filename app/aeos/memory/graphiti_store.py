@@ -503,8 +503,14 @@ class GraphitiStore:
 
     @property
     def _digest_file(self) -> Path:
-        """ملف بصمات آخر حلقة لكل موظف — يعيش بجوار القاعدة/بيانات التطبيق."""
-        return Path(self._db_path).parent / "graphiti_last_digests.json"
+        """ملف بصمات آخر حلقة لكل موظف — بجوار القاعدة **ومربوط باسمها**: قواعد مختلفة في المجلد نفسه (اختبارات
+        في Temp) كانت تتشارك ملفاً واحداً فتُعامَل حلقة قاعدة جديدة كمكرّرة ولا تُكتب. الملف القديم يُقرأ مرة للترحيل."""
+        db = Path(self._db_path)
+        named = db.parent / f"graphiti_last_digests.{db.name}.json"
+        legacy = db.parent / "graphiti_last_digests.json"
+        if not named.exists() and legacy.exists() and db.exists():
+            return legacy if not os.getenv("MOJ_TEST_DATABASE_URL") else named
+        return named
 
     def _load_digests(self) -> Dict[str, str]:
         """بصمات آخر تغذية — **دائمة عبر إعادة التشغيل**.

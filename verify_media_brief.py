@@ -202,6 +202,19 @@ _O._platform = lambda: NS(llm=_LLM())
 _T = _O._Tools(1, "")
 _sent = []
 _T._dispatch = lambda cfg, payload, caps, label: _sent.append((cfg.account_username, caps[0], payload))
+
+
+from app.aeos.services import campaigns as _CAMP  # noqa: E402
+
+_CAMP_STEPS = []
+
+
+def _capture_start(user_id, session_id, topic, steps):
+    _CAMP_STEPS[:] = steps
+    return "wf_test"
+
+
+_CAMP.start = _capture_start
 try:
     _r = _T.plan_campaign({"topic": "حملة اختبار"})
     _props = {p["employee"]: p for p in _r["proposals"]}
@@ -212,8 +225,12 @@ try:
           "ghost" not in _props and _props["spt"]["skip"])
     _r2 = _T.plan_campaign({"topic": "حملة اختبار", "dispatch": True})
     check("الموافقة تعيد استخدام الخطة نفسها (بحث واحد)", len(_builds) == 1, _builds)
-    check("التوجيه للمناسبين فقط بزاوية الخطة وصيغتها", _r2["dispatched"] == ["pol"] and _sent[0][1] == "publish_thread"
-          and "الردع — قراءة سياسية" in _sent[0][2]["media_brief"], str(_sent)[:300])
+    # منذ P0-6 تُوجَّه الحملة كسير عمل دائم (campaigns.start بخطوات محفوظة) لا عبر _dispatch المباشر
+    _wf = _CAMP_STEPS
+    check("التوجيه للمناسبين فقط بزاوية الخطة وصيغتها",
+          _r2["dispatched"] == ["pol"] and _wf and len(_wf) == 1 and _wf[0]["handle"] == "pol"
+          and _wf[0]["caps"][0] == "publish_thread" and "الردع — قراءة سياسية" in _wf[0]["payload"]["media_brief"],
+          str(_wf)[:300])
     _MB.build = lambda topic, **k: (_ for _ in ()).throw(RuntimeError("x"))  # لن يُستدعى: الخطة مخزّنة
     _sent.clear()
     _T.plan_campaign({"topic": "حملة اختبار", "dispatch": True, "only": ["spt"]})

@@ -1026,6 +1026,23 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## Final acceptance campaign (2026-12-06) — docs/acceptance/
+- Criteria are fixed BEFORE measuring: `ACCEPTANCE_CRITERIA.md`.
+- Results: `ACCEPTANCE_REPORT.md` (Go/No-Go). Also `CAPACITY_REPORT.md`, `ARCHITECTURE.md`, `RISKS.md`, and
+  `PRODUCTION_DEPLOY_PLAN.md` (not executed).
+- Full suite: `scripts/run_verify.py` (45 files). The first run was 38/45; after fixes all pass. Real bugs it found:
+  - `_release_seat` double release hung x_control for 920 s.
+  - The Graphiti digest file was shared across graph DBs in one folder.
+  - `tool_use` assumed `cfg` is a dict.
+  - The coordinator gateway wrapper hid client attributes.
+- CloakBrowser now runs on this Windows machine, so it is the default engine here. `verify_stealth` pins Patchright,
+  and `browser_load_test` defaults to Patchright.
+- Capacity tool: `scripts/aeos_capacity.py`. It runs on the real queue, PG and gateway, with simulated LLM/browser
+  latency from live baselines; there is also a soak mode.
+  - With `AEOS_LLM_MAX_CONCURRENCY=4` (the default), throughput is ≈ 25 cycles/min per worker process.
+  - At 200 concurrent cycles in one process: 0 lost/dup/errors, p95 46 s, DB pool 30 saturated.
+  - Scale with ~50 cycles per worker process.
+
 ## Frontend operations UX (P1-14, 2026-12-06)
 - Approvals screen (`ApprovalsDrawer.jsx`, user menu «الموافقات», event `mwj:open_approvals`).
   - Data: `GET /api/agent-security/approvals/pending` returns the exact preview (agent, action, arguments) plus expiry.

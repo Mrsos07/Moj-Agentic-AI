@@ -148,7 +148,10 @@ def _call(context: "ExecutionContext", entry: Dict[str, Any], value: str) -> str
     props = {}
     srv = context.mcp.get(entry["server"]) if context.mcp.has(entry["server"]) else None
     if srv is not None:
-        spec = next((t for t in getattr(srv, "cfg", {}).get("tools") or [] if t.get("name") == entry["tool"]), {})
+        cfg = getattr(srv, "cfg", None)
+        tools = cfg.get("tools") if isinstance(cfg, dict) else None
+        spec = next((t for t in (tools if isinstance(tools, list) else [])
+                     if isinstance(t, dict) and t.get("name") == entry["tool"]), {})
         props = _props(spec)
     for k, v in (("max_results", 4), ("limit", 4), ("num_results", 4)):
         if k in props:

@@ -37,6 +37,9 @@ LIVE = "--live" in sys.argv
 ACCOUNT = sys.argv[sys.argv.index("--account") + 1] if "--account" in sys.argv else ""
 if not (LIVE or ACCOUNT):
     os.environ["PROXY_DOTENV"] = "0"        # محلي: معزول عن مزوّد البروكسي الحقيقي في .env
+# هذا الاختبار يفحص مشغّل Patchright (الاحتياطي حين لا يتوفر CloakBrowser أو مفتاحه) — يُفرض صراحةً لأن CloakBrowser
+# صار يعمل على هذا الجهاز فيُختار افتراضياً؛ CloakBrowser له قياساته في AGENTS.md
+os.environ.setdefault("X_BROWSER_ENGINE", "patchright")
 os.environ["CAPTCHA_DOTENV"] = "0"          # لا مفتاح كابتشا حقيقي في أي قسم ⇒ لا دفع أبداً
 os.environ["CAPTCHA_PROXY"] = ""
 os.environ["CAPTCHA_CLOUDFLARE_PRESOLVE"] = "0"
