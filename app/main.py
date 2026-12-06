@@ -143,8 +143,18 @@ async def startup_event():
 
     if SR.has("identity"):
         try:
+            from app.core.llm_provider import resolve_llm
             from app.services import identity_bridge
-            SR.mark_ready("identity", bool(identity_bridge.start_identity_server()))
+
+            ep = resolve_llm()
+            if not ep.available or not ep.is_openrouter:
+                # بلا مفتاح OpenRouter الميزة معطّلة عمداً (لا عطل): «جاهز» حتى لا تبقى الحاوية غير صحية للأبد
+                # (CI/staging بلا مفاتيح)، والسبب ظاهر في الجاهزية؛ فشل إقلاع حقيقي يبقى «غير جاهز»
+                SR.mark_ready("identity", True)
+                SR.mark_disabled("identity", "no OpenRouter key (OPENROUTER_API_KEY) — identity generation disabled")
+                print("Identity: disabled (no OpenRouter key)")
+            else:
+                SR.mark_ready("identity", bool(identity_bridge.start_identity_server()))
         except Exception as e:
             SR.mark_ready("identity", False)
             print(f"Warning: Identity server failed to start: {str(e)}")

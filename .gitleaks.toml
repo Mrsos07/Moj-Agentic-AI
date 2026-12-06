@@ -1,0 +1,19 @@
+# gitleaks (CI job "secrets", working-tree scan). Default rules + narrow, reviewed allowlists only.
+# Every entry below was reviewed on 2026-12-06: none is a real credential.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "X's PUBLIC Arkose site keys (embedded in x.com's own login/signup page)"
+paths = ['''app/core/captcha_solver\.py''']
+regexes = ['''X_ARKOSE_(LOGIN|SIGNUP)_KEY''']
+
+[[allowlists]]
+description = "Documentation placeholders: Authorization: Bearer your-secret… in X Suite docs/templates"
+paths = ['''app/x/templates/.*\.html''', '''app/x/API_DOCUMENTATION\.md''']
+regexes = ['''your-s[a-z_-]*''']
+
+[[allowlists]]
+description = "Fake credentials inside tests (sk-test…, signature FAKEsig, real-tok-N fixtures)"
+paths = ['''verify_[a-z_]+\.py''']
+regexes = ['''sk-test[A-Za-z0-9_-]*''', '''FAKEsi[A-Za-z0-9_-]*''', '''real-tok-\d+''', '''Bearer (real-tok-\d+|t+)''']

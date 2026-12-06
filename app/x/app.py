@@ -1365,23 +1365,6 @@ def api_share():
         log_operation('share', cookie_label, 'error', f'فشل المشاركة: {e}')
         return jsonify({'success': False, 'task_id': op_id, 'error': str(e)}), 500
 
-    if not cookie_label or not tweet_url or not reply_text:
-        return jsonify({'success': False, 'error': 'cookie_label, tweet_url, reply_text required'}), 400
-
-    c = get_cookie_by_label(cookie_label)
-    if not c:
-        return jsonify({'success': False, 'error': 'cookie not found'}), 404
-
-    storage_state_path = str(COOKIES_DIR / c['filename'])
-    op_id = log_operation('reply', cookie_label, 'pending', 'بدأت عملية الرد', meta_json=json.dumps({'headless': headless, 'tweet_url': tweet_url}, ensure_ascii=False))
-    try:
-        reply_to_tweet(storage_state_path=storage_state_path, tweet_url=tweet_url, reply_text=reply_text, headless=headless, wait_after_ms=wait_after_ms)
-        log_operation('reply', cookie_label, 'success', 'تمت محاولة الرد ✅')
-        return jsonify({'success': True, 'task_id': op_id, 'message': 'تمت محاولة الرد ✅'}), 200
-    except Exception as e:
-        log_operation('reply', cookie_label, 'error', f'فشل الرد: {e}')
-        return jsonify({'success': False, 'task_id': op_id, 'error': str(e)}), 500
-
 
 @app.route('/api/stats', methods=['GET'])
 @require_api_token

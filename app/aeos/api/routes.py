@@ -433,6 +433,40 @@ def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[
     return {"ok": True, **memory_api.status()}
 
 
+@router.get("/flags")
+def list_flags(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """Feature flags: القيمة الفعلية، الافتراضي، تجاوز المشرف (PG)، وقيمة env."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core import feature_flags
+
+    return {"ok": True, "flags": feature_flags.snapshot()}
+
+
+@router.put("/flags/{name}")
+def set_flag(name: str, body: Dict[str, Any], current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """تشغيل/إيقاف ميزة أو طرحها لنسبة من المستخدمين ("25%") بلا إعادة نشر؛ ``{"value": null}`` يزيل التجاوز.
+    يصل كل العمليات خلال ثوانٍ، ويُسجَّل في سجل التدقيق."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core import feature_flags
+
+    try:
+        value = feature_flags.set_override(name, body.get("value"), actor=f"user:{current_user.id}")
+    except KeyError:
+        raise HTTPException(404, "unknown flag") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    try:
+        from app.aeos.security import ledger
+
+        with ledger.transaction() as db:
+            ledger.audit(db, "feature_flag", current_user.id, name, str(value))
+    except Exception:  # noqa: BLE001 - the flag change itself already landed
+        pass
+    return {"ok": True, "flag": name, "value": value}
+
+
 @router.get("/ops")
 def ops_dashboard(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """لوحة التشغيل: عمق الطوابير وتأخرها، العمال الأحياء، العقود المنتهية، الطابور الميت، المهام المقطوعة، فهرسة

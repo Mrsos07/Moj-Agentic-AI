@@ -55,7 +55,13 @@ def _env(name: str, default: float) -> float:
 
 
 def enabled() -> bool:
-    return (os.getenv("BROWSER_POOL", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+    """Feature flag ``browser_pool`` (admin override in PG → FEATURE_BROWSER_POOL → BROWSER_POOL → on)."""
+    try:
+        from app.core import feature_flags
+
+        return feature_flags.enabled("browser_pool")
+    except Exception:  # noqa: BLE001 - loaded by path where the app package is missing
+        return (os.getenv("BROWSER_POOL", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
 
 def _stealth():

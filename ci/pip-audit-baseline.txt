@@ -1,0 +1,60 @@
+# pip-audit baseline — known vulnerabilities ACCEPTED until the listed upgrade is done (reviewed 2026-12-06).
+# CI (job deps) passes --ignore-vuln for each ID below: any NEW vulnerability fails the pipeline.
+# Remove lines as upgrades land. Format: <ID>  # <package> <version> -> <fix> — <reason>
+
+GHSA-537c-gmf6-5ccf  # cryptography 46.0.7 -> 48.0.1 — fix needs cryptography >=48 (major): Fernet/vault + agent_security re-verification
+PYSEC-2026-3552  # cryptography 46.0.7 -> 50.0.0 — fix needs cryptography >=48 (major): Fernet/vault + agent_security re-verification
+PYSEC-2026-3553  # cryptography 46.0.7 -> 49.0.0 — fix needs cryptography >=48 (major): Fernet/vault + agent_security re-verification
+PYSEC-2026-3554  # cryptography 46.0.7 -> 49.0.0 — fix needs cryptography >=48 (major): Fernet/vault + agent_security re-verification
+PYSEC-2026-1325  # ecdsa 0.19.2 -> no fix released — no fixed release (timing side-channel in pure-Python ECDSA); pulled in by python-jose
+PYSEC-2026-1383  # flask-cors 4.0.2 -> 6.0.0 — remaining fixes need Flask-CORS 6 (major); X Suite is internal-only (no browser origin)
+PYSEC-2026-1384  # flask-cors 4.0.2 -> 6.0.0 — remaining fixes need Flask-CORS 6 (major); X Suite is internal-only (no browser origin)
+PYSEC-2026-1385  # flask-cors 4.0.2 -> 6.0.0 — remaining fixes need Flask-CORS 6 (major); X Suite is internal-only (no browser origin)
+CVE-2026-112390  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112391  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112393  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112395  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112399  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112400  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112401  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112404  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112406  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112891  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112892  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112893  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112894  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112895  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112897  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112899  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-112900  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-128066  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-128067  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-96638  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-96640  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+CVE-2026-96778  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+GHSA-78g4-xqwv-q3g8  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4326  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4327  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4328  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4329  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4330  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4331  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4332  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4333  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4334  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4335  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4336  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4337  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4338  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4339  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4340  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4341  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4342  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4343  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4363  # pillow 12.3.0 -> 13.0.0 — fix needs Pillow 13 (major): image API changes — upgrade with identity/visual tests
+PYSEC-2026-4298  # python-jose 3.5.0 -> no fix released — no fixed release; replace with PyJWT in the auth token code
+PYSEC-2026-161  # starlette 0.50.0 -> 1.0.1 — fix needs Starlette 1.x, which needs a FastAPI major upgrade
+PYSEC-2026-2280  # starlette 0.50.0 -> 1.1.0 — fix needs Starlette 1.x, which needs a FastAPI major upgrade
+PYSEC-2026-2281  # starlette 0.50.0 -> 1.1.0 — fix needs Starlette 1.x, which needs a FastAPI major upgrade
+PYSEC-2026-248  # starlette 0.50.0 -> 1.3.0 — fix needs Starlette 1.x, which needs a FastAPI major upgrade
+PYSEC-2026-249  # starlette 0.50.0 -> 1.3.1 — fix needs Starlette 1.x, which needs a FastAPI major upgrade

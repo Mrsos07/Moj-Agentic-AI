@@ -1,0 +1,209 @@
+# Moj CI/CD — every push to main and every PR. Actions are pinned to commit SHAs, tools to exact versions.
+# Jobs: lint → (secrets, deps) → test (PostgreSQL+Redis+Qdrant+Neo4j services, migrations, verify suite)
+#       frontend → images (build, Trivy scan, SBOM) → e2e (full compose stack + smoke + load smoke, main only)
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "24.22.1"
+  PYTHONUTF8: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "${{ env.PYTHON_VERSION }}"}
+      - name: ruff (syntax errors, undefined names — the crash class)
+        run: pip install ruff==0.17.5 && ruff check --select E9,F63,F7,F82 app scripts system verify_*.py run.py
+      - name: compile every module
+        run: python -m compileall -q app scripts system
+      - name: dependency pinning (== only)
+        run: python scripts/check_pins.py
+      - name: shellcheck
+        run: docker run --rm -v "$PWD/scripts:/s:ro" koalaman/shellcheck:v0.10.0 -S warning /s/backup.sh /s/restore.sh /s/restore_drill.sh /s/chaos.sh
+      - name: compose files render (default + observability profile)
+        env: {POSTGRES_PASSWORD: x, NEO4J_PASSWORD: x, QDRANT_API_KEY: x}
+        run: |
+          touch deploy/prometheus/metrics_token
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml --profile observability config -q
+      - name: Prometheus alert rules
+        run: docker run --rm --entrypoint promtool -v "$PWD/deploy/prometheus:/p:ro" prom/prometheus:v3.16.0 check rules /p/alerts.yml
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: gitleaks (working tree; reviewed allowlists in .gitleaks.toml)
+        run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.30.1 dir /src --config /src/.gitleaks.toml --no-banner --redact
+
+  deps:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "${{ env.PYTHON_VERSION }}"}
+      - name: pip-audit (fails on any vulnerability not in ci/pip-audit-baseline.txt)
+        run: |
+          pip install pip-audit==2.10.1
+          ignores=$(grep -oE '^[A-Z]+-[0-9A-Za-z-]+' ci/pip-audit-baseline.txt | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
+          # shellcheck disable=SC2086
+          pip-audit -r requirements.txt --progress-spinner off $ignores
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: {node-version: "${{ env.NODE_VERSION }}"}
+      - name: npm audit (production deps, critical)
+        working-directory: frontend
+        run: npm ci --ignore-scripts && npm audit --omit=dev --audit-level=critical
+
+  test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: moj
+          POSTGRES_PASSWORD: moj-ci
+          POSTGRES_DB: moj
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=builtin --locale=C.UTF-8"
+        ports: ["55432:5432"]
+        options: --health-cmd "pg_isready -U moj" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+      qdrant:
+        image: qdrant/qdrant:v1.20.2-unprivileged
+        env: {QDRANT__SERVICE__API_KEY: qdrant-ci-key}
+        ports: ["6333:6333"]
+    env:
+      MOJ_TEST_DATABASE_URL: postgresql+psycopg2://moj:moj-ci@127.0.0.1:55432/moj
+      DATABASE_URL: postgresql+psycopg2://moj:moj-ci@127.0.0.1:55432/moj_app
+      MOJ_TEST_QDRANT_URL: http://127.0.0.1:6333
+      MOJ_TEST_QDRANT_API_KEY: qdrant-ci-key
+      REDIS_HOST: 127.0.0.1
+      X_BROWSER_ENGINE: playwright
+      XSUITE_CHROME_CHANNEL: chromium
+      AEOS_RUNTIME: durable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "${{ env.PYTHON_VERSION }}", cache: pip}
+      - name: install
+        run: |
+          pip install -r requirements.txt
+          pip check
+          python -m playwright install --with-deps chromium
+      - name: throw-away secrets for this run (never real keys)
+        run: |
+          python - <<'PY'
+          import os, secrets
+          from cryptography.fernet import Fernet
+          vals = {"JWT_SECRET_KEY": secrets.token_urlsafe(48), "ENCRYPTION_KEY": Fernet.generate_key().decode(),
+                  "INTERNAL_CALLBACK_SECRET": secrets.token_urlsafe(48), "AGENT_SECURITY_KEY": secrets.token_urlsafe(48)}
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              for k, v in vals.items():
+                  print(f"::add-mask::{v}")          # hidden from every later log line
+                  env.write(f"{k}={v}\n")
+          PY
+      - name: migrations — upgrade, downgrade one step, upgrade again (reversibility) + drift check
+        run: |
+          PGPASSWORD=moj-ci psql -h 127.0.0.1 -p 55432 -U moj -d moj -c "create database moj_app"
+          alembic upgrade head
+          alembic downgrade -1
+          alembic upgrade head
+          python verify_database.py
+      - name: verify suite (unit + integration + contract tests against real PG/Redis/Qdrant)
+        run: |
+          python scripts/run_verify.py --out verify-ci.json --timeout 900 \
+            verify_services.py verify_realtime.py verify_llm_gateway.py verify_adapters.py verify_observability.py \
+            verify_memory_lifecycle.py verify_memory_index.py verify_memory_context.py verify_memory.py \
+            verify_workflows.py verify_checkpoints.py verify_isolation.py verify_security.py verify_agent_security.py \
+            verify_runtime.py verify_x_control.py verify_coordinator.py verify_tools.py verify_system_admin.py \
+            verify_cycle_quality.py verify_learning.py verify_custom_skill.py verify_creator.py verify_browser_pool.py
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: verify-results, path: verify-ci.json, retention-days: 30}
+
+  frontend:
+    needs: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: {node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - working-directory: frontend
+        run: npm ci && npm run build
+
+  images:
+    needs: [test, frontend, secrets, deps]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build images
+        run: |
+          docker build -f Dockerfile.backend -t moj-backend:ci .
+          docker build -f Dockerfile.frontend -t moj-frontend:ci .
+      - name: Trivy — fail on fixable CRITICAL in the images
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: moj-backend:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: {image-ref: moj-frontend:ci, severity: CRITICAL, ignore-unfixed: true, exit-code: "1"}
+      - name: SBOM (SPDX) for both images
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with: {image: moj-backend:ci, format: spdx-json, output-file: sbom-backend.spdx.json, upload-artifact: false}
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with: {image: moj-frontend:ci, format: spdx-json, output-file: sbom-frontend.spdx.json, upload-artifact: false}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: sbom, path: "sbom-*.spdx.json", retention-days: 90}
+
+  e2e:
+    if: github.event_name != 'pull_request'
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "${{ env.PYTHON_VERSION }}"}
+      - name: full stack with throw-away secrets (no real keys, no X cookies)
+        run: |
+          python scripts/ci_env.py > .env
+          touch deploy/prometheus/metrics_token
+          docker compose up -d --build --wait --wait-timeout 600
+          docker compose ps
+      - name: first user + E2E smoke through caddy → nginx → api (login, employees, WS auth, outbox replay)
+        run: |
+          pip install httpx==0.28.1 websocket-client==1.9.0
+          docker compose exec -T -e MOJ_USER_PASSWORD='Ci-pass-1234!' backend python scripts/create_user.py --email ci@example.com --role admin
+          python scripts/staging_smoke.py --base http://127.0.0.1:80 --email ci@example.com --password 'Ci-pass-1234!'
+      - name: load smoke (concurrent health + authenticated reads, p95 budget)
+        run: python scripts/load_smoke.py --base http://127.0.0.1:80 --email ci@example.com --password 'Ci-pass-1234!' --requests 400 --concurrency 20 --p95 1.5
+      - name: chaos (worker kill, Redis down, PostgreSQL restart, browser network cut)
+        run: bash scripts/chaos.sh --base http://127.0.0.1:80 --email ci@example.com --password 'Ci-pass-1234!'
+      - name: backup → restore drill on the CI stack
+        env: {BACKUP_PASSPHRASE: ci-drill-passphrase}
+        run: |
+          bash scripts/backup.sh ./ci-backups
+          bash scripts/restore_drill.sh "$(find ./ci-backups -maxdepth 1 -name 'moj-*' -type d | sort | tail -1)"
+      - if: failure()
+        run: docker compose logs --tail 300

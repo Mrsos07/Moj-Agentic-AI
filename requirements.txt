@@ -14,7 +14,7 @@ cffi==2.0.0
 charset-normalizer==3.4.4
 click==8.3.1
 colorama==0.4.6
-cryptography==46.0.3
+cryptography==46.0.7
 curl_cffi==0.16.3
 distro==1.9.0
 dnspython==2.9.2
@@ -22,7 +22,7 @@ ecdsa==0.19.2
 email-validator==2.3.0
 fastapi==0.128.0
 Flask==3.1.3
-flask-cors==4.0.0
+flask-cors==4.0.2
 flask-limiter==4.1.1
 google-ai-generativelanguage==0.6.15
 google-api-core==2.29.0
@@ -65,7 +65,7 @@ opentelemetry-exporter-http-transport==0.66b2
 opentelemetry-exporter-otlp-common==0.66b2
 prometheus-client==0.26.0
 passlib==1.7.4
-pillow==12.1.0
+pillow==12.3.0
 playwright==1.64.0
 # متصفح X الخفي (app/core/stealth_browser.py): Playwright مُرقَّع ضد الكشف يقود Chrome المثبَّت
 patchright==1.64.1
@@ -74,7 +74,7 @@ patchright==1.64.1
 cloakbrowser==0.7.3
 psutil==7.2.2  # app/x/loginx — كان مستخدماً وغير مُدرج
 proto-plus==1.27.0
-protobuf==5.29.5
+protobuf==5.29.6
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pyautogen==0.10.0

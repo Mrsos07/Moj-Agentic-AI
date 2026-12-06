@@ -1026,6 +1026,54 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## CI/CD, backup/restore, staging, chaos (P1-13, 2026-12-06)
+- `.github/workflows/ci.yml`: actions are pinned to commit SHAs and tools to exact versions (7-day rule).
+  `actionlint` passes. Jobs:
+  - lint: ruff E9/F63/F7/F82, compileall, `scripts/check_pins.py`, shellcheck, compose config, promtool.
+  - secrets: gitleaks on the working tree, with reviewed allowlists in `.gitleaks.toml`.
+  - deps: pip-audit against `ci/pip-audit-baseline.txt`, plus npm audit critical.
+  - test: PG 18.7/Redis/Qdrant services; alembic up → down -1 → up; `verify_database`; 24 verify suites via
+    `run_verify.py`; Chromium installed for the browser pool.
+  - frontend build.
+  - images: docker build, Trivy (fixable CRITICAL fails), SPDX SBOM.
+  - e2e (main only): full compose with `scripts/ci_env.py` throw-away secrets → `staging_smoke.py` → `load_smoke.py`
+    → `chaos.sh` → backup + `restore_drill.sh`.
+- First ruff gate found a dead block after `return` in X Suite `/api/share`, using an undefined variable (removed),
+  a lambda capturing an exception variable (`durable_workers`) and a missing `Dict` import.
+- pip-audit found 117 known vulnerabilities in 7 packages.
+  - Patch upgrades applied: cryptography 46.0.7, pillow 12.3.0, protobuf 5.29.6, flask-cors 4.0.2.
+  - The 56 remaining IDs need major upgrades (Pillow 13, cryptography ≥48, Starlette 1.x via FastAPI,
+    Flask-CORS 6) or have no fix (python-jose, ecdsa). They are listed with reasons in the baseline; a NEW id fails CI.
+    Remove baseline lines as upgrades land.
+- Backup v2 (`scripts/backup.sh`):
+  - Optional AES-256-CBC+PBKDF2 (600k) encryption with `BACKUP_PASSPHRASE[_FILE]`.
+  - `manifest.json`: sha256 per file, alembic head, commit, row counts via `to_regclass` (an old schema doesn't fail).
+  - `--with-qdrant` snapshot, `BACKUP_KEEP` retention.
+  - Volumes are mounted BY NAME from whichever service owns them (`vol()`). Since P0-7 the X cookies volume is on
+    browser/worker, not backend, so the old `--volumes-from backend` failed on the most sensitive data.
+- `restore.sh`: verifies checksums before touching anything, decrypts to a temp dir, stops ALL roles (backend,
+  worker, scheduler, browser, identity), reconciles the memory index, and supports `--yes` for drills.
+- `restore_drill.sh`: real restore into a disposable PostgreSQL; head/row counts/schemas/archives/env keys
+  compared with the manifest; JSON timings = RTO evidence.
+- `.sh` files are LF (`.gitattributes`). The write tool saves CRLF on Windows: `sed -i 's/$//'` before running
+  locally. On Windows `python3` is the Store alias: the scripts pick a working interpreter and `cygpath` paths.
+- nginx now re-resolves `backend` every 10 s (`resolver 127.0.0.11`, `proxy_pass $backend_upstream`).
+  - Measured: after a full restore another role took backend's old IP and `/api/auth/login` returned 404 until
+    nginx restarted.
+  - Same root cause as the old staging 502 after recreating backend.
+- Identity role without an OpenRouter key is "ready + disabled" (`SR.mark_disabled`, shown in `/health/ready`).
+  It used to stay unhealthy forever, so `compose up --wait` failed in CI/staging.
+- Feature flags (`app/core/feature_flags.py`, `GET/PUT /api/aeos/flags`, admin, audited).
+  - Resolution order: PG override → `FEATURE_<NAME>` → legacy alias (`BROWSER_POOL`) → default. Sticky percentage
+    rollout per user.
+  - Wired into the browser pool, LLM task routing and fallback models.
+- Measured on a full isolated stack (all 5 roles + PG/Redis/Neo4j/Qdrant/caddy/nginx, 2026-12-06):
+  - Smoke OK (login, WS auth, ordered replay); load smoke 257 req/s, p95 0.17 s, 0 errors.
+  - chaos.sh: all 5 scenarios passed.
+  - Encrypted backup with Neo4j 21 s; drill 16 s; real `restore.sh` 17–18 s, then login works without touching nginx.
+- Docs: `docs/operations/` RUNBOOK, RELEASE_CHECKLIST, STAGING, RPO_RTO (targets PROPOSED; the owner must agree).
+  Tests: `verify_release.py`.
+
 ## Observability and operations (P1-12, 2026-12-06) — `app/core/observability.py`
 - Correlation:
   - `OBS.bind()` / `OBS.span()` put cycle_id/workflow_id/agent_id/user_id/task_id/job_id in a ContextVar.

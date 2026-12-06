@@ -122,6 +122,14 @@ def mark_ready(component: str, ok: bool = True) -> None:
     _ready_marks[component] = bool(ok)
 
 
+_disabled: Dict[str, str] = {}
+
+
+def mark_disabled(component: str, reason: str) -> None:
+    """A component intentionally off (missing optional config): ready, with the reason shown in readiness."""
+    _disabled[component] = reason
+
+
 def on_drain(fn: Callable[[], None]) -> None:
     _drain_hooks.append(fn)
 
@@ -180,7 +188,10 @@ def readiness() -> Dict[str, Any]:
     if _draining.is_set():
         checks["draining"] = "instance is draining"
     ok = all(v is True for k, v in checks.items() if k != "draining") and not _draining.is_set()
-    return {"ok": ok, "instance": INSTANCE, "roles": roles(), "checks": checks}
+    out = {"ok": ok, "instance": INSTANCE, "roles": roles(), "checks": checks}
+    if _disabled:
+        out["disabled"] = dict(_disabled)
+    return out
 
 
 # ─────────────────────────── registry ───────────────────────────

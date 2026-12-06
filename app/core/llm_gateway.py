@@ -295,7 +295,9 @@ def _who(user_id: Optional[int]) -> Tuple[Optional[int], Optional[str], Optional
 
 def _route(endpoint, task: str):
     """Task routing applies to the system default model only — never to a model the user/employee chose."""
-    route = (os.getenv(f"LLM_ROUTE_{task.upper()}") or "").strip()
+    from app.core import feature_flags
+
+    route = (os.getenv(f"LLM_ROUTE_{task.upper()}") or "").strip() if feature_flags.enabled("llm_task_routing") else ""
     if not route or route == endpoint.model:
         return endpoint
     from app.core.llm_provider import resolve_llm
@@ -366,7 +368,9 @@ def _chat(endpoint, messages, *, task, max_tokens, temperature, idempotent, time
     _rate_wait(uid, _approx_tokens(messages) + max_tokens)
 
     candidates = [endpoint]
-    if idempotent:
+    from app.core import feature_flags
+
+    if idempotent and feature_flags.enabled("llm_fallback_models"):
         from app.core.llm_provider import resolve_llm
 
         for model in [m.strip() for m in (os.getenv("LLM_FALLBACK_MODELS") or "").split(",") if m.strip()]:

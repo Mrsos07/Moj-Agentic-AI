@@ -157,7 +157,8 @@ class DurableWorkerPool:
             self.metrics.inc("stale_leases")
         except Exception as exc:  # noqa: BLE001 - عطل بنية (قاعدة/استيراد) لا خطأ دورة
             logger.exception("job %s crashed", lease.job_id)
-            outcome = self._safe(lambda: self.queue.fail(lease, f"{type(exc).__name__}: {exc}"), "failed")
+            reason = f"{type(exc).__name__}: {exc}"
+            outcome = self._safe(lambda: self.queue.fail(lease, reason), "failed")
             self.breaker.record(False)
         finally:
             CURRENT.reset(budget_token)

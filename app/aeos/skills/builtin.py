@@ -9,7 +9,7 @@ concerns between *proposing* and *deciding/executing*.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, Dict, List
 
 from ..employee import topic_intel
 from ..employee.persona_templates import (

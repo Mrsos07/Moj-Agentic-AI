@@ -232,18 +232,25 @@
 ══════════════════════════════════
 
    نسخة الآن (القاعدة بنسخة متّسقة، ذاكرة الموظفين، الأسرار الداخلية، كوكيز X، الصور، و.env):
+      export BACKUP_PASSPHRASE='عبارة طويلة تحفظها في مدير كلمات المرور'   ← تشفير AES-256 لكل ملف
       ./scripts/backup.sh                         ← إلى /opt/moj/backups/moj-<التاريخ>
-      ./scripts/backup.sh /mnt/backups --with-neo4j   ← + ذاكرة الرسم (يوقف neo4j ثوانٍ)
+      ./scripts/backup.sh /mnt/backups --with-neo4j --with-qdrant   ← + ذاكرة الرسم + لقطة فهرس المتجهات
+   كل نسخة فيها manifest.json (بصمة sha256 لكل ملف، head الترحيل، عدد صفوف الجداول الأساسية).
+   Redis لا يُنسخ: ذاكرة مؤقتة فقط. يُحذف تلقائياً ما زاد على BACKUP_KEEP (افتراضي 14) نسخة.
 
-   نسخة يومية تلقائية الساعة 3 فجراً مع حذف ما مضى عليه 14 يوماً:
+   نسخة يومية تلقائية الساعة 3 فجراً (عبارة المرور من ملف بصلاحية 600):
       crontab -e
    وأضف السطر:
-      0 3 * * * cd /opt/moj && ./scripts/backup.sh /opt/moj/backups --with-neo4j >> /opt/moj/backups/backup.log 2>&1 && find /opt/moj/backups -maxdepth 1 -name 'moj-*' -mtime +14 -exec rm -rf {} +
+      0 3 * * * cd /opt/moj && BACKUP_PASSPHRASE_FILE=/root/.moj-backup-pass ./scripts/backup.sh /opt/moj/backups --with-neo4j --with-qdrant >> /opt/moj/backups/backup.log 2>&1
 
-   ⚠️ النسخة تحوي كوكيز جلسات X والأسرار: انقلها لمكان آمن خارج الخادم (مثلاً rsync/S3 مشفّر).
+   ⚠️ انقل النسخ لمكان خارج الخادم. بلا BACKUP_PASSPHRASE تبقى غير مشفّرة وفيها كوكيز X والأسرار.
 
-   الاستعادة (تستبدل البيانات الحالية بالكامل، وتطلب تأكيداً):
+   تمرين استعادة فعلي لا يلمس الإنتاج (أسبوعياً على الأقل، ويقيس زمن الاستعادة):
+      ./scripts/restore_drill.sh /opt/moj/backups/moj-<التاريخ>
+
+   الاستعادة (تفحص البصمات أولاً، توقف كل الأدوار، تستبدل البيانات بالكامل، وتطلب تأكيداً):
       ./scripts/restore.sh ./backups/moj-20261110-030000
+   الإجراءات الكاملة (التراجع عن إصدار، الحوادث، الأهداف RPO/RTO): docs/operations/RUNBOOK.md
 
    النقل لخادم جديد: نفّذ الخطوات ٣–٦ على الخادم الجديد بنفس .env المحفوظ في النسخة
    (env.backup)، ثم انسخ مجلد النسخة إليه ونفّذ restore.sh.

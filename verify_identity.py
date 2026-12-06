@@ -669,7 +669,9 @@ FRONT = Path(__file__).resolve().parent / "frontend"
 ngx = (FRONT / "nginx.conf").read_text(encoding="utf-8")
 vite = (FRONT / "vite.config.js").read_text(encoding="utf-8")
 check("nginx (الإنتاج) وvite (التطوير) يمرّران /static إلى الخادم الخلفي",
-      bool(re.search(r"location /static/ \{\s*proxy_pass http://backend:8000;", ngx))
+      (bool(re.search(r"location /static/ \{\s*proxy_pass http://backend:8000;", ngx))
+       or (bool(re.search(r"location /static/ \{\s*proxy_pass \$backend_upstream;", ngx))
+           and "set $backend_upstream http://backend:8000;" in ngx))
       and bool(re.search(r"'/static':\s*\{\s*target: `http://127\.0\.0\.1:\$\{BACKEND_PORT\}`", vite)))
 n = len(CALLS)
 SVC.request_apply_identity(cfg, 1, identity={**ident, **patch})
