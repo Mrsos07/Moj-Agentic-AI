@@ -6,6 +6,7 @@ import { MdAdminPanelSettings } from 'react-icons/md'
 import McpAdmin from '../components/admin/McpAdmin'
 import SkillsAdmin from '../components/admin/SkillsAdmin'
 import PermissionsAdmin from '../components/admin/PermissionsAdmin'
+import CreateUserCard from '../components/admin/CreateUserCard'
 
 const ROLE_LABELS = { user: 'مستخدم', admin: 'مسؤول', developer: 'مطوّر' }
 const ROLE_STYLES = {
@@ -301,6 +302,12 @@ const AdminDashboard = ({ user, darkMode }) => {
 
         {tab === 'users' && (
         <div className="space-y-6">
+        <CreateUserCard
+          users={users}
+          headers={{ Authorization: `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' }}
+          onDone={fetchDashboardData}
+          notify={showMessage}
+        />
         <div className="bg-card-light dark:bg-card-dark rounded-xl shadow-sm overflow-hidden">
           <div className="p-6 border-b border-border-light dark:border-border-dark">
             <h2 className="text-xl font-semibold text-text-primary-light dark:text-text-primary-dark">

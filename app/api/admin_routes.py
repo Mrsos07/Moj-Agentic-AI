@@ -138,6 +138,85 @@ async def get_all_users(
     return [_user_row(db, user) for user in users]
 
 
+class CreateUserRequest(BaseModel):
+    email: str
+    password: str
+    name: Optional[str] = None
+    role: str = "user"
+    is_active: bool = True
+
+
+class ResetPasswordRequest(BaseModel):
+    password: str
+
+
+def _check_password(password: str) -> None:
+    """نفس الحد الأدنى في كل مكان: 10 أحرف على الأقل، وحرف ورقم."""
+    if len(password or "") < 10 or not any(c.isalpha() for c in password) or not any(c.isdigit() for c in password):
+        raise HTTPException(status_code=400, detail="كلمة المرور: 10 أحرف على الأقل وتحتوي حرفاً ورقماً")
+
+
+@router.post("/users", response_model=UserListResponse, status_code=201)
+async def create_user(
+    request: CreateUserRequest,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """إنشاء حساب من لوحة الإدارة بدور محدد (كان متاحاً فقط عبر scripts/create_user.py)."""
+    from pydantic import EmailStr, TypeAdapter, ValidationError
+
+    from app.auth.roles import ROLES, has, set_role
+    from app.auth.security import hash_password
+
+    email = (request.email or "").strip().lower()
+    try:
+        TypeAdapter(EmailStr).validate_python(email)   # نفس مدقّق صفحة الدخول: بريد يرفضه الدخول لا يُنشأ
+    except ValidationError:
+        raise HTTPException(status_code=400, detail="بريد إلكتروني غير صالح") from None
+    if request.role not in ROLES:
+        raise HTTPException(status_code=400, detail=f"دور غير معروف: {request.role}")
+    if request.role == "developer" and not has(admin_user, "admin.roles.grant_developer"):
+        raise HTTPException(status_code=403, detail="منح دور المطوّر للمطوّر فقط")
+    _check_password(request.password)
+    if db.query(User).filter(func.lower(User.email) == email).first():
+        raise HTTPException(status_code=409, detail="يوجد حساب بهذا البريد")
+    from app.aeos.security.gateway import api_decision
+    api_decision("admin.user.create", "", {"email": email, "role": request.role})
+    user = User(email=email, password_hash=hash_password(request.password),
+                name=(request.name or "").strip() or None, is_active=bool(request.is_active))
+    db.add(user)
+    db.flush()
+    set_role(user, request.role)
+    db.commit()
+    db.refresh(user)
+    return _user_row(db, user)
+
+
+@router.post("/users/{user_id}/password", response_model=MessageResponse)
+async def reset_user_password(
+    user_id: int,
+    request: ResetPasswordRequest,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """كلمة مرور جديدة لمستخدم — تُنهي كل جلساته القائمة (revoke_user)."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    from app.auth.roles import has, role_of
+    if role_of(user) == "developer" and not has(admin_user, "admin.roles.grant_developer"):
+        raise HTTPException(status_code=403, detail="حساب المطوّر يديره المطوّر فقط")
+    _check_password(request.password)
+    from app.aeos.security.gateway import api_decision
+    api_decision("admin.user.password", "", {"account": user.id})
+    from app.auth.security import hash_password
+    from app.auth.token_guard import revoke_user
+    user.password_hash = hash_password(request.password)
+    db.commit()
+    revoke_user(user.id)
+    return MessageResponse(message="تم تعيين كلمة المرور وإنهاء جلساته", success=True)
+
+
 @router.put("/users/{user_id}", response_model=UserListResponse)
 async def update_user(
     user_id: int,
