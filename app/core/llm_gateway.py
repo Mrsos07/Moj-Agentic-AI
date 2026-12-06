@@ -229,6 +229,13 @@ def _check_budgets(user_id: Optional[int], agent: Optional[str]) -> None:
 
 # ───────────────────────── ledger ─────────────────────────
 def _record(**row) -> None:
+    if row.get("status") in ("ok", "empty", "error", "rate_limited"):
+        try:
+            from app.core import observability as OBS
+
+            OBS.LLM.labels(row.get("model") or "?", row["status"]).observe((row.get("latency_ms") or 0) / 1000)
+        except Exception:  # noqa: BLE001
+            pass
     try:
         from app.db import database
         from app.db.models import LLMUsage
@@ -317,6 +324,16 @@ def chat(endpoint, messages: List[Dict[str, Any]], *, task: str = "general", max
          cache_ttl: float = 0.0, user_id: Optional[int] = None, extra: Optional[Dict[str, Any]] = None,
          client: Any = None) -> Result:
     """One chat completion through budgets, rate limits, breaker, retries, fallback and the usage ledger."""
+    from app.core import observability as OBS
+
+    with OBS.span("llm.chat", task=task, model=getattr(endpoint, "model", "?")):
+        return _chat(endpoint, messages, task=task, max_tokens=max_tokens, temperature=temperature,
+                     idempotent=idempotent, timeout=timeout, cache_ttl=cache_ttl, user_id=user_id, extra=extra,
+                     client=client)
+
+
+def _chat(endpoint, messages, *, task, max_tokens, temperature, idempotent, timeout, cache_ttl, user_id, extra,
+          client) -> Result:
     uid, agent, cycle, ctx_task = _who(user_id)
     task = (task if task != "general" else (ctx_task or task))[:40]
     endpoint = _route(endpoint, task)

@@ -21,6 +21,7 @@ import json
 from datetime import datetime
 from typing import List
 import asyncio
+import time
 import uuid
 from io import BytesIO
 
@@ -68,12 +69,29 @@ app = FastAPI(title="كنق الاتمته - Chatbot API", version="1.0.0")
 async def add_security_headers(request, call_next):
     from app.core import service_runtime as SR
 
-    # عمليات بلا دور api (workers/scheduler/browser/identity) تكشف فحوص الصحة فقط على الشبكة الداخلية
-    if not SR.has("api") and not request.url.path.startswith("/health"):
+    # عمليات بلا دور api (workers/scheduler/browser/identity) تكشف فحوص الصحة والمقاييس فقط على الشبكة الداخلية
+    if not SR.has("api") and not request.url.path.startswith(("/health", "/metrics")):
         from fastapi.responses import JSONResponse
 
         return JSONResponse({"detail": "this instance does not serve the API"}, status_code=404)
-    response = await call_next(request)
+    from app.core import observability as OBS
+
+    started = time.perf_counter()
+    status = 500
+    with OBS.span("http " + request.method, **{"http.method": request.method}) as sp:
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+            if sp is not None:
+                sp.update_name(f"{request.method} {route}")
+                sp.set_attribute("http.route", route)
+                sp.set_attribute("http.status_code", status)
+            OBS.observe_http(route, request.method, status, time.perf_counter() - started)
+        trace_id, _ = OBS.current_ids()
+        if trace_id != "-":
+            response.headers["X-Trace-Id"] = trace_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
@@ -95,6 +113,9 @@ async def startup_event():
         if SR.split() or os.getenv("MOJ_STRICT_CONFIG", "0") == "1":
             raise RuntimeError("invalid configuration for roles " + ",".join(SR.roles()) + ": " + "; ".join(problems))
     print(f"Roles: {','.join(SR.roles())} — instance {SR.INSTANCE}")
+    from app.core import observability as OBS
+
+    OBS.init(service="moj-" + "-".join(SR.roles()), instance=SR.INSTANCE)
 
     init_db()
     print("Database initialized")
@@ -1834,6 +1855,35 @@ async def send_message_to_n8n(request: MessageRequest, current_user=Depends(_req
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.now().isoformat()}
+
+
+@app.get("/metrics")
+async def metrics(request: Request):
+    """Prometheus: مقاييس HTTP والمراحل وLLM ولقطة التشغيل (الطوابير، العمال، المتصفحات، الذاكرة، Redis…).
+    ``METRICS_TOKEN`` مضبوط ⇒ Bearer إلزامي؛ وإلا تعتمد على أن المسار داخلي (Caddy لا يمرّره للعموم)."""
+    import hmac as _hmac
+
+    from fastapi.responses import Response
+
+    from app.core import observability as OBS
+
+    expected = os.getenv("METRICS_TOKEN", "")
+    given = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+    if expected and not _hmac.compare_digest(given, expected):
+        return Response("unauthorized", status_code=401)
+    if not expected:
+        # بلا توكن: الشبكة الداخلية فقط (Prometheus على moj_network أو الجهاز نفسه) — لا أحد يصل للمنفذ مباشرة
+        import ipaddress
+
+        try:
+            ip = ipaddress.ip_address((request.client.host if request.client else "") or "")
+            internal = ip.is_loopback or ip.is_private
+        except ValueError:
+            internal = False
+        if not internal:
+            return Response("forbidden: set METRICS_TOKEN or scrape from the internal network", status_code=403)
+    body = await asyncio.to_thread(OBS.metrics_text)
+    return Response(body, media_type="text/plain; version=0.0.4")
 
 
 @app.get("/health/live")

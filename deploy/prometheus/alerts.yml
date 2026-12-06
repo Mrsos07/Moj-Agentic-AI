@@ -1,0 +1,118 @@
+# Same rules as app/core/observability.RULES (evaluated in-process for GET /api/aeos/ops). Thresholds = defaults.
+groups:
+  - name: moj-latency-errors
+    rules:
+      - alert: InstanceDown
+        expr: up{job="moj"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.role }} instance {{ $labels.instance }} is not scraping"}
+      - alert: HttpP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(moj_http_request_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "HTTP p95 above 2 s"}
+      - alert: HttpP99High
+        expr: histogram_quantile(0.99, sum by (le) (rate(moj_http_request_seconds_bucket[5m]))) > 8
+        for: 10m
+        labels: {severity: critical}
+        annotations: {summary: "HTTP p99 above 8 s"}
+      - alert: HttpErrorRate
+        expr: sum(rate(moj_http_request_seconds_count{status=~"5.."}[5m])) / clamp_min(sum(rate(moj_http_request_seconds_count[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "5xx rate above 5%"}
+      - alert: PhaseP95High
+        expr: histogram_quantile(0.95, sum by (le, phase) (rate(moj_phase_seconds_bucket[15m]))) > 60
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "cycle phase {{ $labels.phase }} p95 above 60 s"}
+      - alert: LlmP95High
+        expr: histogram_quantile(0.95, sum by (le, model) (rate(moj_llm_call_seconds_bucket[15m]))) > 30
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "LLM {{ $labels.model }} p95 above 30 s"}
+  - name: moj-durable-work
+    rules:
+      - alert: JobsDeadLettered
+        expr: max(moj_dlq_jobs) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $value }} jobs in the dead-letter queue"}
+      - alert: StaleLeases
+        expr: max(moj_stale_leases) > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "running jobs with an expired lease (dead worker not reclaimed)"}
+      - alert: QueueLagHigh
+        expr: max(moj_queue_lag_seconds) > 300
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "oldest queued job waiting {{ $value }} s"}
+      - alert: FailedCheckpoints
+        expr: max(moj_failed_checkpoints_24h) > 5
+        labels: {severity: warning}
+        annotations: {summary: "{{ $value }} interrupted/failed tasks in 24 h"}
+      - alert: MemoryIndexingFailed
+        expr: max(moj_memory_index_dead) > 0
+        labels: {severity: warning}
+        annotations: {summary: "memory index outbox has DEAD entries"}
+      - alert: GraphIngestFailed
+        expr: max(moj_graph_ingest_failed) > 0
+        labels: {severity: warning}
+        annotations: {summary: "graph memory episodes FAILED"}
+      - alert: NoWorkers
+        expr: (max(moj_instances_workers) or vector(0)) + (max(moj_instances_all) or vector(0)) == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "no live worker instance"}
+  - name: moj-saturation-dependencies
+    rules:
+      - alert: BulkheadSaturated
+        expr: max(moj_bulkheads_llm_in_use / moj_bulkheads_llm_size) >= 1 or max(moj_bulkheads_browser_in_use / moj_bulkheads_browser_size) >= 1 or max(moj_bulkheads_mcp_in_use / moj_bulkheads_mcp_size) >= 1
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "a bulkhead (LLM/browser/MCP) is full"}
+      - alert: BrowserPoolSaturated
+        expr: max(moj_browser_busy / moj_browser_size) >= 1
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "all browser workers busy"}
+      - alert: DbPoolExhausted
+        expr: max(moj_db_pool_checked_out / (moj_db_pool_size + clamp_min(moj_db_pool_overflow, 0))) >= 1
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "database connection pool fully checked out"}
+      - alert: RedisDown
+        expr: min(moj_redis_up) == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "Redis unreachable (cache only, app keeps working)"}
+      - alert: RedisMemoryHigh
+        expr: max(moj_redis_used_ratio) > 0.9
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Redis above 90% of maxmemory"}
+      - alert: Neo4jDown
+        expr: min(moj_neo4j_up) == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "graph memory backend unreachable"}
+      - alert: QdrantDown
+        expr: min(moj_qdrant_up) == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "vector index unreachable (PostgreSQL fallback active)"}
+      - alert: CircuitOpen
+        expr: max(moj_adapters_breakers_open) + max(moj_llm_breakers_open) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "an LLM or integration circuit breaker is open"}
+      - alert: LlmErrorRate
+        expr: max(moj_llm_1h_error_rate) > 0.1 and max(moj_llm_1h_calls) >= 20
+        labels: {severity: warning}
+        annotations: {summary: "LLM error rate above 10% in the last hour"}
+      - alert: RealtimeLagHigh
+        expr: max(moj_realtime_lag_p95_s) > 2
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "realtime delivery p95 above 2 s"}

@@ -126,3 +126,6 @@ app/x/loginx/uploads/
 # أدوات ونسخ محلية — لا تُرفع لـGit
 .agents/
 .frontend_backup/
+
+# Prometheus bearer token for /metrics (same value as METRICS_TOKEN)
+deploy/prometheus/metrics_token

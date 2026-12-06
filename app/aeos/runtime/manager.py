@@ -356,8 +356,15 @@ class RuntimeManager(IRuntimeManager):
 
         # كل نداء LLM في الدورة يُنسب لهذا الموظف ولهذه الدورة في سجل التكلفة وميزانية الوكيل
         caller_token = CALLER.set({"agent": str(employee_id), "cycle": str(cycle_id)[:64]})
+        from app.core import observability as OBS
+
         try:
-            report = cycle.run(context)
+            # span الدورة + معرّفات الربط: كل سطر سجل وكل span فرعي (المراحل، LLM، المحوّلات) يحمل الدورة والموظف
+            with OBS.span("cycle", cycle_id=cycle_id, agent_id=employee_id,
+                          user_id=getattr(config, "user_id", None),
+                          workflow_id=(event.payload or {}).get("workflow_id"),
+                          job_id=getattr(lease, "job_id", None), event_type=str(event.type)):
+                report = cycle.run(context)
         except Exception as exc:  # noqa: BLE001
             logger.exception("cycle crashed for %s", employee_id)
             report = {"cycle_id": cycle_id, "employee_id": employee_id, "error": str(exc)}

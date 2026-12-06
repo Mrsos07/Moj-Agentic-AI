@@ -322,6 +322,42 @@ services:
     networks: [moj_network]
     logging: *logging
 
+  # ─── المراقبة (اختيارية): docker compose --profile observability up -d ───
+  # Prometheus يجمع /metrics من كل دور ويقيّم deploy/prometheus/alerts.yml؛ Grafana على 127.0.0.1 فقط (نفق SSH للوصول)
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [observability]
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}"]
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./deploy/prometheus/metrics_token:/etc/prometheus/metrics_token:ro
+      - prometheus_data:/prometheus
+    networks: [moj_network]
+    mem_limit: 512m
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [observability]
+    restart: unless-stopped
+    # بلا كلمة مرور يرفض الإقلاع (وإلا يبدأ Grafana بـadmin/admin). لا «:?» هنا: compose يفسّرها حتى والملف غير مفعّل
+    entrypoint: ["sh", "-c", "[ -n \"$$GF_SECURITY_ADMIN_PASSWORD\" ] || { echo 'set GRAFANA_ADMIN_PASSWORD in .env'; exit 1; }; exec /run.sh"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports: ["127.0.0.1:${GRAFANA_LOCAL_PORT:-3001}:3000"]
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on: [prometheus]
+    networks: [moj_network]
+    mem_limit: 384m
+    logging: *logging
+
 networks:
   moj_network:
     driver: bridge
@@ -338,4 +374,6 @@ volumes:
   neo4j_data:
   neo4j_logs:
   redis_data:
+  prometheus_data:
+  grafana_data:
   qdrant_data:

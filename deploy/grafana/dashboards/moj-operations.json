@@ -1,0 +1,632 @@
+{
+ "uid": "moj-operations",
+ "title": "Moj \u2014 Operations",
+ "schemaVersion": 39,
+ "refresh": "30s",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "tags": [
+  "moj"
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "title": "HTTP p95 / p99 (s)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 0
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(moj_http_request_seconds_bucket[5m])))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.99, sum by (le) (rate(moj_http_request_seconds_bucket[5m])))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "HTTP 5xx rate",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 0
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(moj_http_request_seconds_count{status=~\"5..\"}[5m])) / clamp_min(sum(rate(moj_http_request_seconds_count[5m])), 1e-9)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "Queue depth by state",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_queue_queued)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_queue_running)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "max(moj_queue_waiting)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "D",
+     "expr": "max(moj_queue_leased)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Queue lag (s)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_queue_lag_seconds)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "Live instances by role",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 16
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_instances_api)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_instances_workers)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "max(moj_instances_scheduler)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "D",
+     "expr": "max(moj_instances_browser)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "E",
+     "expr": "max(moj_instances_all)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "title": "DLQ / stale leases / failed checkpoints",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 16
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_dlq_jobs)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_stale_leases)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "max(moj_failed_checkpoints_24h)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "title": "Phase p95 (s)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 24
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le, phase) (rate(moj_phase_seconds_bucket[15m])))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "title": "LLM p95 by model (s)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 24
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le, model) (rate(moj_llm_call_seconds_bucket[15m])))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "title": "LLM last hour: tokens / cost USD / error rate",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 32
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_llm_1h_tokens)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_llm_1h_cost_usd)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "max(moj_llm_1h_error_rate)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "title": "Browser sessions / contexts / RSS MB",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 32
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(moj_browser_active)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "sum(moj_browser_contexts)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "sum(moj_browser_rss_mb)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "title": "Bulkheads in use",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 40
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_bulkheads_llm_in_use)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_bulkheads_browser_in_use)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "max(moj_bulkheads_mcp_in_use)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "title": "Memory indexing / graph ingest backlog",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 40
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_memory_index_pending)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_memory_index_dead)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "max(moj_graph_ingest_pending)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "D",
+     "expr": "max(moj_graph_ingest_failed)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "title": "DB pool checked out / size",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 48
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_db_pool_checked_out)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_db_pool_size)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "title": "Dependencies up (Redis / Neo4j / Qdrant)",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 48
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "min(moj_redis_up)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "min(moj_neo4j_up)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "min(moj_qdrant_up)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "title": "Realtime lag p95 (s) / dead letters",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 56
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_realtime_lag_p95_s)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "sum(moj_realtime_dead)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "title": "Circuit breakers open",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 56
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(moj_adapters_breakers_open)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "max(moj_llm_breakers_open)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "title": "Alerts firing (in-process rules)",
+   "type": "table",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "moj-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 64
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (alert, severity) (moj_alerts_firing)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "moj-prom"
+     }
+    }
+   ]
+  }
+ ]
+}

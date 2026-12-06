@@ -54,7 +54,16 @@ mmh3==5.3.1
 openai==2.14.0
 # ذاكرة Zep/Graphiti المعرفية الزمنية (مشاعر/سلوك الموظف الذكي) + قاعدة Kuzu المضمّنة
 graphiti-core[kuzu]==0.29.2
-opentelemetry-api==1.39.1
+# المراقبة (app/core/observability.py): traces عبر OTLP اختيارياً، ومقاييس Prometheus على /metrics
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-exporter-otlp-proto-common==1.45.2
+opentelemetry-proto==1.45.2
+opentelemetry-semantic-conventions==0.66b2
+opentelemetry-exporter-http-transport==0.66b2
+opentelemetry-exporter-otlp-common==0.66b2
+prometheus-client==0.26.0
 passlib==1.7.4
 pillow==12.1.0
 playwright==1.64.0

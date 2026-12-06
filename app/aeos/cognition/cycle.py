@@ -76,13 +76,19 @@ class CognitiveCycle:
                 continue
             before = set(context.scratch)
             p_start = time.time()
+            outcome = "ok"
+            from app.core import observability as OBS
+
             try:
-                phase.run(context)
+                with OBS.span(f"phase.{phase.name}", phase=phase.name):
+                    phase.run(context)
             except Exception:  # noqa: BLE001 - one phase must not kill the cycle
+                outcome = "error"
                 logger.exception("phase '%s' failed for employee %s", phase.name, eid)
                 context.scratch.setdefault("phase_errors", []).append(phase.name)
             finally:
                 phase_timings[phase.name] = int((time.time() - p_start) * 1000)
+                OBS.PHASE.labels(phase.name, outcome).observe(time.time() - p_start)
                 written = sorted(set(context.scratch) - before)
                 if written:
                     phase_outputs[phase.name] = written

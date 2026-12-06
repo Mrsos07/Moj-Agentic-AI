@@ -433,6 +433,40 @@ def memory_index_status(current_user: User = Depends(get_current_user)) -> Dict[
     return {"ok": True, **memory_api.status()}
 
 
+@router.get("/ops")
+def ops_dashboard(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """لوحة التشغيل: عمق الطوابير وتأخرها، العمال الأحياء، العقود المنتهية، الطابور الميت، المهام المقطوعة، فهرسة
+    الذاكرة والرسم، المتصفحات، الحواجز، LLM (رموز/تكلفة/أخطاء)، Redis/Neo4j/Qdrant، تجمّع القاعدة، p95/p99 لـHTTP —
+    مع التنبيهات المشتعلة (نفس قواعد deploy/prometheus/alerts.yml)."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core import observability as OBS
+
+    return {"ok": True, **OBS.ops_snapshot(force=True)}
+
+
+@router.get("/diagnose/{ref}")
+def diagnose(ref: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """مسار طلب واحد من البداية للنهاية: المهمة ← سير العمل وخطواته ← المهام الدائمة ← أفعال X ← نداءات LLM ←
+    الإشعارات ← spans. ``ref`` = معرّف مهمة/سير عمل/correlation/مهمة دائمة/دورة. غير المشرف يرى بياناته فقط."""
+    from app.core import observability as OBS
+
+    if len(ref) > 120:
+        raise HTTPException(400, "ref too long")
+    return {"ok": True, **OBS.diagnose(ref, user_id=None if is_admin(current_user) else current_user.id)}
+
+
+@router.get("/traces")
+def traces(trace_id: str = "", contains: str = "", limit: int = 200,
+           current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """آخر spans في هذه العملية (حلقة محلية؛ التصدير الكامل عبر OTLP إن ضُبط OTEL_EXPORTER_OTLP_ENDPOINT)."""
+    if not is_admin(current_user):
+        raise HTTPException(403, "admin only")
+    from app.core import observability as OBS
+
+    return {"ok": True, "spans": OBS.recent_spans(trace_id or None, contains or None, max(1, min(limit, 2000)))}
+
+
 @router.get("/adapters")
 def adapters_status(dlq: int = 50, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """عقود التكاملات (X، Telegram، MCP، Webhooks): الإصدار، العمليات وأثرها وسياسة موافقتها، الصحة، القاطع

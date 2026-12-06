@@ -263,6 +263,14 @@ def invoke(name: str, op_name: str, params: Dict[str, Any], *, secrets: Optional
            idempotency_key: Optional[str] = None, approved: bool = False, min_version: Optional[str] = None,
            impl: Optional[Callable[..., Any]] = None) -> Any:
     """Call ``op_name`` on adapter ``name`` under its contract. ``secrets`` reach the implementation only."""
+    from app.core import observability as OBS
+
+    with OBS.span(f"adapter.{name}.{op_name}", adapter=name, op=op_name):
+        return _invoke(name, op_name, params, secrets=secrets, idempotency_key=idempotency_key, approved=approved,
+                       min_version=min_version, impl=impl)
+
+
+def _invoke(name, op_name, params, *, secrets, idempotency_key, approved, min_version, impl) -> Any:
     op = negotiate(name, op_name, min_version)
     guard = _guards[name]
     problems = validate(params, op.input)
@@ -352,6 +360,13 @@ def track(name: str, op_name: str, params: Optional[Dict[str, Any]] = None, guar
     negotiate(name, op_name)
     with _rlock:
         guard = _guards.setdefault(guard_key or name, _Guard())
+    from app.core import observability as OBS
+
+    with OBS.span(f"adapter.{name}.{op_name}", adapter=name, op=op_name, target=guard_key or name):
+        yield from _tracked(guard, name, op_name, params, guard_key)
+
+
+def _tracked(guard, name, op_name, params, guard_key):
     if not guard.allow():
         guard.counters["breaker_open"] += 1
         raise AdapterUnavailable(f"{guard_key or name} circuit open — calls paused after repeated failures")

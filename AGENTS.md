@@ -1026,6 +1026,50 @@ defences it forced are still in the code and still required if you set
   proxy answers geo and records the usernames, so the provider templates are verified
   without an account).
 
+## Observability and operations (P1-12, 2026-12-06) — `app/core/observability.py`
+- Correlation:
+  - `OBS.bind()` / `OBS.span()` put cycle_id/workflow_id/agent_id/user_id/task_id/job_id in a ContextVar.
+  - Every log line carries them plus `trace_id` (format: `[trace=… cycle=… wf=… agent=… user=…]`).
+  - Spans:
+    - HTTP: middleware, which also returns `X-Trace-Id`.
+    - Cycle: `manager._run_cycle_locked`, with cycle/agent/user/workflow/job.
+    - Each phase (`cycle.py`), `llm.chat`, and `adapter.<name>.<op>`.
+  - Use `OBS.span` for new long operations; do not invent other id fields.
+- Export:
+  - OTLP/HTTP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (parent-based sampling `OTEL_TRACES_SAMPLER_ARG`,
+    default 0.2).
+  - A local ring of the last 2000 spans always feeds `GET /api/aeos/traces` and diagnosis.
+- Logs:
+  - `RedactFilter` strips bearer/JWT/sk-/cb_/gh*_ keys, `auth_token`/`ct0`/password/secret/cookie values,
+    `scheme://user:pass@` (any scheme; the first version only covered http and leaked a `postgresql://` password
+    in its own test), and Telegram bot tokens. It applies to message, args and tracebacks.
+  - `SampleFilter`: ≤ `LOG_SAMPLE_PER_MINUTE` (60) identical INFO templates per logger per minute; warnings and
+    errors are never sampled.
+  - Retention = compose json-file 20 MB × 5 per service. Diagnostics endpoints are admin-only;
+    `/diagnose` is owner-scoped for non-admins.
+- `/metrics` (Prometheus):
+  - Histograms: `moj_http_request_seconds{route,method,status}` (route TEMPLATE, never the raw path),
+    `moj_phase_seconds{phase,outcome}`, `moj_llm_call_seconds{model,status}`.
+  - Gauges from `ops_snapshot()`: queue by state, queue lag, stale leases, DLQ jobs, failed checkpoints 24 h,
+    memory_index/graph_ingest backlog, live instances by role, workflows, LLM 1 h tokens/cost/error rate,
+    DB pool, bulkheads, browser pool, Redis/Neo4j/Qdrant up, realtime lag/dead, open breakers, HTTP 5 m p95/p99/error rate.
+  - Auth: `METRICS_TOKEN` (bearer) if set, else loopback/private clients only. Non-API roles expose `/metrics` too.
+    nginx/Caddy do not proxy it.
+- Alerts:
+  - `OBS.RULES` (in-process, shown by `GET /api/aeos/ops`) and `deploy/prometheus/alerts.yml` (23 rules,
+    `promtool check rules` passes) are kept in parity; `verify_observability.py` checks it.
+  - The worker role is `workers` (plural): `NoWorkers` first fired on the healthy live system because it looked for
+    `worker`.
+- Optional stack: `docker compose --profile observability up -d` starts Prometheus v3.16.0 and Grafana 13.3.2.
+  - Grafana is on `127.0.0.1:${GRAFANA_LOCAL_PORT:-3001}`.
+  - It refuses to start without `GRAFANA_ADMIN_PASSWORD`, via an entrypoint guard. Do NOT use `${…:?}` there:
+    compose interpolates it even when the profile is off, which broke the default `config`.
+  - Dashboard: `deploy/grafana/dashboards/moj-operations.json`.
+  - Prometheus reads `deploy/prometheus/metrics_token` (gitignored; same value as `METRICS_TOKEN`, may be empty).
+- Diagnosis: `GET /api/aeos/diagnose/{ref}`. `ref` can be a task, workflow/correlation, job or cycle id. The
+  timeline covers task → workflow + steps → jobs → X action journal → LLM calls → realtime notifications → spans.
+- Tests: `verify_observability.py`.
+
 ## Adapter contracts for integrations (P1-11, 2026-12-01) — `app/core/adapters.py`
 - Every external integration declares a versioned `AdapterSpec`: typed ops with input/output schema (JSON-schema
   subset), effect (`read`/`external_write`), `idempotent`, approval policy, timeout, rate/min, capabilities, health,
