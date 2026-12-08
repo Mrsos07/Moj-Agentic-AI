@@ -302,8 +302,6 @@ r = client.delete("/api/admin/system/skills/crisis-response", headers=HD)
 check("الحذف", r.status_code == 200 and not (SS.SKILLS_DIR / "crisis-response").exists())
 
 print("8) إدارة الأدوار من اللوحة")
-r = client.put(f"/api/admin/users/{U}", headers=HA, json={"role": "developer"})
-check("المسؤول لا يمنح دور المطوّر (403)", r.status_code == 403)
 def reviewed_role_change(headers, role):
     body = {"role": role}
     url = f"/api/admin/users/{U}"
@@ -323,8 +321,11 @@ check("المسؤول يمنح «مسؤول» ← صف كامل (كان خطأ 5
       and "conversations_count" in r.json(), r.text[:150])
 r = client.put(f"/api/admin/users/{D}", headers=HD, json={"role": "user"})
 check("لا أحد يغيّر دوره بنفسه", r.status_code == 400)
-r = reviewed_role_change(HD, "developer")
-check("المطوّر يمنح دور المطوّر", r.status_code == 200 and r.json()["role"] == "developer")
+# قرار المالك 2026-12-06: منح الأدوار كلها للمسؤول وحده
+r = client.put(f"/api/admin/users/{U}", headers=HD, json={"role": "developer"})
+check("المطوّر لا يمنح الأدوار (للمسؤول فقط)", r.status_code == 403 and "للمسؤول فقط" in r.text, r.text[:150])
+r = reviewed_role_change(HA, "developer")
+check("المسؤول يمنح دور المطوّر (بعد موافقة البوابة)", r.status_code == 200 and r.json()["role"] == "developer")
 perms = client.get("/api/admin/permissions", headers=HA).json()
 check("مصفوفة الصلاحيات تُعرض", {r["id"] for r in perms["roles"]} == {"user", "admin", "developer"}
       and any(p["id"] == "system.mcp.manage" and p["min_role"] == "developer" for p in perms["permissions"]))

@@ -58,7 +58,16 @@ check("new user can log in", c.post("/api/auth/login", json={"email": "new.user@
 check("duplicate email (any case) refused", approved("post", "/api/admin/users", {"email": "NEW.user@example.com", "password": "Strong-pass-123"}).status_code == 409)
 check("email the login page rejects is refused", c.post("/api/admin/users", json={"email": "x@y.local", "password": "Strong-pass-123"}, headers=HA).status_code == 400)
 check("weak password refused", c.post("/api/admin/users", json={"email": "w@example.com", "password": "short"}, headers=HA).status_code == 400)
-check("admin cannot grant developer", c.post("/api/admin/users", json={"email": "d@example.com", "password": "Strong-pass-123", "role": "developer"}, headers=HA).status_code == 403)
+r = approved("post", "/api/admin/users", {"email": "d@example.com", "password": "Strong-pass-123", "role": "developer"})
+check("admin can grant the developer role", r.status_code == 201 and r.json()["role"] == "developer", r.text[:200])
+db = database.SessionLocal()
+dev = db.query(User).filter(User.email == "d@example.com").first()
+HD = H(dev)
+db.close()
+check("a developer cannot create users (admin only)", c.post("/api/admin/users", json={"email": "z2@example.com",
+      "password": "Strong-pass-123"}, headers=HD).status_code == 403)
+check("a developer cannot change roles (admin only)", c.put(f"/api/admin/users/{92}", json={"role": "admin"},
+      headers=HD).status_code == 403)
 r = approved("post", "/api/admin/users", {"email": "adm2@example.com", "password": "Strong-pass-123", "role": "admin"})
 check("admin can create another admin", r.status_code == 201 and r.json()["is_admin"] is True, r.text[:200])
 check("non-admin cannot create users", c.post("/api/admin/users", json={"email": "z@example.com", "password": "Strong-pass-123"}, headers=HU).status_code in (401, 403))

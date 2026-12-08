@@ -150,6 +150,14 @@ class ResetPasswordRequest(BaseModel):
     password: str
 
 
+def _require_admin_role(actor: User) -> None:
+    """إنشاء المستخدمين ومنح الأدوار (مستخدم/مسؤول/مطوّر) للمسؤول وحده — قرار المالك 2026-12-06."""
+    from app.auth.roles import role_of
+
+    if role_of(actor) != "admin":
+        raise HTTPException(status_code=403, detail="إنشاء المستخدمين ومنح الصلاحيات للمسؤول فقط")
+
+
 def _check_password(password: str) -> None:
     """نفس الحد الأدنى في كل مكان: 10 أحرف على الأقل، وحرف ورقم."""
     if len(password or "") < 10 or not any(c.isalpha() for c in password) or not any(c.isdigit() for c in password):
@@ -165,7 +173,7 @@ async def create_user(
     """إنشاء حساب من لوحة الإدارة بدور محدد (كان متاحاً فقط عبر scripts/create_user.py)."""
     from pydantic import EmailStr, TypeAdapter, ValidationError
 
-    from app.auth.roles import ROLES, has, set_role
+    from app.auth.roles import ROLES, set_role
     from app.auth.security import hash_password
 
     email = (request.email or "").strip().lower()
@@ -173,10 +181,9 @@ async def create_user(
         TypeAdapter(EmailStr).validate_python(email)   # نفس مدقّق صفحة الدخول: بريد يرفضه الدخول لا يُنشأ
     except ValidationError:
         raise HTTPException(status_code=400, detail="بريد إلكتروني غير صالح") from None
+    _require_admin_role(admin_user)
     if request.role not in ROLES:
         raise HTTPException(status_code=400, detail=f"دور غير معروف: {request.role}")
-    if request.role == "developer" and not has(admin_user, "admin.roles.grant_developer"):
-        raise HTTPException(status_code=403, detail="منح دور المطوّر للمطوّر فقط")
     _check_password(request.password)
     if db.query(User).filter(func.lower(User.email) == email).first():
         raise HTTPException(status_code=409, detail="يوجد حساب بهذا البريد")
@@ -203,9 +210,7 @@ async def reset_user_password(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    from app.auth.roles import has, role_of
-    if role_of(user) == "developer" and not has(admin_user, "admin.roles.grant_developer"):
-        raise HTTPException(status_code=403, detail="حساب المطوّر يديره المطوّر فقط")
+    _require_admin_role(admin_user)
     _check_password(request.password)
     from app.aeos.security.gateway import api_decision
     api_decision("admin.user.password", "", {"account": user.id})
@@ -237,7 +242,7 @@ async def update_user(
             detail="Cannot deactivate your own account"
         )
     
-    from app.auth.roles import ROLES, has, role_of, set_role
+    from app.auth.roles import ROLES, role_of, set_role
 
     # is_admin القديم يُترجم إلى دور (للواجهة القديمة)
     new_role = request.role
@@ -248,10 +253,8 @@ async def update_user(
             raise HTTPException(status_code=400, detail=f"دور غير معروف: {new_role}")
         if user.id == admin_user.id:
             raise HTTPException(status_code=400, detail="لا يمكنك تغيير دورك بنفسك")
-        # منح «المطوّر» أو سحبه للمطوّر وحده: المسؤول لا يرقّي نفسه أو غيره لصلاحية تشغيل كود
-        touches_dev = "developer" in (new_role, role_of(user))
-        if touches_dev and not has(admin_user, "admin.roles.grant_developer"):
-            raise HTTPException(status_code=403, detail="منح دور المطوّر أو سحبه للمطوّر فقط")
+        # منح الأدوار كلها (مستخدم/مسؤول/مطوّر) للمسؤول وحده
+        _require_admin_role(admin_user)
     from app.aeos.security.gateway import api_decision
     api_decision("admin.user.update", "", {"account": user.id, "changes": request.model_dump(exclude_unset=True)})
     if new_role is not None and new_role != role_of(user):

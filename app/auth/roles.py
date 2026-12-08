@@ -32,19 +32,19 @@ PERMISSIONS: Dict[str, str] = {
     "own.manage": "user",                 # موظفوه وحساباته ومحادثاته
     "admin.dashboard": "admin",
     "admin.users.view": "admin",
-    "admin.users.manage": "admin",        # تفعيل/تعطيل/حذف + منح دور «مسؤول»
+    "admin.users.manage": "admin",        # تفعيل/تعطيل/حذف؛ الإنشاء ومنح الأدوار للمسؤول وحده (admin_routes)
     "system.mcp.view": "admin",
     "system.skills.view": "admin",
     "system.mcp.manage": "developer",     # رفع/تعديل/ربط/حذف خوادم MCP
     "system.skills.manage": "developer",  # رفع/تعديل/حذف مهارات النظام
-    "admin.roles.grant_developer": "developer",
+    "admin.roles.grant_developer": "admin",      # المسؤول يمنح كل الأدوار (قرار المالك 2026-12-06)
     "llm.system_models": "admin",         # اختيار أي نموذج OpenRouter على مفتاح النظام (رصيده)
 }
 PERMISSION_LABELS = {
     "own.manage": "إدارة موظفيه وحساباته",
     "admin.dashboard": "فتح لوحة التحكم",
     "admin.users.view": "عرض المستخدمين",
-    "admin.users.manage": "تفعيل/تعطيل/حذف المستخدمين",
+    "admin.users.manage": "تفعيل/تعطيل/حذف المستخدمين (الإنشاء ومنح الأدوار: المسؤول فقط)",
     "system.mcp.view": "عرض خوادم MCP",
     "system.skills.view": "عرض مهارات النظام",
     "system.mcp.manage": "إضافة/تعديل/حذف خوادم MCP",
