@@ -215,10 +215,15 @@ def _handle_pause(platform, cfg) -> str:
 
 
 def _handle_run_cycle(platform, cfg) -> str:
+    from ..security import gateway
+
+    gateway.owner(cfg.id, action="runtime.submit")
+    gateway.decision("runtime.submit", cfg.id, {"event_type": "manual"})
     # دورة فورية في الخلفية حتى لا نحجب الشات (التنفيذ يأخذ دقائق)
     threading.Thread(
         target=carry(platform.run_cycle_now),
         args=(cfg.id, "manual", {}),
+        kwargs={"source": "chat"},
         daemon=True,
     ).start()
     return (f"🚀 شغّلت دورة عمل فورية للموظف الذكي **@{cfg.account_username}**. "
@@ -249,6 +254,10 @@ def _handle_status(platform, cfg) -> str:
 
 
 def _handle_delete(platform, cfg) -> str:
+    from ..security import gateway
+
+    gateway.owner(cfg.id, action="employee.delete")
+    gateway.decision("employee.delete", cfg.id, {})
     ok = platform.delete_employee(cfg.id)
     if ok:
         return (f"🗑️ حذفت الموظف الذكي على **@{cfg.account_username}** نهائياً. "

@@ -60,6 +60,7 @@ from app.aeos.runtime.durable_workers import SHUTDOWN, DurableWorkerPool  # noqa
 from app.aeos.runtime.manager import RuntimeManager  # noqa: E402
 from app.aeos.runtime.metrics import CircuitBreaker  # noqa: E402
 from app.aeos.runtime.states import InvalidTransition, JobState as S, TRANSITIONS, check as tcheck  # noqa: E402
+from app.aeos.security import ledger  # noqa: E402
 from app.aeos.skills.base import ProposedAction  # noqa: E402
 from verify_creator import make_config  # noqa: E402
 
@@ -333,7 +334,7 @@ def build(hooks=None, decisions=None, cap=None, llm=None, kill_before=None):
 
 def one(q, rt, e, etype=EventType.SCHEDULER, c=None, payload=None, source="verify"):
     pool = DurableWorkerPool(q, rt, c or q.cfg)
-    jid, _ = q.submit(e, ev(e, etype, payload, source), tenant_id=None)
+    jid, _ = q.submit(e, ev(e, etype, payload, source), tenant_id=repo.get(e).user_id)
     lease = q.claim(pool.cfg.worker_id)
     return jid, pool, lease
 
@@ -350,6 +351,7 @@ row = job_row(jid)
 entries = JR.entries(job_id=jid)
 rep = q.get(jid)["result"]
 check("COMPLETED بعد الحفظ، والتقرير محفوظ في المهمة", out == "completed" and row.status == "COMPLETED" and rep.get("cycle_id"))
+check("الدورة المجدولة المخوّلة تعمل بلا طلب موافقة بشرية", not ledger.pending(A))
 check("سجل الأفعال: SUCCEEDED لكل فعل بسياج العقد",
       [x["status"] for x in entries] == ["SUCCEEDED", "SUCCEEDED"] and all(x["fence_token"] == lease.token for x in entries))
 check("مخرجات كل مرحلة وأسباب التخطّي في التقرير وسجل التنفيذ",
@@ -545,8 +547,8 @@ rt.run_cycle = tracking
 pool = DurableWorkerPool(q, rt, q.cfg)
 for e in emps:
     for k in range(3):
-        q.submit(e, ev(e, EventType.MANUAL), idempotency_key=f"{e}:{k}")
-        q.submit(e, ev(e, EventType.MANUAL), idempotency_key=f"{e}:{k}")
+        q.submit(e, ev(e, EventType.MANUAL), idempotency_key=f"{e}:{k}", tenant_id=repo.get(e).user_id)
+        q.submit(e, ev(e, EventType.MANUAL), idempotency_key=f"{e}:{k}", tenant_id=repo.get(e).user_id)
 pool.start()
 end = time.time() + 40
 while time.time() < end and q.stats()["by_state"].get("COMPLETED", 0) < 12:
@@ -566,9 +568,9 @@ A, B, C = fresh()
 q = DbJobQueue(cfg(workers=1))
 e = emp(A, real=True)
 rt, executed = build(hooks={"observe": lambda ctx: time.sleep(3)})
-jid, _ = q.submit(e, ev(e))
+jid, _ = q.submit(e, ev(e), tenant_id=A)
 e2 = emp(A, real=True)
-jid_wait, _ = q.submit(e2, ev(e2))
+jid_wait, _ = q.submit(e2, ev(e2), tenant_id=A)
 pool = DurableWorkerPool(q, rt, q.cfg)
 pool.start()
 time.sleep(0.8)
@@ -585,17 +587,20 @@ print("12) المهام الفرعية: العمق، الأبناء، الشجر
 A, B, C = fresh()
 q = DbJobQueue(cfg(max_task_depth=2, max_fanout=2, max_tree=5))
 ea, eb = emp(A), emp(A)
-parent_id, _ = q.submit(ea, ev(ea, EventType.MANUAL, {"x": 1}))
+ec = emp(B)
+parent_id, _ = q.submit(ea, ev(ea, EventType.MANUAL, {"x": 1}), tenant_id=A)
 pl = q.claim("w")
 tok = CURRENT_JOB.set(pl)
 try:
-    kid, _ = q.submit(eb, ev(eb, EventType.MANUAL, {"y": 1}))
-    loop = raises(lambda: q.submit(ea, ev(ea, EventType.MANUAL, {"x": 1})), TaskLimitExceeded)
-    q.submit(eb, ev(eb, EventType.MANUAL, {"y": 2}))
-    fan = raises(lambda: q.submit(eb, ev(eb, EventType.MANUAL, {"y": 3})), TaskLimitExceeded)
+    cross_tenant = raises(lambda: q.submit(ec, ev(ec, EventType.MANUAL), tenant_id=B), TaskLimitExceeded)
+    kid, _ = q.submit(eb, ev(eb, EventType.MANUAL, {"y": 1}), tenant_id=A)
+    loop = raises(lambda: q.submit(ea, ev(ea, EventType.MANUAL, {"x": 1}), tenant_id=A), TaskLimitExceeded)
+    q.submit(eb, ev(eb, EventType.MANUAL, {"y": 2}), tenant_id=A)
+    fan = raises(lambda: q.submit(eb, ev(eb, EventType.MANUAL, {"y": 3}), tenant_id=A), TaskLimitExceeded)
 finally:
     CURRENT_JOB.reset(tok)
 k = job_row(kid)
+check("المهمة الفرعية لا تُقبَل لمستخدم آخر", cross_tenant is not None)
 check("الابن يرث الأب والجذر والعمق تلقائياً من المهمة الجارية",
       k.parent_job_id == parent_id and k.root_job_id == parent_id and k.depth == 1)
 check("حلقة (الموظف نفسه بالمهمة نفسها في السلسلة) مرفوضة", loop is not None and "حلقة" in str(loop))
@@ -637,6 +642,7 @@ finally:
     pool.stop()
 check("run_cycle_now في الوضع الدائم: عبر الطابور ويعيد التقرير نفسه",
       rep.get("cycle_id") and rep["job"]["status"] == "COMPLETED" and len(rep.get("results") or []) == 2, rep.get("job"))
+check("التشغيل اليدوي المخوّل عبر العامل الدائم بلا طلب موافقة بشرية", not ledger.pending(A))
 check("إلغاء الموظف من الواجهة يصل للطابور", P.cancel_employee(e)["supported"] is True)
 
 print()

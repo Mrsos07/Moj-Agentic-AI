@@ -252,42 +252,49 @@ class RuntimeManager(IRuntimeManager):
     def run_cycle(self, employee_id: str, event: Event, *, lease=None, budget=None,
                   queue=None) -> Dict[str, Any]:
         """``lease``/``budget``/``queue``: يمرّرها العامل الدائم (AEOS_RUNTIME=durable). بدونها = السلوك القديم."""
+        from ..security import gateway
+
+        cfg = self._repo.get(employee_id)
+        if cfg is None or not cfg.user_id:
+            gateway._deny("missing-owner", action="runtime.run", agent=employee_id, source=event.source,
+                          execution_id=event.event_id)
+        cycle_id = uuid.uuid4().hex
+        with gateway.runtime("runtime.run", employee_id, cfg.user_id, event,
+                             execution_id=lease.job_id if lease else cycle_id, lease=lease):
+            return self._run_authorized_cycle(cfg, event, cycle_id, lease, budget, queue)
+
+    def _run_authorized_cycle(self, cfg, event, cycle_id, lease, budget, queue):
+        employee_id = cfg.id
         guard = self._cycle_guard(employee_id)
         if not guard.acquire(blocking=False):
             logger.info("cycle already running for %s; skipping duplicate", employee_id)
             # طلب يدوي أثناء دورة جارية: أخبر المستخدم بدل الصمت — التجاهل
             # الصامت يبدو كأن «الزر لا يعمل» لهذا الموظف.
             if getattr(getattr(event, "type", None), "value", "") == "manual":
-                cfg = self._repo.get(employee_id)
-                if cfg is not None and getattr(cfg, "user_id", None) is not None:
-                    account = getattr(cfg, "account_username", "") or ""
-                    self._emit_progress(
-                        cfg.user_id,
-                        f"⏳ الموظف @{account or 'الذكي'} في منتصف دورة الآن — "
-                        "سينهيها أولاً، وطلبك الجديد يمكن إرساله بعدها مباشرة.",
-                        "aeos_cycle_busy", account,
-                    )
+                account = cfg.account_username
+                self._emit_progress(
+                    cfg.user_id,
+                    f"⏳ الموظف @{account or 'الذكي'} في منتصف دورة الآن — "
+                    "سينهيها أولاً، وطلبك الجديد يمكن إرساله بعدها مباشرة.",
+                    "aeos_cycle_busy", account,
+                )
             return {"skipped": True, "reason": "cycle_already_running",
                     "employee_id": employee_id}
         try:
-            from app.aeos.security.gateway import execution, owner
-            cfg = self._repo.get(employee_id)
-            if cfg is None or not cfg.user_id:
-                return {"skipped": True, "reason": "missing_owner"}
-            with execution(cfg.user_id, employee_id):
-                owner(employee_id)
-                return self._run_cycle_locked(employee_id, event, lease, budget, queue)
+            return self._run_cycle_locked(employee_id, event, cycle_id, lease, budget, queue)
         finally:
             guard.release()
 
-    def _run_cycle_locked(self, employee_id: str, event: Event, lease=None, budget=None,
+    def _run_cycle_locked(self, employee_id: str, event: Event, cycle_id: str, lease=None, budget=None,
                           queue=None) -> Dict[str, Any]:
-        cycle_id = uuid.uuid4().hex
-
         # 1) LOAD
         config = self._repo.get(employee_id)
         if config is None:
             raise EmployeeNotFoundError(f"employee '{employee_id}' not found")
+        from ..security import gateway
+
+        if config.user_id != gateway.current.get().user_id:
+            gateway._deny("ownership-changed", action="runtime.run", agent=employee_id)
         if config.status != EmployeeStatus.ACTIVE:
             logger.info("employee %s is %s; skipping cycle", employee_id, config.status.value)
             return {"skipped": True, "reason": f"status={config.status.value}"}

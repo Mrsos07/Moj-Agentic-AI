@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
 import re
 import uuid
 
-from app.aeos.security import ledger
+from app.aeos.security import ledger, policy
 from app.aeos.security.data import clean, validate
 
 
@@ -20,58 +20,86 @@ class Principal:
     agent: str
     conversation: str
     correlation: str
+    execution_id: str = ""
+    execution_source: str = "internal"
 
 
 current = ContextVar("agent_security_principal", default=None)
 
 
+class AuthorizationDenied(PermissionError):
+    """The requested action failed authorization or policy."""
+
+
 def authenticated(user):
     """Install a fresh request identity immediately after successful bearer authentication."""
-    current.set(Principal(user.id, "", "", uuid.uuid4().hex))
+    request_id = uuid.uuid4().hex
+    current.set(Principal(user.id, "", "", request_id, request_id, "http"))
 
 
-def bind(user_id, agent="", conversation=""):
+def bind(user_id, agent="", conversation="", *, execution_id=None, source=None):
     parent = current.get()
     if type(user_id) is not int or user_id < 1:
-        raise PermissionError("authenticated owner required")
+        _deny("principal")
     if parent and (parent.user_id != user_id or (parent.agent and parent.agent != agent)):
-        raise PermissionError("principal mismatch")
+        _deny("principal-mismatch", agent=agent)
+    correlation = parent.correlation if parent else uuid.uuid4().hex
     return current.set(Principal(user_id, agent, conversation or (parent.conversation if parent else ""),
-                                 parent.correlation if parent else uuid.uuid4().hex))
+                                 correlation, execution_id or (parent.execution_id if parent else correlation),
+                                 source or (parent.execution_source if parent else "internal")))
 
 
 @contextmanager
-def execution(user_id, agent="", conversation=""):
-    token = bind(user_id, agent, conversation)
+def execution(user_id, agent="", conversation="", *, execution_id=None, source=None):
+    token = bind(user_id, agent, conversation, execution_id=execution_id, source=source)
     try:
         yield
     finally:
         current.reset(token)
 
 
-def _deny(action):
+def _metadata(p, agent, action, verdict, *, source=None, execution_id=None):
+    from app.core.observability import current_ids
+
+    trace, _ = current_ids()
+    correlation = p.correlation if p else uuid.uuid4().hex
+    return {"execution_id": execution_id or (p.execution_id if p else "") or correlation,
+            "agent_id": agent or (p.agent if p else "") or None,
+            "user_id": p.user_id if p else None,
+            "execution_source": source or (p.execution_source if p else "unauthenticated"),
+            "action": action, "policy_decision": verdict.decision.value, "decision_reason": verdict.reason,
+            "policy_version": policy.VERSION, "trace_id": correlation if trace == "-" else trace}
+
+
+def audit_denial(reason, *, action=None, agent=None, source=None, execution_id=None):
     p = current.get()
-    # Rejected action names may be attacker-controlled. Only log a fixed reason.
+    metadata = _metadata(p, agent, action or reason, policy.Verdict(policy.Decision.DENY, reason),
+                         source=source, execution_id=execution_id)
     with ledger.transaction() as db:
-        ledger.audit(db, p.correlation if p else uuid.uuid4().hex, p.user_id if p else None, action, "deny")
-    raise PermissionError("رفضت بوابة أمن الوكلاء العملية")
+        ledger.audit(db, p.correlation if p else metadata["trace_id"], metadata["user_id"],
+                     metadata["action"], "deny", metadata=metadata)
 
 
-def owner(agent=""):
+def _deny(reason, *, action=None, agent=None, source=None, execution_id=None):
+    audit_denial(reason, action=action, agent=agent, source=source, execution_id=execution_id)
+    raise AuthorizationDenied("رفضت بوابة أمن الوكلاء العملية")
+
+
+def owner(agent="", *, action=None, permission="own.manage"):
     from app.db import database
     from app.db.models import AIEmployee, User
     from app.auth.roles import has
 
     p = current.get()
     if not p or (p.agent and agent != p.agent):
-        _deny("principal")
+        _deny("principal", action=action, agent=agent)
     with database.SessionLocal() as db:
-        if not has(db.get(User, p.user_id), "own.manage"):
-            _deny("account")
+        if not has(db.get(User, p.user_id), permission):
+            _deny("rbac", action=action, agent=agent)
         if agent:
             row = db.get(AIEmployee, agent)
             if not row or row.user_id != p.user_id or row.status == "archived":
-                _deny("ownership")
+                _deny("ownership", action=action, agent=agent)
             return row
     return None
 
@@ -98,35 +126,71 @@ def _permitted(p, agent, action):
         return False
 
 
-def decision(action, agent, arguments, *, sensitive=False):
+def _decide(action, agent, arguments, *, batch=None):
     p = current.get()
-    if not p or not _permitted(p, agent, action):
-        _deny("action-policy")
+    if not p or (p.agent and p.agent != agent):
+        _deny("principal", action=action, agent=agent)
+    if not _permitted(p, agent, action):
+        _deny("action-policy", action=action, agent=agent)
     if clean(arguments) != arguments:
-        _deny("credential")
-    ledger.decide(p.user_id, agent, p.conversation, action, arguments, p.correlation, sensitive)
+        _deny("credential", action=action, agent=agent)
+    verdict = policy.evaluate(action, reviewed_batch=batch is not None and _take_x_call(p, agent, *batch))
+    if verdict.decision == policy.Decision.DENY:
+        _deny(verdict.reason, action=action, agent=agent)
+    ledger.decide(p.user_id, agent, p.conversation, action, arguments, p.correlation,
+                  verdict.decision == policy.Decision.REQUIRE_APPROVAL, metadata=_metadata(p, agent, action, verdict))
+
+
+def decision(action, agent, arguments):
+    _decide(action, agent, arguments)
+
+
+@contextmanager
+def runtime(action, agent, tenant_id, event, *, execution_id=None, lease=None):
+    """Bind a cycle to the admitted tenant and recheck the live employee record."""
+    p = current.get()
+    source = (event.source or "runtime").split(":", 1)[0]
+    execution_id = execution_id or event.event_id
+    if (event.employee_id not in (None, agent) or (event.requester_id is not None and event.requester_id != tenant_id)
+            or (lease is not None and (lease.tenant_id != tenant_id or lease.employee_id != agent))
+            or (p and p.user_id != tenant_id)):
+        _deny("runtime-tenant-mismatch", action=action, agent=agent, source=source, execution_id=execution_id)
+    delegated = p and p.agent and p.agent != agent
+    if delegated:
+        owner(p.agent, action="runtime.delegate")
+        decision("runtime.delegate", p.agent, {"target_agent": agent})
+    # Only the runtime can change agent scope, after checking tenant and delegation policy.
+    token = current.set(replace(p, agent="")) if delegated else None
+    try:
+        with execution(tenant_id, agent, execution_id=execution_id, source=source):
+            owner(agent, action=action)
+            decision(action, agent, {"event_type": event.type.value})
+            yield
+    finally:
+        if token is not None:
+            current.reset(token)
 
 
 def chat(name, args, spec, agent=""):
-    owner(agent)
+    action = "chat." + name
+    owner(agent, action=action)
     try:
         validate(args, spec)
     except Exception:
-        _deny("chat-schema")
-    sensitive = name in {"order_publish", "order_mission", "order_engage", "update_employee",
-                         "clone_identity", "set_employee_skill", "add_employee_skill", "attach_tool",
-                         "control_employee", "remember"}
-    decision("chat." + name, agent, args, sensitive=sensitive)
+        _deny("chat-schema", action=action, agent=agent)
+    decision(action, agent, args)
 
 
 def capability(name, context, arguments, required):
     agent = context.config.id
-    row = owner(agent)
+    action = "capability." + name
+    row = owner(agent, action=action)
     if row.user_id != context.config.user_id or getattr(context.workspace, "employee_id", None) != agent:
-        _deny("workspace")
-    if not set(required).issubset(json.loads(row.mcp_servers_json or "[]")):
-        _deny("capability-server")
-    decision("capability." + name, agent, arguments)
+        _deny("workspace", action=action, agent=agent)
+    if not (set(required).issubset(context.config.mcp_servers) and
+            set(required).issubset(json.loads(row.mcp_servers_json or "[]"))):
+        _deny("capability-server", action=action, agent=agent)
+    decision(action, agent, arguments)
 
 
 _approved_x_calls = ContextVar("approved_x_calls", default=None)
@@ -144,7 +208,7 @@ def x_batch(agent, label, tool, params):
     action = "mcp.x." + tool
     if not _permitted(current.get(), agent, action):
         _deny("action-policy")
-    decision("account.batch", agent, {"account": label, "tool": tool, "calls": params}, sensitive=True)
+    decision("account.batch", agent, {"account": label, "tool": tool, "calls": params})
     principal = current.get()
     counts = Counter(ledger.fingerprint(item) for item in params)
     token = _approved_x_calls.set((principal, agent, label, tool, counts, Lock(), time.monotonic() + ledger.TTL))
@@ -169,10 +233,11 @@ def _take_x_call(p, agent, label, tool, params):
 
 def mcp(server, request):
     p = current.get()
-    row = owner(request.employee_id)
     name, tool = server.name, request.tool
     if tool not in server.tools or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,160}", tool):
-        _deny("mcp-tool")
+        _deny("mcp-tool", action="mcp.call", agent=request.employee_id)
+    agent, action = request.employee_id, "mcp." + name + "." + tool
+    row = owner(agent, action=action)
     cfg = getattr(server, "cfg", None)
     if row:
         attached = json.loads(row.mcp_servers_json or "[]")
@@ -181,43 +246,43 @@ def mcp(server, request):
             if (not cfg.get("enabled", True) or not (cfg.get("scope") or {}).get("employees")
                     or name in rules.get("tools_opt_out", []) or (cfg.get("private") and
                     (cfg.get("employee_id") != row.id or name not in attached))):
-                _deny("mcp-scope")
+                _deny("mcp-scope", action=action, agent=agent)
         elif name not in attached and not (name == "search" and rules.get("web_search", True)):
-            _deny("mcp-server")
+            _deny("mcp-server", action=action, agent=agent)
     else:
         from app.aeos.mcp.catalog import coordinator_builtin_tools
         if cfg is None:
             if coordinator_builtin_tools().get(tool, {}).get("server") != name:
-                _deny("coordinator-mcp")
+                _deny("coordinator-mcp", action=action, agent=agent)
         elif cfg.get("private") or not cfg.get("enabled") or not (cfg.get("scope") or {}).get("coordinator"):
-            _deny("coordinator-mcp")
+            _deny("coordinator-mcp", action=action, agent=agent)
     if cfg is None:
         from . import builtin
         try:
             builtin.check(name, tool, request.params)
         except (ValueError, TypeError):
-            _deny("builtin-schema")
+            _deny("builtin-schema", action=action, agent=agent)
     if name in {"x", "playwright_x"}:
         from app.auth.ownership import label_owner_ids
         label = request.context.get("cookie_label")
         if (not isinstance(label, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", label) or "cookie_label" in request.params or label_owner_ids(label) != {p.user_id}
                 or (row and label != (row.cookie_label or row.account_username))):
-            _deny("browser-account")
+            _deny("browser-account", action=action, agent=agent)
         if tool in {"list_cookies", "stats", "list_scheduled_posts"}:
-            _deny("global-account-data")
+            _deny("global-account-data", action=action, agent=agent)
         if tool == "delete_tweet" and str(request.params.get("expected_handle") or "").casefold() != (row.account_username.casefold() if row else None):
-            _deny("delete-owner")
+            _deny("delete-owner", action=action, agent=agent)
         if tool in {"cancel_scheduled_post", "schedule_post"}:
             from app.x.modules.db import get_scheduled_post
             existing = get_scheduled_post(request.params["event_id"])
             if (existing and existing["cookie_label"] != label) or (tool == "cancel_scheduled_post" and not existing):
-                _deny("scheduled-owner")
-    sensitive = name == "x" or (name == "memory" and tool == "store")
+                _deny("scheduled-owner", action=action, agent=agent)
     arguments = request.params
+    batch = None
     if name == "x":
         arguments = {"account": label, "arguments": arguments}
-        sensitive = not _take_x_call(p, request.employee_id, label, tool, request.params)
-    decision("mcp." + name + "." + tool, request.employee_id, arguments, sensitive=sensitive)
+        batch = (label, tool, request.params)
+    _decide(action, agent, arguments, batch=batch)
 
 
 def external(cfg, tool, args):
@@ -244,7 +309,7 @@ def external(cfg, tool, args):
     import hashlib
     fingerprint = hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode()).hexdigest()
     decision("external." + cfg["slug"] + "." + tool, agent,
-             {"arguments": args, "configuration": fingerprint}, sensitive=True)
+             {"arguments": args, "configuration": fingerprint})
 
 def conversation(user_id, session_id, action, identifier=None):
     p = current.get()
@@ -281,8 +346,7 @@ def memory(scopes, action, item=None):
                     _deny("conversation-owner")
         else:
             _deny("memory-scope")
-    decision("memory." + action, p.agent, {"scopes": list(scopes), "item": item},
-             sensitive=action == "delete")
+    decision("memory." + action, p.agent, {"scopes": list(scopes), "item": item})
 
 
 def carry(fn):
@@ -291,7 +355,7 @@ def carry(fn):
     from functools import partial
     return partial(copy_context().run, fn)
 
-def account(action, label, arguments, *, sensitive=False, user_id=None, creating=False):
+def account(action, label, arguments, *, user_id=None, creating=False):
     from app.auth.ownership import label_owner_ids
     p = current.get()
     row = owner(p.agent if p else "")
@@ -300,15 +364,15 @@ def account(action, label, arguments, *, sensitive=False, user_id=None, creating
             (owners != {p.user_id} and not (creating and not owners)) or
             (row and label != (row.cookie_label or row.account_username))):
         _deny("account-owner")
-    decision("account." + action, p.agent, {"account": label, **arguments}, sensitive=sensitive)
+    decision("account." + action, p.agent, {"account": label, **arguments})
     if creating:
         ledger.reserve_accounts(p.user_id, [label.casefold()])
 
-def api_decision(action, agent, args, *, sensitive=True):
+def api_decision(action, agent, args, *, permission="own.manage"):
     from fastapi import HTTPException
     try:
-        owner(agent)
-        decision(action, agent, args, sensitive=sensitive)
+        owner(agent, action=action, permission=permission)
+        decision(action, agent, args)
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from None
 
@@ -324,5 +388,5 @@ def login_accounts(user_id, accounts):
         if not re.fullmatch(r"[a-z0-9_]{1,15}", label) or label_owner_ids(label) - {p.user_id}:
             _deny("login-account")
         labels.append(label)
-    decision("account.login", "", {"accounts": labels, "input_digest": ledger.fingerprint(accounts)}, sensitive=True)
+    decision("account.login", "", {"accounts": labels, "input_digest": ledger.fingerprint(accounts)})
     ledger.reserve_accounts(user_id, labels)

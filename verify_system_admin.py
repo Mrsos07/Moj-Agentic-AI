@@ -166,17 +166,27 @@ setup(U, create_db=False)
 approved = {"external." + name for name in ("echo.echo", "echo.secret_env", "quick_bearer.lookup",
             "quick_header.lookup", "quick_query.lookup", "pasted.lookup", "from_curl.lookup",
             "legacysse.sse_lookup", "my_tool.hello", "env_srv.secret_env", "pkg_echo.echo")}
-approved.add("employee.tool.delete")
+approved.update({"employee.tool.delete", "employee.tool.install", "employee.tool.attach"})
 reviewed_fixture_actions(U, approved).start()
-reviewed_fixture_actions(D, {"admin.skill.delete", "admin.mcp.delete"}).start()
 X.package_dir("echo").mkdir(parents=True, exist_ok=True)
 (X.package_dir("echo") / "server.py").write_text(SERVER_PY, encoding="utf-8")
 cfg_json = json.dumps({"mcpServers": {"echo": {"command": "{python}", "args": ["{package}/server.py"],
                                                "allowed_tools": ["echo", "secret_env"],
                                                "env": {"ECHO_KEY": "s3cret-value"}}}})
+blocked = client.post("/api/admin/system/mcps/upload", headers=HD,
+                      files={"file": ("servers.json", cfg_json.encode(), "application/json")},
+                      data={"description": "خادم اختبار", "coordinator": "true", "employees": "true"})
+[challenge] = ledger.pending(D)
+grant = ledger.view(D, challenge)
+check("رفع MCP يتوقف بانتظار المراجعة قبل التسجيل أو اكتشاف الأدوات", blocked.status_code == 403
+      and grant["action"] == "admin.mcp.upload" and not BOOT._platform.registry.has("ext_echo")
+      and "s3cret-value" not in json.dumps(grant))
+ledger.approve(D, challenge, grant["digest"])
 r = client.post("/api/admin/system/mcps/upload", headers=HD,
                 files={"file": ("servers.json", cfg_json.encode(), "application/json")},
                 data={"description": "خادم اختبار", "coordinator": "true", "employees": "true"})
+reviewed_fixture_actions(D, {"admin.skill.delete", "admin.skill.install", "admin.skill.update", "admin.mcp.delete",
+                             "admin.mcp.install", "admin.mcp.upload", "admin.mcp.update", "admin.mcp.rediscover"}).start()
 body = r.json()
 check("المطوّر يرفع ← يُتصل بالخادم وتُكتشف أدواته", r.status_code == 200
       and {t["name"] for t in body["saved"][0]["tools"]} == {"echo", "secret_env"}, body)

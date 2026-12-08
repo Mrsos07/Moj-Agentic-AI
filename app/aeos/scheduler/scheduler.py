@@ -72,7 +72,7 @@ class WakeScheduler:
         try:
             job_id, created = self._queue.submit(
                 employee_id, event, priority=priority, idempotency_key=key, droppable=droppable,
-                tenant_id=getattr(cfg, "user_id", None))
+                tenant_id=event.requester_id if event.requester_id is not None else getattr(cfg, "user_id", None))
         except (QueueFull, TaskLimitExceeded) as exc:
             logger.warning("not enqueued for %s: %s", employee_id, exc)
             return None
@@ -99,7 +99,8 @@ class WakeScheduler:
                                 cfg.id, next_window_start(cfg.scheduler, now))
                         continue
 
-                    event = Event(EventType.SCHEDULER, employee_id=cfg.id, source="scheduler")
+                    event = Event(EventType.SCHEDULER, employee_id=cfg.id, source="scheduler",
+                                  requester_id=cfg.user_id)
                     if self._durable:
                         # موعد الإيقاظ نفسه = مهمة واحدة مهما تكرر الاستطلاع أو تعدّد المجدولون
                         wake = cfg.scheduler.next_wake_at

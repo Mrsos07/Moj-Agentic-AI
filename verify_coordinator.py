@@ -45,7 +45,7 @@ O.employees_for.__globals__["_platform"] = lambda: SimpleNamespace(
 
 from scripts.security_fixture import setup, reviewed_fixture_actions
 setup(1, [("e1", "alpha"), ("e2", "beta")])
-reviewed_fixture_actions(1, {"chat.order_publish", "chat.update_employee", "campaign.dispatch"}).start()
+reviewed_fixture_actions(1, {"chat.order_publish", "chat.update_employee"}).start()
 print("1) الفريق والملكية")
 handles = [c.account_username for c in O.employees_for(1)]
 check("فريق المالك فقط، مع استبعاد المؤرشف ومجهول الملكية", handles == ["alpha", "beta"], handles)
@@ -112,6 +112,15 @@ check("لا أداة حذف", not any("delete" in t["function"]["name"] for t in
 
 print("4) التعديل يعيد قراءة الإعداد بين الخطوات")
 from app.aeos.services import employee_commands as C  # noqa: E402
+from app.aeos.security import ledger  # noqa: E402
+
+from unittest.mock import patch
+
+before = set(ledger.pending(1))
+with patch.object(C, "_handle_run_cycle", return_value="cycle started") as run_cycle:
+    control = json.loads(O._Tools(1).call("control_employee", '{"employee":"alpha","action":"run_cycle"}'))
+    check("التشغيل عبر المنسق لا يطلب موافقة بشرية", control.get("result") == "cycle started"
+          and run_cycle.call_count == 1 and set(ledger.pending(1)) == before)
 
 calls = []
 C._handle_update_persona = lambda p, cfg, e: calls.append(("persona", e)) or "p"
@@ -217,6 +226,16 @@ from app.aeos.services import workflows as WF  # noqa: E402
 delivered = []
 WF._push = lambda uid, session_id, text: delivered.append((session_id, text))
 dispatched.clear()
+try:
+    T.plan_campaign({"topic": "العيد", "dispatch": True})
+except PermissionError:
+    challenge = ledger.challenge.get()
+    grant = ledger.view(1, challenge)
+    check("الحملة التفاعلية لا تُنشأ قبل الموافقة البشرية",
+          grant["action"] == "campaign.dispatch" and O.pending_plan(1) is not None and not WF.claim_due("verify", 4))
+    ledger.approve(1, challenge, grant["digest"])
+else:
+    check("الحملة التفاعلية لا تُنشأ قبل الموافقة البشرية", False)
 out = T.plan_campaign({"topic": "العيد", "dispatch": True})
 cid = out.get("campaign_id", "")
 check("الموافقة تمسح الخطة المنتظرة", O.pending_plan(1) is None)

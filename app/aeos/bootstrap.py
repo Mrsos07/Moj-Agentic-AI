@@ -239,14 +239,15 @@ class AEOSPlatform:
             return self._runtime.run_cycle(employee_id, event)
         from .core.exceptions import EmployeeNotFoundError
         from .runtime.durable_queue import CURRENT_JOB, QueueFull, TaskLimitExceeded
+        from .security import gateway
 
         cfg = self._repo.get(employee_id)
         if cfg is None:
             raise EmployeeNotFoundError(f"employee '{employee_id}' not found")
         try:
-            job_id, _ = self._queue.submit(employee_id, event, priority=priority,
-                                           idempotency_key=f"evt:{event.event_id}",
-                                           tenant_id=getattr(cfg, "user_id", None))
+            with gateway.runtime("runtime.submit", employee_id, cfg.user_id, event):
+                job_id, _ = self._queue.submit(employee_id, event, priority=priority,
+                                               idempotency_key=f"evt:{event.event_id}", tenant_id=cfg.user_id)
         except (QueueFull, TaskLimitExceeded) as exc:
             return {"skipped": True, "reason": str(exc)}
         self._workers.notify()
@@ -286,9 +287,16 @@ class AEOSPlatform:
     def trigger_event(self, event_type: str, employee_id: str,
                       payload: Optional[Dict[str, Any]] = None) -> str:
         """Publish an external event (async execution via workers)."""
-        event = Event(EventType(event_type), employee_id=employee_id,
-                      payload=payload or {}, source="api")
-        self._bus.publish(event)
+        from .security import gateway
+
+        principal = gateway.current.get()
+        cfg = self._repo.get(employee_id)
+        if not principal or cfg is None:
+            gateway._deny("principal-or-employee", action="runtime.submit", agent=employee_id)
+        event = Event(EventType(event_type), employee_id=employee_id, payload=payload or {},
+                      source="api", requester_id=principal.user_id)
+        with gateway.runtime("runtime.submit", employee_id, cfg.user_id, event):
+            self._bus.publish(event)
         return event.event_id
 
     def run_cycle_now(self, employee_id: str, event_type: str = "manual",
@@ -409,8 +417,22 @@ class AEOSPlatform:
             EmployeeConfig, EmployeeStatus, Goal, Persona, SchedulerConfig,
         )
         from .scheduler.timewindow import compute_next_wake, is_within_active_hours
+        from .security import gateway
 
         cfg = self._repo.get_by_account(platform, account_username)
+        principal = gateway.current.get()
+        if principal is not None:
+            from app.auth.ownership import label_owner_ids
+
+            action = "employee.control"
+            agent = cfg.id if cfg else ""
+            gateway.owner(agent, action=action)
+            if user_id != principal.user_id:
+                gateway._deny("principal-mismatch", action=action, agent=agent)
+            account = cookie_label or (cfg.cookie_label if cfg else "") or account_username
+            if label_owner_ids(account) != {principal.user_id} or label_owner_ids(account_username) - {principal.user_id}:
+                gateway._deny("account-owner", action=action, agent=agent)
+            gateway.decision(action, agent, {"account": account, "enabled": enabled})
         newly_created = cfg is None
         if cfg is None:
             cfg = EmployeeConfig(

@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+from ..security.gateway import AuthorizationDenied
+
 import logging
 import threading
 import time
@@ -155,6 +157,9 @@ class DurableWorkerPool:
         except StaleLease:
             outcome = "stale"
             self.metrics.inc("stale_leases")
+        except AuthorizationDenied as exc:
+            reason = str(exc)
+            outcome = self._safe(lambda: self.queue.fail(lease, reason, retryable=False), "failed").lower()
         except Exception as exc:  # noqa: BLE001 - عطل بنية (قاعدة/استيراد) لا خطأ دورة
             logger.exception("job %s crashed", lease.job_id)
             reason = f"{type(exc).__name__}: {exc}"

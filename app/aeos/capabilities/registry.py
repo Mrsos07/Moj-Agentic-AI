@@ -45,13 +45,6 @@ class CapabilityRegistry:
         if cap is None:
             raise CapabilityNotFoundError(f"capability '{request.name}' not registered")
 
-        # isolation/authorization: the employee must have the required MCP servers
-        missing = [m for m in cap.required_mcp if m not in context.config.mcp_servers]
-        if missing:
-            return CapabilityResult.fail(
-                f"employee lacks required MCP server(s): {missing}", capability=cap.name
-            )
-
         from ..security.gateway import capability
         try:
             capability(cap.name, context, request.params, cap.required_mcp)

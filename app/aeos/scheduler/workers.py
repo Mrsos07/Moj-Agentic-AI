@@ -16,6 +16,7 @@ import threading
 from typing import List
 
 from ..core.interfaces import IJobQueue, IRuntimeManager
+from ..security.gateway import AuthorizationDenied
 
 logger = logging.getLogger("aeos.workers")
 
@@ -45,6 +46,8 @@ class WorkerPool:
                 logger.info("worker-%d running cycle for %s (%s)",
                             worker_id, job.employee_id, job.event.type.value)
                 self._runtime.run_cycle(job.employee_id, job.event)
+            except AuthorizationDenied:
+                logger.info("worker-%d denied cycle for %s", worker_id, job.employee_id)
             except Exception:  # noqa: BLE001
                 job.attempts += 1
                 logger.exception("worker-%d job failed (attempt %d)", worker_id, job.attempts)

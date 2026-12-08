@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import socket
 import tempfile
+from dataclasses import replace
+from types import SimpleNamespace
 from unittest import TestCase, main
 from unittest.mock import Mock, patch
 
@@ -30,9 +32,125 @@ class SecurityTests(TestCase):
         with database.SessionLocal() as db:
             db.add_all([User(id=i, email=f"owner{i}@example.com", password_hash="unused") for i in (1, 2)])
             db.flush()
-            db.add_all([AIEmployee(id=f"emp{i}", user_id=i, account_username=f"acct{i}",
-                                   mcp_servers_json='["search"]') for i in (1, 2)])
+            db.add_all([AIEmployee(id=f"emp{i}", user_id=1 if i == 3 else i, account_username=f"acct{i}",
+                                   mcp_servers_json='["search", "memory"]') for i in (1, 2, 3)])
             db.commit()
+
+    def test_manual_and_internal_execution_use_policy_without_grants(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.aeos.api import routes
+        from app.aeos.bootstrap import AEOSPlatform
+        from app.aeos.capabilities.base import CapabilityRequest
+        from app.aeos.capabilities.handlers import StoreKnowledgeCapability
+        from app.aeos.capabilities.registry import CapabilityRegistry
+        from app.aeos.cognition.cycle import CognitiveCycle
+        from app.aeos.core.events import Event, EventType, InMemoryEventBus
+        from app.aeos.employee.repository import SqlEmployeeRepository
+        from app.aeos.mcp.servers.core_mcp import MemoryMCP
+        from app.aeos.memory.manager import MemoryManager
+        from app.aeos.runtime.manager import RuntimeManager
+        from app.aeos.scheduler.queue import InMemoryJobQueue
+        from app.aeos.scheduler.scheduler import WakeScheduler
+        from app.auth.security import create_access_token
+
+        memory = MemoryManager()
+        registry = MCPRegistry()
+        search = SimpleNamespace(name="search", tools=["web_search"],
+                                 call=Mock(return_value=MCPResponse.ok(results=[])))
+        registry.register(search)
+        registry.register(MemoryMCP(memory))
+        caps = CapabilityRegistry()
+        caps.register(StoreKnowledgeCapability())
+
+        def analyze(ctx):
+            employee = ctx.config.id
+            self.assertTrue(registry.call(MCPRequest(employee, "web_search", {"query": "fixture"},
+                                                     {"server": "search"})).success)
+            self.assertTrue(registry.call(MCPRequest(employee, "store", {"content": "fixture note"},
+                                                     {"server": "memory"})).success)
+            self.assertTrue(caps.execute(CapabilityRequest("store_knowledge", {"content": "fixture finding"}), ctx).success)
+            ctx.scratch["analysis"] = "completed"
+
+        repo = SqlEmployeeRepository()
+        runtime = RuntimeManager(repository=repo, memory_manager=memory, mcp_registry=registry,
+                                 capability_registry=caps, workspace_manager=SimpleNamespace(
+                                     get=lambda eid: SimpleNamespace(employee_id=eid), destroy_tmp=lambda _: None),
+                                 cycle_factory=lambda: CognitiveCycle([SimpleNamespace(name="analyze", run=analyze)]))
+        platform = AEOSPlatform.__new__(AEOSPlatform)
+        platform._repo, platform._runtime, platform._bus = repo, runtime, InMemoryEventBus()
+        queue = InMemoryJobQueue()
+        WakeScheduler(repo, queue, platform._bus)
+        api = FastAPI()
+        api.include_router(routes.router)
+        path = "/api/aeos/employees/emp1/trigger"
+        headers = [{"Authorization": "Bearer " + create_access_token({"sub": str(i)})} for i in (1, 2)]
+        before = set(ledger.pending(1))
+        with patch.object(routes, "get_platform", return_value=platform), TestClient(api) as client:
+            self.assertEqual(client.post(path, json={"sync": True}, headers=headers[1]).status_code, 404)
+            for payload in ({"user_id": 1}, {"workflow_step_id": "ws_spoof"}, {"directed_engagement": {}}):
+                self.assertEqual(client.post(path, headers=headers[0], json={"payload": payload}).status_code, 400)
+            manual = client.post(path, headers=headers[0], json={"sync": True})
+            self.assertEqual(manual.status_code, 200, manual.text)
+            self.assertEqual(manual.json()["report"]["analysis"], "completed")
+            self.assertEqual(client.post(path, headers=headers[0], json={}).status_code, 200)
+        job = queue.dequeue(timeout=0)
+        self.assertEqual(job.event.requester_id, 1)
+        self.assertEqual(runtime.run_cycle(job.employee_id, job.event)["analysis"], "completed")
+        scheduled = Event(EventType.SCHEDULER, "emp1", source="scheduler", requester_id=1)
+        self.assertEqual(runtime.run_cycle("emp1", scheduled)["analysis"], "completed")
+        with self.assertRaises(G.AuthorizationDenied):
+            runtime.run_cycle("emp1", replace(scheduled, requester_id=2))
+        with self.assertRaises(G.AuthorizationDenied):
+            runtime.run_cycle("emp1", scheduled, lease=SimpleNamespace(job_id="foreign", tenant_id=2, employee_id="emp1"))
+        with G.execution(1, "emp1", source="worker"):
+            self.assertEqual(platform.run_cycle_now("emp3")["analysis"], "completed")
+            self.assertEqual(G.current.get().agent, "emp1")
+            with self.assertRaises(G.AuthorizationDenied):
+                platform.run_cycle_now("emp2", source="scheduler")
+        with G.execution(1, source="chat"), self.assertRaises(G.AuthorizationDenied):
+            platform.toggle_agent(platform="x", account_username="acct2", user_id=1, enabled=True)
+        self.assertEqual(repo.get("emp2").user_id, 2)
+        self.assertEqual(search.call.call_count, 4)
+        self.assertEqual(set(ledger.pending(1)), before)
+        with ledger.transaction() as db:
+            rows = [json.loads(raw) for (raw,) in db.execute("SELECT event FROM audit ORDER BY seq")]
+        decisions = [row[6] for row in rows if len(row) == 7 and row[3] == "runtime.run"]
+        self.assertTrue({"api_sync", "api", "scheduler"}.issubset({d["execution_source"] for d in decisions}))
+        self.assertTrue(any(d["policy_decision"] == "DENY" and d["decision_reason"] == "runtime-tenant-mismatch"
+                            for d in decisions))
+        for d in decisions:
+            self.assertTrue(all(d[k] for k in ("execution_id", "agent_id", "execution_source", "action", "trace_id",
+                                               "policy_decision", "decision_reason", "policy_version")))
+
+    def test_private_tool_install_requires_exact_owner_approval(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.aeos.api import routes
+        from app.aeos.employee.repository import SqlEmployeeRepository
+        from app.aeos.services import tools_service
+        from app.auth.security import create_access_token
+
+        api = FastAPI()
+        api.include_router(routes.router)
+        path = "/api/aeos/employees/emp1/tools/private"
+        data = {"name": "Fixture", "url": "https://example.org/mcp", "headers": {"X-API-Key": "fixture-value"}}
+        headers = [{"Authorization": "Bearer " + create_access_token({"sub": str(i)})} for i in (1, 2)]
+        before = set(ledger.pending(1))
+        with patch.object(routes, "get_platform", return_value=SimpleNamespace(repository=SqlEmployeeRepository())), \
+             patch.object(tools_service, "add_private", return_value={"server": "fixture"}) as install, TestClient(api) as client:
+            self.assertEqual(client.post(path, headers=headers[1], json=data).status_code, 404)
+            self.assertEqual(client.post(path, headers=headers[0], json=data).status_code, 403)
+            [cid] = set(ledger.pending(1)) - before
+            preview = ledger.view(1, cid)
+            self.assertEqual(preview["action"], "employee.tool.install")
+            self.assertNotIn("fixture-value", json.dumps(preview))
+            ledger.approve(1, cid, preview["digest"])
+            self.assertEqual(client.post(path, headers=headers[0], json={**data, "url": "https://example.org/other"}).status_code, 403)
+            install.assert_not_called()
+            self.assertEqual(client.post(path, headers=headers[0], json=data).status_code, 200)
+            install.assert_called_once()
+            self.assertEqual(client.post(path, headers=headers[0], json=data).status_code, 403)
 
     def test_registry_rejects_missing_or_foreign_principal_before_handler(self):
         server = Mock(name="server", tools=["web_search"])

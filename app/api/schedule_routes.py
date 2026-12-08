@@ -53,7 +53,7 @@ async def schedule_event(
     label_or_404(payload.username, current_user)
     try:
         gateway.account("schedule_post", payload.username, payload.model_dump(),
-                        user_id=current_user.id, sensitive=True)
+                        user_id=current_user.id)
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from None
     try:

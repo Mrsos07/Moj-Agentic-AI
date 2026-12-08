@@ -320,6 +320,15 @@ def _guard_builtin(slug: str) -> None:
 
 def update_mcp(slug: str, patch: Dict[str, Any], rediscover: bool = False) -> Dict[str, Any]:
     _guard_builtin(slug)
+    from app.aeos.security import gateway, ledger
+
+    if rediscover or patch.keys() - {"label", "description"}:
+        cfg = X.get(slug)
+        if cfg is None:
+            raise KeyError(slug)
+        action = "admin.mcp.rediscover" if rediscover else "admin.mcp.update"
+        gateway.api_decision(action, "", {"server": slug, "fields": sorted(patch),
+                             "revision": ledger.fingerprint([cfg, patch])}, permission="system.mcp.manage")
     cfg = X.update(slug, patch, TS.registry(), rediscover=rediscover)
     return X.public_view(cfg, connected=TS.registry().has(X.PREFIX + cfg["slug"]))
 

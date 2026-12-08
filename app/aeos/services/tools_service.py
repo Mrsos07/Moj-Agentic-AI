@@ -130,6 +130,11 @@ def set_attached(cfg, server: str, attach: bool) -> Dict[str, Any]:
 
         if not search_provider()[0]:
             raise ValueError("البحث غير مُهيّأ: أضف TAVILY_API_KEY إلى .env ثم أعد تشغيل الخادم")
+    from app.aeos.security import gateway
+
+    action = "employee.tool.attach" if attach else "employee.tool.detach"
+    gateway.owner(cfg.id, action=action)
+    gateway.decision(action, cfg.id, {"server": server})
     servers = [s for s in (cfg.mcp_servers or []) if s != server]
     if attach:
         servers.append(server)

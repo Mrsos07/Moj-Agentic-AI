@@ -60,7 +60,7 @@ def _x_save_cookies_sync(cookies_data: Union[str, dict, list], label: str, user_
         replacing = dst.exists()
         from app.aeos.security.ledger import fingerprint
         account("replace_session" if replacing else "create_session", account_name, {"fingerprint": fingerprint(cookies_data)},
-                sensitive=replacing, user_id=user_id, creating=not replacing)
+                user_id=user_id, creating=not replacing)
         # تحويل من JSON string إذا لزم الأمر
         if isinstance(cookies_data, str):
             cookies_data = json.loads(cookies_data)
@@ -141,7 +141,7 @@ def x_delete_account(account_name: str, user_id: Optional[int] = None) -> Dict[s
         نتيجة عملية الحذف
     """
     from app.aeos.security.gateway import account
-    account("x_delete_account", safe_label(account_name), {}, sensitive=True, user_id=user_id)
+    account("x_delete_account", safe_label(account_name), {}, user_id=user_id)
     try:
         safe_account = safe_label(account_name)
         cookie_file = COOKIES_DIR / f"{safe_account}.json"
@@ -302,7 +302,7 @@ def x_post(label: str, text: str, media_url: Optional[str] = None, headless: boo
         نتيجة عملية النشر
     """
     from app.aeos.security.gateway import account
-    account("x_post", safe_label(label), {"text": text, "media_url": media_url}, sensitive=False)
+    account("x_post", safe_label(label), {"text": text, "media_url": media_url})
     try:
         # تشغيل في thread منفصل لتجنب تعارض asyncio
         loop = None
@@ -341,7 +341,7 @@ def x_delete_tweet(label: str, tweet_id: str, headless: bool = True) -> Dict[str
         نتيجة عملية الحذف
     """
     from app.aeos.security.gateway import account
-    account("x_delete_tweet", safe_label(label), {"tweet_id": tweet_id}, sensitive=True)
+    account("x_delete_tweet", safe_label(label), {"tweet_id": tweet_id})
     try:
         label = safe_label(label)
         print(f"[Tools] حذف تغريدة عبر API: label={label}, tweet_id={tweet_id}")
@@ -431,7 +431,7 @@ def x_update_profile(
         نتيجة عملية التحديث
     """
     from app.aeos.security.gateway import account
-    account("x_update_profile", safe_label(label), {"name": name, "bio": bio, "location": location, "website": website, "avatar_url": avatar_url, "banner_url": banner_url}, sensitive=True)
+    account("x_update_profile", safe_label(label), {"name": name, "bio": bio, "location": location, "website": website, "avatar_url": avatar_url, "banner_url": banner_url})
     try:
         # تشغيل في thread منفصل لتجنب تعارض asyncio
         loop = None
@@ -474,7 +474,7 @@ def _x_like_sync(label: str, tweet_url: str, headless: bool = True) -> Dict[str,
 def x_like(label: str, tweet_url: str, headless: bool = True) -> Dict[str, Any]:
     """إعجاب بتغريدة على منصة X"""
     from app.aeos.security.gateway import account
-    account("x_like", safe_label(label), {"tweet_url": tweet_url}, sensitive=False)
+    account("x_like", safe_label(label), {"tweet_url": tweet_url})
     try:
         loop = None
         try:
@@ -509,7 +509,7 @@ def _x_repost_sync(label: str, tweet_url: str, headless: bool = True) -> Dict[st
 def x_repost(label: str, tweet_url: str, headless: bool = True) -> Dict[str, Any]:
     """إعادة نشر تغريدة على منصة X"""
     from app.aeos.security.gateway import account
-    account("x_repost", safe_label(label), {"tweet_url": tweet_url}, sensitive=False)
+    account("x_repost", safe_label(label), {"tweet_url": tweet_url})
     try:
         loop = None
         try:
@@ -544,7 +544,7 @@ def _x_follow_sync(label: str, profile_url: str, headless: bool = True) -> Dict[
 def x_follow(label: str, profile_url: str, headless: bool = True) -> Dict[str, Any]:
     """متابعة حساب على منصة X"""
     from app.aeos.security.gateway import account
-    account("x_follow", safe_label(label), {"profile_url": profile_url}, sensitive=False)
+    account("x_follow", safe_label(label), {"profile_url": profile_url})
     try:
         loop = None
         try:
@@ -566,7 +566,7 @@ def x_follow(label: str, profile_url: str, headless: bool = True) -> Dict[str, A
 def x_unfollow(label: str, profile_url: str, headless: bool = True) -> Dict[str, Any]:
     """إلغاء متابعة حساب على منصة X"""
     from app.aeos.security.gateway import account
-    account("x_unfollow", safe_label(label), {"profile_url": profile_url}, sensitive=True)
+    account("x_unfollow", safe_label(label), {"profile_url": profile_url})
     try:
         label = safe_label(label)
         loop = None
@@ -607,7 +607,7 @@ def _x_reply_sync(label: str, tweet_url: str, reply_text: str, headless: bool = 
 def x_reply(label: str, tweet_url: str, reply_text: str, headless: bool = True) -> Dict[str, Any]:
     """الرد على تغريدة على منصة X"""
     from app.aeos.security.gateway import account
-    account("x_reply", safe_label(label), {"tweet_url": tweet_url, "reply_text": reply_text}, sensitive=False)
+    account("x_reply", safe_label(label), {"tweet_url": tweet_url, "reply_text": reply_text})
     try:
         loop = None
         try:
@@ -629,7 +629,7 @@ def x_reply(label: str, tweet_url: str, reply_text: str, headless: bool = True) 
 def x_bookmark(label: str, tweet_url: str, headless: bool = True) -> Dict[str, Any]:
     """حفظ تغريدة في المفضلة على منصة X"""
     from app.aeos.security.gateway import account
-    account("x_bookmark", safe_label(label), {"tweet_url": tweet_url}, sensitive=False)
+    account("x_bookmark", safe_label(label), {"tweet_url": tweet_url})
     try:
         label = safe_label(label)
         loop = None
@@ -786,7 +786,7 @@ def x_fetch_timeline(account_name: str, count: int = 50, user_id: Optional[int] 
         user_id: معرف مستخدم موج (اختياري - لربط التغريدات بمستخدم)
     """
     from app.aeos.security.gateway import account
-    account("x_fetch_timeline", safe_label(account_name), {"count": count}, sensitive=False, user_id=user_id)
+    account("x_fetch_timeline", safe_label(account_name), {"count": count}, user_id=user_id)
     try:
         from app.services.x_timeline_service import fetch_and_save_timeline
         safe_account = safe_label(account_name)
@@ -864,7 +864,7 @@ def x_set_account_category(account_name: str, category: str, user_id: Optional[i
         user_id: معرّف المستخدم
     """
     from app.aeos.security.gateway import account
-    account("x_set_account_category", safe_label(account_name), {"category": category}, sensitive=True, user_id=user_id)
+    account("x_set_account_category", safe_label(account_name), {"category": category}, user_id=user_id)
     try:
         if not user_id:
             return {"success": False, "message": "⚠️ لتحديد التصنيف يجب تسجيل الدخول"}
@@ -1072,7 +1072,7 @@ def x_post_to_category(category: str, content: str, user_id: Optional[int] = Non
         if gateway.current.get().user_id != user_id:
             gateway._deny("bulk-owner")
         gateway.decision("x.bulk_publish", "", {"accounts": sorted(a.username for a in accounts),
-                         "content": content, "rewrite": rewrite}, sensitive=True)
+                         "content": content, "rewrite": rewrite})
         # ننشر على كل حساب
         results = []
         for acc in accounts:
@@ -1136,7 +1136,7 @@ def x_view_timeline(account_name: str, limit: int = 10, offset: int = 0, user_id
         offset: تخطي عدد معين للتصفح (افتراضي 0)
     """
     from app.aeos.security.gateway import account
-    account("x_view_timeline", safe_label(account_name), {"limit": limit, "offset": offset}, sensitive=False, user_id=user_id)
+    account("x_view_timeline", safe_label(account_name), {"limit": limit, "offset": offset}, user_id=user_id)
     try:
         from app.services.x_timeline_service import get_saved_tweets, count_saved_tweets
         safe_account = safe_label(account_name)

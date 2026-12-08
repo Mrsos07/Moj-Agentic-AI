@@ -506,6 +506,8 @@ def check_skill_api_isolation() -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from app.aeos.api import routes as R
+    from app.aeos.security import gateway, ledger
+    from scripts.security_fixture import setup
 
     configs = {}
     for employee_id, owner in (("a", 1), ("b", 1), ("c", 2)):
@@ -528,7 +530,14 @@ def check_skill_api_isolation() -> None:
     with patch.object(R, "get_platform", return_value=platform), TestClient(app) as client:
         check("واجهة المهارات ترفض الطلب غير الموثق",
               client.get("/api/aeos/employees/a/skills").status_code in (401, 403))
-        app.dependency_overrides[R.get_current_user] = lambda: SimpleNamespace(id=1)
+        gateway.current.reset(setup(1, [("a", "skill_owner"), ("b", "skill_other")]))
+
+        async def owner():
+            user = SimpleNamespace(id=1)
+            gateway.authenticated(user)
+            return user
+
+        app.dependency_overrides[R.get_current_user] = owner
         with patch.object(CS, "fetch_skill_document") as fetch:
             denied = [
                 client.get("/api/aeos/employees/c/skills"),
@@ -549,6 +558,12 @@ def check_skill_api_isolation() -> None:
         other = client.post("/api/aeos/employees/a/skills/import",
                             json={"content": json.dumps(spec)}).json()["skill"]
         check("المعاينات المتزامنة لا تتشارك معرّف مهارة قابل للاستبدال", draft["id"] != other["id"])
+        pending = client.post("/api/aeos/employees/a/skills", json={"spec": draft})
+        [cid] = ledger.pending(1)
+        grant = ledger.view(1, cid)
+        check("حفظ مهارة جديدة يتوقف للمراجعة قبل الكتابة", pending.status_code == 403 and not writes
+              and grant["action"] == "employee.skill.create")
+        ledger.approve(1, cid, grant["digest"])
         created = client.post("/api/aeos/employees/a/skills", json={"spec": draft})
         check("التفعيل يحفظ للموظف المقصود فقط",
               created.status_code == 200 and writes == ["a"]
@@ -581,9 +596,19 @@ def check_skill_api_isolation() -> None:
         check("الإنشاء الصريح يعرض ما فهمه قبل الحفظ",
               generated.status_code == 200 and not generated.json()["saved"]
               and generated.json()["warnings"] and writes == ["a"])
+        skill_url = f"/api/aeos/employees/a/skills/{draft['id']}"
+        check("الإيقاف قبل إعادة التفعيل متاح", client.patch(skill_url, json={"enabled": False}).status_code == 200)
+        enabled = client.patch(skill_url, json={"enabled": True})
+        [cid] = ledger.pending(1)
+        grant = ledger.view(1, cid)
+        check("إعادة تفعيل المهارة تحتاج موافقة مستقلة", enabled.status_code == 403
+              and not CS.list_specs(configs["a"])[0]["enabled"] and grant["action"] == "employee.skill.activate")
+        ledger.approve(1, cid, grant["digest"])
+        check("التفعيل بعد موافقة المالك", client.patch(skill_url, json={"enabled": True}).status_code == 200)
+        writes.clear()
         configs["a"].mcp_servers = []
         blocked = client.post("/api/aeos/employees/a/skills", json={"spec": other})
-        check("الخادم نفسه يمنع تفعيل مهارة أدواتها ناقصة", blocked.status_code == 400 and writes == ["a"])
+        check("الخادم نفسه يمنع تفعيل مهارة أدواتها ناقصة", blocked.status_code == 400 and not writes)
         check("إيقاف مهارة يبقى ممكناً بعد فصل أدواتها",
               client.patch(f"/api/aeos/employees/a/skills/{draft['id']}",
                            json={"enabled": False}).status_code == 200)

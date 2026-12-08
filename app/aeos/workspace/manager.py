@@ -56,10 +56,10 @@ class Workspace:
             )
         return target
 
-    def _authorize(self, action, arguments=None, sensitive=False):
+    def _authorize(self, action, arguments=None):
         from ..security import gateway
         gateway.owner(self.employee_id)
-        gateway.decision("workspace." + action, self.employee_id, arguments or {}, sensitive=sensitive)
+        gateway.decision("workspace." + action, self.employee_id, arguments or {})
 
     # ---- generic files --------------------------------------------------
     def write_text(self, relative: str, content: str) -> Path:
@@ -114,12 +114,12 @@ class Workspace:
     def store_secret(self, name: str, value: Any) -> None:
         """Encrypt and persist a secret (cookie/token/api key/env var)."""
         from ..security.ledger import fingerprint
-        self._authorize("secret.store", {"name": name, "value_digest": fingerprint(value)}, sensitive=True)
+        self._authorize("secret.store", {"name": name, "value_digest": fingerprint(value)})
         enc = self._vault.encrypt_obj(value)
         self._entry("secrets", name, ".enc").write_text(enc, encoding="utf-8")
 
     def load_secret(self, name: str) -> Optional[Any]:
-        self._authorize("secret.read", {"name": name}, sensitive=True)
+        self._authorize("secret.read", {"name": name})
         p = self._entry("secrets", name, ".enc")
         if not p.exists():
             return None
@@ -136,7 +136,7 @@ class Workspace:
         content = clean(content)
         if len(content.encode()) > 2_000_000:
             raise ValueError("knowledge file too large")
-        self._authorize("knowledge.write", {"key": key, "digest": fingerprint(content)}, sensitive=True)
+        self._authorize("knowledge.write", {"key": key, "digest": fingerprint(content)})
         self._entry("knowledge", key, ".md").write_text(content, encoding="utf-8")
 
     def read_knowledge(self, key: str) -> Optional[str]:

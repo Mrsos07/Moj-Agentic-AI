@@ -132,6 +132,8 @@ class DbJobQueue(IJobQueue):
         """أدرج مهمة. يعيد (job_id، أُنشئت؟). مفتاح منع التكرار الموجود ⇒ المهمة القائمة.
         ``droppable`` (المجدولة): تُدمج مع مهمة منتظرة للموظف نفسه وتُسقط تحت الضغط بدل الرفض."""
         parent = parent if parent is not None else CURRENT_JOB.get()
+        if parent is not None and parent.tenant_id is not None and parent.tenant_id != tenant_id:
+            raise TaskLimitExceeded("child job must belong to the parent tenant")
         db = self._sf()
         try:
             if idempotency_key:

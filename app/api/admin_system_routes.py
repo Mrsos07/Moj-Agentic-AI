@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -12,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.auth.roles import require
+from app.aeos.security import gateway, ledger
 from app.db.database import get_db
 from app.db.models import User
 
@@ -119,6 +121,9 @@ def parse_mcp_snippet(body: SnippetIn,
 def test_mcp_connection(body: MCPFormIn,
                         user: User = Depends(require("system.mcp.manage"))) -> Dict[str, Any]:
     """اختبار الاتصال من نموذج الإضافة السريعة — يكتشف الأدوات ولا يحفظ شيئاً."""
+    if body.transport.lower() == "stdio":
+        gateway.api_decision("admin.mcp.test_stdio", "", {"server": body.name,
+                             "revision": ledger.fingerprint(body.model_dump())}, permission="system.mcp.manage")
     return {"ok": True, **_form_errors(lambda: _svc().test_form(body.model_dump()))}
 
 
@@ -126,8 +131,10 @@ def test_mcp_connection(body: MCPFormIn,
 def add_mcp(body: MCPFormIn, user: User = Depends(require("system.mcp.manage"))) -> Dict[str, Any]:
     """إضافة سريعة: الاسم + الاتصال (رابط HTTP أو أمر stdio) + المفتاح وطريقة إرساله.
     يتصل ويكتشف الأدوات قبل الحفظ، ثم يصير الخادم مدمجاً ويتصل به منسّق كل مالك."""
-    return {"ok": True, "server": _form_errors(lambda: _svc().add_from_form(body.model_dump(),
-                                                                           added_by=user.email))}
+    form = body.model_dump()
+    gateway.api_decision("admin.mcp.install", "", {"server": body.name, "transport": body.transport,
+                         "revision": ledger.fingerprint(form)}, permission="system.mcp.manage")
+    return {"ok": True, "server": _form_errors(lambda: _svc().add_from_form(form, added_by=user.email))}
 
 
 @router.get("/mcps/template")
@@ -157,10 +164,14 @@ async def upload_mcp(file: UploadFile = File(...), name: str = Form(""), descrip
     يتصل النظام بالخادم ويكتشف أدواته قبل الحفظ — خادم لا يعمل لا يُحفظ.
     ``env``: مفاتيح الحزمة الداخلية (سطر KEY=value لكل متغيّر) — تُحفظ خارج git."""
     data = await _read_upload(file)
+    scope = {"coordinator": coordinator, "employees": employees}
+    keys = _parse_kv(env)
+    gateway.api_decision("admin.mcp.upload", "", {"file": file.filename, "server": name, "scope": scope,
+                         "revision": ledger.fingerprint([hashlib.sha256(data).hexdigest(), description, keys])},
+                         permission="system.mcp.manage")
     try:
         result = _svc().add_from_upload(file.filename or "", data, added_by=user.email, name=name,
-                                        description=description, env=_parse_kv(env),
-                                        scope={"coordinator": coordinator, "employees": employees})
+                                        description=description, env=keys, scope=scope)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - فشل تشغيل/اتصال الخادم
@@ -177,6 +188,8 @@ def patch_mcp(slug: str, body: MCPPatchIn,
     patch = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
         return {"ok": True, "server": _svc().update_mcp(slug, patch)}
+    except HTTPException:
+        raise
     except KeyError:
         raise HTTPException(404, "server not found")
     except ValueError as exc:
@@ -190,6 +203,8 @@ def test_mcp(slug: str, user: User = Depends(require("system.mcp.manage"))) -> D
     """أعد الاتصال واكتشاف الأدوات (بعد تحديث الخادم أو مفاتيحه)."""
     try:
         return {"ok": True, "server": _svc().update_mcp(slug, {}, rediscover=True)}
+    except HTTPException:
+        raise
     except KeyError:
         raise HTTPException(404, "server not found")
     except ValueError as exc:
@@ -236,6 +251,8 @@ async def upload_skill(file: UploadFile = File(...), overwrite: bool = Form(Fals
     from app.aeos.skills import system_skills as SS
 
     data = await _read_upload(file)
+    gateway.api_decision("admin.skill.install", "", {"file": file.filename, "overwrite": overwrite,
+                         "revision": hashlib.sha256(data).hexdigest()}, permission="system.skills.manage")
     try:
         return {"ok": True, "skill": SS.save_upload(file.filename or "", data, added_by=user.email,
                                                     overwrite=overwrite)}
@@ -248,6 +265,13 @@ def patch_skill(slug: str, body: SkillPatchIn,
                 user: User = Depends(require("system.skills.manage"))) -> Dict[str, Any]:
     from app.aeos.skills import system_skills as SS
 
+    if body.enabled or body.content is not None:
+        prior = SS.get(slug)
+        if prior is None:
+            raise HTTPException(404, "skill not found")
+        gateway.api_decision("admin.skill.update", "", {"skill": slug, "enabled": body.enabled,
+                             "revision": ledger.fingerprint([prior, SS.raw(slug), body.content])},
+                             permission="system.skills.manage")
     try:
         return {"ok": True, "skill": SS.update(slug, enabled=body.enabled, content=body.content)}
     except KeyError:
@@ -260,7 +284,6 @@ def patch_skill(slug: str, body: SkillPatchIn,
 def delete_skill(slug: str, user: User = Depends(require("system.skills.manage"))) -> Dict[str, Any]:
     from app.aeos.skills import system_skills as SS
 
-    from app.aeos.security import gateway, ledger
     skill = SS.get(slug)
     if skill and skill.get("kind") != "employee":
         gateway.api_decision("admin.skill.delete", "", {"skill": slug, "revision": ledger.fingerprint(skill)})

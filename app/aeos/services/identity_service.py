@@ -238,7 +238,7 @@ def request_apply_identity(cfg, user_id: Optional[int],
         identity = generate_preview(cfg, entities or {})
         identity_store.remember_preview(cfg.id, user_id, identity)
         return f"أُعدّت معاينة جديدة للموظف @{cfg.account_username}. راجعها ثم اطلب تطبيق الهوية."
-    gateway.decision("identity.apply", cfg.id, {"account": cfg.account_username, "identity": identity}, sensitive=True)
+    gateway.decision("identity.apply", cfg.id, {"account": cfg.account_username, "identity": identity})
     record = identity_store.create_pending(cfg, user_id, identity)
     _start(cfg, record)
     what = " + ".join(lbl for lbl, on in (

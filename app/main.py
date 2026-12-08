@@ -1177,7 +1177,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 return
             from app.aeos.security import gateway
             gateway.current.set(None)
-            gateway.bind(auth_uid)
+            gateway.bind(auth_uid, source="chat")
             # نبضة على مستوى التطبيق: المتصفح لا يرى ping/pong الخاص بالبروتوكول،
             # فبدونها يظل السوكت «مفتوحاً» ظاهرياً بعد موت الخادم ولا تصل رسائل.
             # يجب أن تُعالج قبل أي شيء، وإلا حُسبت رسالةً فارغة وأُزعج الوكيل بها.

@@ -14,13 +14,14 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.auth.ownership import is_admin, label_or_404, owns_employee
+from app.auth.ownership import is_admin, label_or_404, label_owner_ids, owns_employee
 from app.auth.dependencies import get_current_user as _optional_user
 from app.auth.ownership import require_user as get_current_user
 from app.auth.roles import require as require_perm
 from app.db.models import User
 
 from ..security.gateway import api_decision
+from ..security import gateway, ledger
 from ..bootstrap import get_platform
 from ..employee.models import (
     EmployeeConfig, EmployeeStatus, Goal, Persona, SchedulerConfig,
@@ -162,7 +163,9 @@ def create_employee(body: EmployeeIn, current_user: User = Depends(get_current_u
     platform = get_platform()
     # المالك من التوكن لا من الجسم، والحساب يجب أن يكون للمستخدم (لا موظف على كوكيز غيره)
     body.user_id = current_user.id
-    label_or_404(body.cookie_label or body.account_username, current_user)
+    _employee_account(body, current_user)
+    _authorize_employee_permissions(body, None, EmployeeIn.model_fields["installed_skills"].default,
+                                    EmployeeIn.model_fields["mcp_servers"].default)
     persona = Persona.from_dict(body.persona.dict()) if body.persona else Persona(
         display_name=body.account_username
     )
@@ -371,8 +374,26 @@ def employee_logs(
 @router.post("/employees/{employee_id}/trigger")
 def trigger(employee_id: str, body: TriggerIn,
             current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    from ..security.data import validate
+
     platform = get_platform()
-    _employee_or_404(employee_id, current_user)
+    try:
+        _employee_or_404(employee_id, current_user)
+    except HTTPException:
+        gateway.audit_denial("ownership", action="runtime.submit", agent=employee_id)
+        raise
+    if body.event_type not in {"manual", "mention", "reply", "notification", "news_update", "webhook"}:
+        gateway.audit_denial("trigger-event-type", action="runtime.submit", agent=employee_id)
+        raise HTTPException(400, "invalid trigger event type")
+    if {"workflow_id", "workflow_step_id", "workflow_lease_token", "directed_topic", "directed_engagement",
+        "directed_mission", "owner_directed", "media_brief", "media_brief_items"}.intersection(body.payload):
+        gateway.audit_denial("trigger-server-owned-fields", action="runtime.submit", agent=employee_id)
+        raise HTTPException(400, "trigger payload contains server-owned fields")
+    try:
+        validate(body.payload, {"type": "object", "additionalProperties": True})
+    except (ValueError, TypeError) as exc:
+        gateway.audit_denial("trigger-schema", action="runtime.submit", agent=employee_id)
+        raise HTTPException(400, "invalid trigger payload") from exc
     if body.sync:
         report = platform.run_cycle_now(employee_id, body.event_type, body.payload)
         return {"ok": True, "mode": "sync", "report": report}
@@ -643,14 +664,41 @@ def stats(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
 
 
 # ─────────────────── agent toggle (chatbot) ───────────────────
+def _employee_account(body, user):
+    account = body.cookie_label or body.account_username
+    if label_owner_ids(account) != {user.id} or label_owner_ids(body.account_username) - {user.id}:
+        raise HTTPException(404, "account not found")
+
+
+def _authorize_employee_permissions(body, existing, default_skills=(), default_servers=()):
+    add_skills = sorted(set(body.installed_skills or ()) - set(existing.installed_skills if existing else default_skills))
+    add_servers = sorted(set(body.mcp_servers or ()) - set(existing.mcp_servers if existing else default_servers))
+    previous = existing.business_rules if existing else {}
+    rules = {k: v for k, v in body.business_rules.items() if previous.get(k) != v and (
+        k in {"custom_skills", "tools_opt_out", "web_search", "quality_gate", "min_relevance_score",
+              "require_grounded_topic", "llm_decision_review"} or k.startswith(("enforce_", "max_")))}
+    account = body.cookie_label or body.account_username
+    account_changed = existing and body.cookie_label and account != existing.cookie_label
+    if add_skills or add_servers or rules or account_changed:
+        api_decision("employee.permissions.update", existing.id if existing else "", {
+            "account": account, "platform": body.platform, "skills_added": add_skills, "servers_added": add_servers,
+            "rules_changed": sorted(rules), "revision": ledger.fingerprint({"rules": rules,
+                "handle": body.account_username, "mcp_servers": body.mcp_servers, "skills": body.installed_skills}),
+        })
+
+
 @router.post("/agent/toggle")
 def toggle_agent(body: AgentToggleIn, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """Turn an account's autonomous agent on/off from the chatbot UI."""
     platform = get_platform()
-    label_or_404(body.cookie_label or body.account_username, current_user)
+    _employee_account(body, current_user)
     existing = platform.repository.get_by_account(body.platform, body.account_username)
-    if existing is not None and not owns_employee(existing, current_user):
+    if existing is not None and existing.user_id != current_user.id:
         raise HTTPException(404, "agent not found for this account")
+    from ..services.tools_service import CORE_SERVERS, OPTIONAL_BUILTIN
+
+    _authorize_employee_permissions(body, existing, EmployeeIn.model_fields["installed_skills"].default,
+                                    (*CORE_SERVERS, *OPTIONAL_BUILTIN))
     view = platform.toggle_agent(
         platform=body.platform,
         account_username=body.account_username,
@@ -958,13 +1006,15 @@ def _skill_preview(cfg, spec, *, warnings=None, saved=False) -> Dict[str, Any]:
             "warnings": warnings or [], "readiness": CS.skill_readiness(cfg, spec)}
 
 
-def _save_skill(cfg, spec):
+def _save_skill(cfg, spec, *, action="employee.skill.create"):
     from ..skills import custom as CS
 
     clean = CS.normalize_spec(spec)
     readiness = CS.skill_readiness(cfg, clean)
     if clean.get("enabled", True) and not readiness["ready"]:
         raise ValueError("المهارة غير جاهزة: " + "؛ ".join(readiness["warnings"]))
+    if action:
+        api_decision(action, cfg.id, {"spec": {k: v for k, v in clean.items() if k != "created_at"}})
     saved = CS.save_spec(cfg, clean)
     get_platform().repository.save(cfg)
     return saved
@@ -1033,12 +1083,14 @@ def generate_employee_skill(employee_id: str, body: SkillGenerateIn,
 
     cfg = _employee_or_404(employee_id, current_user)
     warnings = []
+    if body.activate:
+        api_decision("employee.skill.generate", employee_id, {"prompt": body.prompt})
     try:
         spec = CS.generate_spec(body.prompt, cfg, get_platform().llm,
                                 _strict=True, _warnings=warnings)
         spec["id"] = f"custom_{uuid.uuid4().hex}"
         if body.activate:
-            spec = _save_skill(cfg, spec)
+            spec = _save_skill(cfg, spec, action=None)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return _skill_preview(cfg, spec, warnings=warnings, saved=body.activate)
@@ -1092,7 +1144,8 @@ def patch_employee_skill(employee_id: str, skill_id: str,
     if spec is None:
         raise HTTPException(404, "skill not found")
     try:
-        _save_skill(cfg, {**spec, "enabled": body.enabled})
+        action = "employee.skill.activate" if body.enabled else "employee.skill.disable"
+        _save_skill(cfg, {**spec, "enabled": body.enabled}, action=action)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True, "employee_id": employee_id, "skill_id": skill_id, "enabled": body.enabled}
@@ -1328,8 +1381,11 @@ def add_external_tool(body: ExternalMCPIn,
     للنظام كله. الواجهة المعتمدة الآن لوحة التحكم (/api/admin/system/mcps)."""
     from ..services import tools_service as TS
 
+    raw = body.model_dump()
+    api_decision("admin.mcp.install", "", {"server": body.name, "transport": body.transport,
+                     "revision": ledger.fingerprint(raw)}, permission="system.mcp.manage")
     try:
-        return {"ok": True, "server": TS.add_external(body.model_dump())}
+        return {"ok": True, "server": TS.add_external(raw)}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - فشل الاتصال/البروتوكول
@@ -1357,6 +1413,8 @@ def attach_employee_tool(employee_id: str, body: ToolAttachIn,
     cfg = _employee_or_404(employee_id, current_user)
     try:
         return {"ok": True, **TS.set_attached(cfg, body.server, body.attach)}
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -1389,6 +1447,8 @@ def add_private_tool(employee_id: str, body: PrivateMCPIn,
 
     cfg = _employee_or_404(employee_id, current_user)
     raw = {**body.model_dump(), "transport": "http"}
+    api_decision("employee.tool.install", employee_id, {"servers": [body.name],
+                 "revision": ledger.fingerprint([raw])})
     return {"ok": True, "server": _private_errors(lambda: TS.add_private(cfg, raw, current_user.email))}
 
 
@@ -1404,6 +1464,8 @@ async def upload_private_tool(employee_id: str, file: UploadFile = File(...),
     if len(data) > 512 * 1024:
         raise HTTPException(413, "ملف الإعداد أكبر من 512KB")
     raws = _private_errors(lambda: EM.parse_upload(data))
+    api_decision("employee.tool.install", employee_id, {"servers": [raw.get("name") for raw in raws],
+                 "revision": ledger.fingerprint(raws)})
     saved, errors = [], []
     for raw in raws:
         try:

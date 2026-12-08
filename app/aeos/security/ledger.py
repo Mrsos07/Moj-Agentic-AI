@@ -36,9 +36,12 @@ def transaction():
     return stores.transaction("agent_security")
 
 
-def audit(db, correlation, owner, action, decision, grant=None):
+def audit(db, correlation, owner, action, decision, grant=None, *, metadata=None):
     previous = db.execute("SELECT tag FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
-    event = _json([int(time.time()), correlation, owner, action, decision, grant])
+    fields = [int(time.time()), correlation, owner, action, decision, grant]
+    if metadata is not None:
+        fields.append(metadata)
+    event = _json(fields)
     tag = hmac.new(_key(b"audit"), ((previous[0] if previous else "") + event).encode(), hashlib.sha256).hexdigest()
     db.execute("INSERT INTO audit(event,tag) VALUES(%s,%s)", (event, tag))
 
@@ -62,11 +65,12 @@ def _signature(cid, owner, scope, expires):
     return hmac.new(_key(b"grant"), _json([cid, owner, scope, expires]).encode(), hashlib.sha256).hexdigest()
 
 
-def decide(owner, agent, conversation, action, args, correlation, sensitive):
+def decide(owner, agent, conversation, action, args, correlation, sensitive, *, metadata=None):
     scope = hmac.new(_key(b"scope"), _json([owner, agent, conversation, action, args]).encode(),
                      hashlib.sha256).hexdigest()
     now = int(time.time())
     pending = None
+    limit_reached = False
     with transaction() as db:
         if sensitive:
             db.execute("DELETE FROM grants WHERE expires<=%s", (now,))
@@ -74,21 +78,30 @@ def decide(owner, agent, conversation, action, args, correlation, sensitive):
                              (owner, scope)).fetchone()
             if row and row[1] == "approved" and hmac.compare_digest(row[3], _signature(row[0], owner, scope, row[2])):
                 db.execute("DELETE FROM grants WHERE id=%s", (row[0],))
-                audit(db, correlation, owner, action, "consume", row[0])
+                consumed = ({**metadata, "policy_decision": "ALLOW", "decision_reason": "human_approval_consumed"}
+                            if metadata is not None else None)
+                audit(db, correlation, owner, action, "consume", row[0], metadata=consumed)
                 if challenge.get() == row[0]:
                     challenge.set(None)
                 return
             if row:
                 pending = row[0]
+            elif db.execute("SELECT count(*) FROM grants WHERE owner=%s", (owner,)).fetchone()[0] >= 64:
+                limit_reached = True
             else:
-                if db.execute("SELECT count(*) FROM grants WHERE owner=%s", (owner,)).fetchone()[0] >= 64:
-                    raise PermissionError("عدد طلبات الموافقة المعلّقة تجاوز الحد")
                 pending = uuid.uuid4().hex
                 preview = Fernet(base64.urlsafe_b64encode(_key(b"preview"))).encrypt(
                     _json({"agent": agent, "conversation": conversation, "action": action, "arguments": args}).encode())
                 db.execute("INSERT INTO grants VALUES(%s,%s,%s,%s,%s,%s,%s)",
                            (pending, owner, scope, now + TTL, "pending", preview, ""))
-        audit(db, correlation, owner, action, "approval-required" if pending else "allow", pending)
+        if limit_reached:
+            audit(db, correlation, owner, action, "deny", metadata={
+                **(metadata or {}), "policy_decision": "DENY", "decision_reason": "pending_approval_limit"})
+        else:
+            audit(db, correlation, owner, action, "approval-required" if pending else "allow", pending,
+                  metadata=metadata)
+    if limit_reached:
+        raise PermissionError("عدد طلبات الموافقة المعلّقة تجاوز الحد")
     if pending:
         challenge.set(pending)
         raise PermissionError(f"تتطلب العملية موافقة المالك. أرسل في الشات: معاينة {pending}")
@@ -157,7 +170,7 @@ def history(owner, limit=50):
         rows = db.execute("SELECT event FROM audit ORDER BY seq DESC LIMIT 5000").fetchall()
     for (event,) in rows:
         try:
-            ts, _corr, who, action, decision, grant = json.loads(event)
+            ts, _corr, who, action, decision, grant = json.loads(event)[:6]
         except (ValueError, TypeError):
             continue
         if who != owner or decision not in _DECISIONS:

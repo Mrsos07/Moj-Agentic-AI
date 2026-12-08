@@ -443,8 +443,7 @@ def retry_step(workflow_id: str, step_id: str, user_id: int, verified_not_posted
             if not verified_not_posted:
                 raise PermissionError("الخطوة UNKNOWN: تحقق أن لا شيء نُشر على X ثم أعدها مع verified_not_posted")
             from app.aeos.security.gateway import decision
-            decision("workflow.retry_unknown", step.employee_id, {"workflow": workflow_id, "step": step_id},
-                     sensitive=True)
+            decision("workflow.retry_unknown", step.employee_id, {"workflow": workflow_id, "step": step_id})
             db.query(A).filter(A.workflow_step_id == step_id, A.status.in_(["INTENT", "UNKNOWN"])).update(
                 {A.status: "FAILED", A.error: "المالك تحقق أنه لم يقع على X", A.updated_at: datetime.utcnow()},
                 synchronize_session=False)

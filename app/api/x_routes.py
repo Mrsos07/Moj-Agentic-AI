@@ -259,7 +259,7 @@ async def x_upload_cookies(
         try:
             from app.aeos.security.ledger import fingerprint
             account("replace_session" if replacing else "create_session", account_name, {"fingerprint": fingerprint(cookies_data)},
-                    sensitive=replacing, user_id=current_user.id, creating=not replacing)
+                    user_id=current_user.id, creating=not replacing)
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from None
         # تحويل إلى صيغة Playwright
@@ -340,7 +340,7 @@ async def x_post(
         label = label_or_404(safe_label(request.label), current_user)
         from app.aeos.security.gateway import account
         try:
-            account("post", label, request.model_dump(exclude={"label"}), sensitive=True)
+            account("post", label, request.model_dump(exclude={"label"}))
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from None
         cookie_file = COOKIES_DIR / f"{label}.json"
@@ -407,7 +407,7 @@ async def x_profile_update(
         label = label_or_404(safe_label(request.label), current_user)
         from app.aeos.security.gateway import account
         try:
-            account("update_profile", label, request.model_dump(exclude={"label"}), sensitive=True)
+            account("update_profile", label, request.model_dump(exclude={"label"}))
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from None
         cookie_file = COOKIES_DIR / f"{label}.json"
@@ -528,7 +528,7 @@ async def delete_x_account(
         label = label_or_404(safe_label(label), current_user)
         from app.aeos.security.gateway import account
         try:
-            account("delete_account", label, {}, sensitive=True)
+            account("delete_account", label, {})
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from None
         cookie_file = COOKIES_DIR / f"{label}.json"

@@ -686,7 +686,7 @@ class _Tools:
         from . import campaigns
         from ..security.gateway import decision
         decision("campaign.dispatch", "", {"topic": topic, "employees": [
-            {"id": cfg.id, "proposal": proposal} for cfg, proposal in chosen]}, sensitive=True)
+            {"id": cfg.id, "proposal": proposal} for cfg, proposal in chosen]})
         clear_pending_plan(self.user_id)
 
         # حملة دائمة (workflows): الخطوات تُحفظ قبل أي توجيه، والمشغّل القائد يوزّعها ويستأنفها بعد أي

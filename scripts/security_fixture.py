@@ -26,9 +26,9 @@ def reviewed_fixture_actions(user_id, actions):
     """For scripted success cases, simulate a reviewer of the specified action types."""
     decide = ledger.decide
 
-    def reviewed(owner, agent, conversation, action, args, correlation, sensitive):
+    def reviewed(owner, agent, conversation, action, args, correlation, sensitive, **kwargs):
         try:
-            return decide(owner, agent, conversation, action, args, correlation, sensitive)
+            return decide(owner, agent, conversation, action, args, correlation, sensitive, **kwargs)
         except PermissionError:
             if not sensitive or owner != user_id or action not in actions:
                 raise
@@ -37,7 +37,7 @@ def reviewed_fixture_actions(user_id, actions):
                 if (preview["action"], preview["agent"], preview["conversation"], preview["arguments"]) == (
                         action, agent, conversation, args):
                     ledger.approve(owner, cid, preview["digest"])
-                    return decide(owner, agent, conversation, action, args, correlation, sensitive)
+                    return decide(owner, agent, conversation, action, args, correlation, sensitive, **kwargs)
             raise
 
     return patch.object(ledger, "decide", reviewed)
