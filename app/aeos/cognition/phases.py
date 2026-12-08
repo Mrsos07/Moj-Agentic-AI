@@ -1197,6 +1197,7 @@ class ExecutePhase(ICognitivePhase):
 
     def run(self, context: "ExecutionContext") -> None:
         from ..decision.engine import WeightedUtilityDecisionEngine
+        from ..security.publishing import cycle_action
         from . import learning
 
         decisions = deepcopy(context.scratch.get("decisions", []))
@@ -1257,10 +1258,11 @@ class ExecutePhase(ICognitivePhase):
                         break
                     continue
                 try:
-                    result = context.capabilities.execute(
-                        CapabilityRequest(name=action.capability, params=deepcopy(action.params)),
-                        context,
-                    )
+                    with cycle_action(context, action):
+                        result = context.capabilities.execute(
+                            CapabilityRequest(name=action.capability, params=deepcopy(action.params)),
+                            context,
+                        )
                 except Exception as exc:  # noqa: BLE001 - قد يكون الفعل وقع قبل الاستثناء
                     _journal_finish(context, "UNKNOWN", error=f"{type(exc).__name__}: {exc}")
                     raise

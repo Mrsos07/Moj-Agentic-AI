@@ -12,18 +12,33 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.db import database as _DB
-from app.db.models import ActionJournalRecord as A
+from app.db.models import AIEmployee, ActionJournalRecord as A
 
 logger = logging.getLogger("aeos.runtime.journal")
 
 INTENT, SUCCEEDED, FAILED, UNKNOWN = "INTENT", "SUCCEEDED", "FAILED", "UNKNOWN"
+
+
+class PublicationDenied(PermissionError):
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _used_today(entries, key, states, day):
+    succeeded = sum(entry.status == SUCCEEDED for entry in entries)
+    reserved = len(entries) - succeeded
+    counters = [int(state.get("counters", {}).get(key, 0)) for state in states
+                if state.get("flags", {}).get("counters_day") == day]
+    return max([succeeded, *counters]) + reserved
 
 
 def _key(job_id: str, capability: str, target: str, ordinal: int) -> str:
@@ -95,6 +110,57 @@ class ActionJournal:
             logger.exception("journal finish failed for entry %s", entry_id)
         finally:
             db.close()
+
+    def reserve_publication(self, entry_id: int, config, capability: str, username: str, account: str) -> None:
+        """Reserve one dispatch under the live lease and the employee's current limits."""
+        from ..decision.engine import PUBLISHING_CAPABILITIES, cycle_limit, local_now
+        from ..employee.models import SchedulerConfig
+
+        with self._sf() as db, db.begin():
+            self._queue.assert_fence(db, self._lease, lock=True)
+            employee = db.get(AIEmployee, self._lease.employee_id, with_for_update=True)
+            if (not employee or employee.user_id != self._lease.tenant_id or employee.status != "active"
+                    or employee.platform != "x" or employee.account_username != username
+                    or (employee.cookie_label or employee.account_username) != account):
+                raise PublicationDenied("publish-account-changed", "تغيّر ربط حساب الوكيل قبل النشر")
+            entry = db.get(A, entry_id, with_for_update=True)
+            if (not entry or entry.status != INTENT or entry.job_id != self._lease.job_id
+                    or entry.fence_token != self._lease.token or entry.employee_id != employee.id
+                    or entry.capability != capability or entry.workflow_step_id):
+                raise PublicationDenied("publish-journal-mismatch", "لا يوجد إجراء نشر صالح لهذه الدورة")
+            if entry.autonomous_publish_at is not None:
+                raise PublicationDenied("publish-already-attempted", "سُجّلت محاولة لهذا النشر، وتوقّف التنفيذ لمنع التكرار")
+
+            rules = json.loads(employee.business_rules_json or "{}")
+            scheduler = SchedulerConfig.from_dict(json.loads(employee.scheduler_json or "{}"))
+            now = local_now(SimpleNamespace(scheduler=scheduler))
+            midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).replace(tzinfo=None)
+            day = now.date().isoformat()
+            limit = min(int(rules.get("daily_post_target", 1)), int(rules.get("max_posts_per_day", 999)))
+            cycle_max = cycle_limit(capability, rules)
+            if (capability in rules.get("blocked_capabilities", []) or cycle_max <= 0 or limit <= 0
+                    or "x" not in json.loads(employee.mcp_servers_json or "[]")):
+                raise PublicationDenied("publish-disabled", "النشر متوقف وفق إعدادات هذا الوكيل")
+
+            today = or_(A.autonomous_publish_at >= midnight,
+                        and_(A.status.in_((SUCCEEDED, UNKNOWN)), A.updated_at >= midnight))
+            rows = db.execute(select(A.capability, A.status, (A.cycle_id == self._cycle_id).label("in_cycle"),
+                                     today.label("today")).where(
+                A.employee_id == employee.id, A.id != entry_id, A.capability.in_(PUBLISHING_CAPABILITIES),
+                or_(today, and_(A.cycle_id == self._cycle_id,
+                               or_(A.autonomous_publish_at.is_not(None), A.status.in_((SUCCEEDED, UNKNOWN)))))
+            )).all()
+            if sum(bool(row.in_cycle) for row in rows) >= cycle_max:
+                raise PublicationDenied("publish-cycle-limit", "بلغ الوكيل سقف النشر في هذه الدورة")
+            daily = [row for row in rows if row.today]
+            states = (json.loads(employee.runtime_state_json or "{}"), config.runtime_state.to_dict())
+            if _used_today(daily, "posts_today", states, day) >= limit:
+                raise PublicationDenied("publish-daily-limit", "بلغ الوكيل سقف النشر اليومي")
+            if capability == "publish_thread":
+                threads = [row for row in daily if row.capability == "publish_thread"]
+                if not rules.get("allow_threads", True) or _used_today(threads, "threads_today", states, day) >= int(rules.get("daily_thread_target", 1)):
+                    raise PublicationDenied("publish-thread-limit", "بلغ الوكيل سقف الثريدات اليومي أو أُوقف نشرها")
+            entry.autonomous_publish_at = now.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def entries(job_id: Optional[str] = None, cycle_id: Optional[str] = None,

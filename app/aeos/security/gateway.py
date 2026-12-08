@@ -126,7 +126,7 @@ def _permitted(p, agent, action):
         return False
 
 
-def _decide(action, agent, arguments, *, batch=None):
+def _decide(action, agent, arguments, *, batch=None, reserve_publication=None):
     p = current.get()
     if not p or (p.agent and p.agent != agent):
         _deny("principal", action=action, agent=agent)
@@ -134,7 +134,17 @@ def _decide(action, agent, arguments, *, batch=None):
         _deny("action-policy", action=action, agent=agent)
     if clean(arguments) != arguments:
         _deny("credential", action=action, agent=agent)
-    verdict = policy.evaluate(action, reviewed_batch=batch is not None and _take_x_call(p, agent, *batch))
+    reviewed = batch is not None and _take_x_call(p, agent, *batch)
+    reserved = False
+    if reserve_publication is not None and not reviewed:
+        from ..runtime.journal import PublicationDenied
+
+        try:
+            reserved = reserve_publication()
+        except PublicationDenied as exc:
+            audit_denial(exc.reason, action=action, agent=agent)
+            raise AuthorizationDenied(str(exc)) from None
+    verdict = policy.evaluate(action, reviewed_batch=reviewed, reserved_publication=reserved)
     if verdict.decision == policy.Decision.DENY:
         _deny(verdict.reason, action=action, agent=agent)
     ledger.decide(p.user_id, agent, p.conversation, action, arguments, p.correlation,
@@ -279,10 +289,14 @@ def mcp(server, request):
                 _deny("scheduled-owner", action=action, agent=agent)
     arguments = request.params
     batch = None
+    reserve_publication = None
     if name == "x":
+        from . import publishing
+
         arguments = {"account": label, "arguments": arguments}
         batch = (label, tool, request.params)
-    _decide(action, agent, arguments, batch=batch)
+        reserve_publication = publishing.reservation(p, row, tool, label)
+    _decide(action, agent, arguments, batch=batch, reserve_publication=reserve_publication)
 
 
 def external(cfg, tool, args):

@@ -26,7 +26,7 @@ logger = logging.getLogger("aeos.capabilities.handlers")
 
 def _x_context(context: "ExecutionContext") -> dict:
     """Resolve the X account identity (cookie_label) for MCP calls."""
-    return {"cookie_label": context.config.cookie_label, "server": "x"}
+    return {"cookie_label": context.config.cookie_label or context.config.account_username, "server": "x"}
 
 
 def _mark_engaged(context: "ExecutionContext", url: str) -> None:
@@ -762,7 +762,9 @@ class PublishContentCapability(ICapability):
         # hang. A timeout is transient/infra, not a media-format problem.
         err_txt = (res.error or "")
         is_timeout = ("مهلة" in err_txt) or ("timeout" in err_txt.lower())
-        if not res.success and (request.params.get("media_url") or "") and media_url and not is_timeout:
+        from ..security.publishing import was_attempted
+
+        if not res.success and (request.params.get("media_url") or "") and media_url and not is_timeout and not was_attempted():
             logger.warning(
                 "post_tweet with media failed, retrying text-only. error=%s media_url=%s",
                 res.error, (request.params.get("media_url") or "")[:120],
@@ -1684,7 +1686,9 @@ class PublishThreadCapability(ICapability):
         ))
         # الميديا ليست جوهر الثريد: إن أفشلتها المنصة أعِد المحاولة نصّاً فقط
         err = (res.error or "").lower()
-        if not res.success and media_url and "مهلة" not in (res.error or "") and "timeout" not in err:
+        from ..security.publishing import was_attempted
+
+        if not res.success and media_url and "مهلة" not in (res.error or "") and "timeout" not in err and not was_attempted():
             logger.warning("post_thread with media failed, retrying text-only: %s", res.error)
             res = context.mcp.call(MCPRequest(
                 employee_id=context.config.id, tool="post_thread",

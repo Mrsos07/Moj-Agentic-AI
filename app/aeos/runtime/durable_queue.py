@@ -321,10 +321,12 @@ class DbJobQueue(IJobQueue):
             return LOST_LEASE
         return "طلب الإلغاء" if row.cancel_requested else None
 
-    def assert_fence(self, db, lease: Lease) -> None:
+    def assert_fence(self, db, lease: Lease, *, lock=False) -> None:
         """داخل معاملة المستدعي (سجل الأفعال): العقد ما زال لهذا العامل ونشطاً."""
-        row = db.execute(select(J.lease_token, J.status, J.cancel_requested)
-                         .where(J.job_id == lease.job_id)).first()
+        query = select(J.lease_token, J.status, J.cancel_requested).where(J.job_id == lease.job_id)
+        if lock:
+            query = query.with_for_update()
+        row = db.execute(query).first()
         if row is None or row.lease_token != lease.token or row.status not in {s.value for s in ACTIVE}:
             raise StaleLease(f"{lease.job_id}: العقد {lease.token} لم يعد صالحاً — لا أثر خارجي")
         if row.cancel_requested:

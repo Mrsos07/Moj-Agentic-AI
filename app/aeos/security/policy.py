@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from enum import Enum
 
 
-VERSION = "aeos-execution-v1"
+VERSION = "aeos-execution-v2"
+ORIGINAL_X_TOOLS = {"post_tweet": "publish_content", "post_thread": "publish_thread"}
 
 
 class Decision(str, Enum):
@@ -46,10 +47,12 @@ _INTERNAL = {"runtime.submit", "runtime.run", "runtime.delegate", "sandbox.model
              "employee.control", "employee.tool.detach", "employee.skill.disable", "telegram.receive", "telegram.reply"}
 
 
-def evaluate(action: str, *, reviewed_batch: bool = False) -> Verdict:
+def evaluate(action: str, *, reviewed_batch: bool = False, reserved_publication: bool = False) -> Verdict:
     """Classify actions identified by validated server entry points."""
     if action.startswith("mcp.x.") and reviewed_batch:
         return Verdict(Decision.ALLOW, "approved_batch_call")
+    if action in {"mcp.x.post_tweet", "mcp.x.post_thread"} and reserved_publication:
+        return Verdict(Decision.ALLOW, "owner_configured_publication_within_limits")
     if action == "campaign.dispatch":
         return Verdict(Decision.REQUIRE_APPROVAL, "interactive_campaign")
     if action in _CONFIGURATION or action.startswith("admin."):
