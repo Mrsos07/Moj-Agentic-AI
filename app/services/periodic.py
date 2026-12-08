@@ -29,6 +29,14 @@ class Periodic:
         from app.core import service_runtime as SR
 
         self.trend = trend_scheduler
+        # AsyncIOScheduler (الترند) يُشغَّل داخل حلقة asyncio للتطبيق؛ تغيّر القيادة يحدث في خيط القائد
+        # («no running event loop») — نحفظ الحلقة هنا (يُنشأ من startup) ونحيل التشغيل/الإيقاف إليها
+        try:
+            import asyncio
+
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._loop = None
         self.on_interrupted = on_interrupted
         self.lock = lock or DbLock(LOCK_NAME)
         self.owner = owner or SR.INSTANCE
@@ -52,10 +60,19 @@ class Periodic:
         self.counters["leadership_changes"] += 1
         logger.info("periodic jobs %s on %s", "acquired" if leader else "released", self.owner)
         if self.trend is not None:
-            try:
-                (self.trend.start if leader else self.trend.stop)()
-            except Exception:  # noqa: BLE001
-                logger.exception("trend scheduler %s failed", "start" if leader else "stop")
+            action = self.trend.start if leader else self.trend.stop
+
+            def run():
+                try:
+                    action()
+                except Exception:  # noqa: BLE001
+                    logger.exception("trend scheduler %s failed", "start" if leader else "stop")
+
+            loop = self._loop
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(run)
+            else:
+                run()
 
     def reconcile_tasks(self) -> List[Dict[str, Any]]:
         from app.core import service_runtime as SR
