@@ -39,6 +39,7 @@ jobs:
       - name: compose files render (default + observability profile)
         env: {POSTGRES_PASSWORD: x, NEO4J_PASSWORD: x, QDRANT_API_KEY: x}
         run: |
+          cp .env.docker.example .env
           touch deploy/prometheus/metrics_token
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml --profile observability config -q
