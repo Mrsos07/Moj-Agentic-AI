@@ -34,9 +34,9 @@ class Periodic:
         try:
             import asyncio
 
-            self._loop = asyncio.get_running_loop()
+            self._app_loop = asyncio.get_running_loop()   # لا يُسمى _loop: «الاسم لتابع الخيط» (السطر 117)
         except RuntimeError:
-            self._loop = None
+            self._app_loop = None
         self.on_interrupted = on_interrupted
         self.lock = lock or DbLock(LOCK_NAME)
         self.owner = owner or SR.INSTANCE
@@ -68,7 +68,7 @@ class Periodic:
                 except Exception:  # noqa: BLE001
                     logger.exception("trend scheduler %s failed", "start" if leader else "stop")
 
-            loop = self._loop
+            loop = getattr(self, "_app_loop", None)
             if loop is not None and loop.is_running():
                 loop.call_soon_threadsafe(run)
             else:
