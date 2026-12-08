@@ -1,8 +1,7 @@
-"""Standing authorization for original X posts from a journaled cycle."""
+"""Authorize original X posts from a journaled cycle within the employee's limits."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-import os
 
 from .policy import ORIGINAL_X_TOOLS
 
@@ -49,9 +48,6 @@ def reservation(principal, row, tool, account):
     if (active is None or row is None or row.platform != "x" or row.status != "active"
             or active.principal != principal or principal.agent != row.id
             or active.capability != ORIGINAL_X_TOOLS.get(tool)):
-        return None
-    allowed = {entry.strip().casefold() for entry in os.getenv("AEOS_AUTONOMOUS_X_PUBLISH", "").split(",")}
-    if f"{row.user_id}:{row.account_username}".casefold() not in allowed:
         return None
     return lambda: active.reserve(row.account_username, account)
 

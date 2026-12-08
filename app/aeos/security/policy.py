@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 
-VERSION = "aeos-execution-v2"
+VERSION = "aeos-execution-v3"
 ORIGINAL_X_TOOLS = {"post_tweet": "publish_content", "post_thread": "publish_thread"}
 
 
@@ -52,7 +52,7 @@ def evaluate(action: str, *, reviewed_batch: bool = False, reserved_publication:
     if action.startswith("mcp.x.") and reviewed_batch:
         return Verdict(Decision.ALLOW, "approved_batch_call")
     if action in {"mcp.x.post_tweet", "mcp.x.post_thread"} and reserved_publication:
-        return Verdict(Decision.ALLOW, "owner_configured_publication_within_limits")
+        return Verdict(Decision.ALLOW, "autonomous_publication_within_limits")
     if action == "campaign.dispatch":
         return Verdict(Decision.REQUIRE_APPROVAL, "interactive_campaign")
     if action in _CONFIGURATION or action.startswith("admin."):

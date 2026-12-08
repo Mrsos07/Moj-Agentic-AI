@@ -373,7 +373,7 @@ rt3, ex3 = build()
 r3 = rt3.run_cycle(e, ev(e))
 check("legacy: الدورة كما كانت", ex3 and "runtime" not in r3 and not JR.entries(cycle_id=r3["cycle_id"]))
 
-print("6c) النشر الأصلي بتفويض المشغّل يلتزم بسجل الأفعال والسقف اليومي")
+print("6c) النشر الأصلي التلقائي لجميع الوكلاء يلتزم بسجل الأفعال والسقف اليومي")
 from app.aeos.capabilities import handlers as H  # noqa: E402
 from app.aeos.capabilities.registry import CapabilityRegistry  # noqa: E402
 from app.aeos.mcp.base import MCPRequest, MCPResponse  # noqa: E402
@@ -382,13 +382,19 @@ from app.aeos.security import gateway  # noqa: E402
 
 A, B, C = fresh()
 q = DbJobQueue(cfg())
-e = emp(A, real=True)
-employee = repo.get(e)
-employee.mcp_servers = ["x"]
-employee.business_rules.update(daily_post_target=4, max_posts_per_day=2, max_posts_per_cycle=1,
-                               allow_threads=True, daily_thread_target=1)
-repo.save(employee)
-account = employee.cookie_label or employee.account_username
+
+
+def publishing_employee(owner):
+    employee = repo.get(emp(owner, real=True))
+    employee.cookie_label = employee.account_username
+    employee.mcp_servers = ["x"]
+    employee.business_rules.update(daily_post_target=4, max_posts_per_day=2, max_posts_per_cycle=1,
+                                   allow_threads=True, daily_thread_target=1)
+    return repo.save(employee)
+
+
+employee, other_employee = publishing_employee(A), publishing_employee(B)
+e, account = employee.id, employee.cookie_label
 registry = MCPRegistry()
 x = SimpleNamespace(name="x", tools=["post_tweet", "post_thread"], cfg=None, call=Mock())
 registry.register(x)
@@ -402,7 +408,7 @@ def publish_cap(request, context):
     result = caps.execute(request, context)
     if result.success:
         repeat.append(registry.call(MCPRequest(context.config.id, "post_tweet", {"text": "fixture repeat"},
-                                               {"server": "x", "cookie_label": account})))
+                                               {"server": "x", "cookie_label": context.config.cookie_label})))
     return result
 
 
@@ -410,42 +416,45 @@ tweet = Decision(ProposedAction(capability="publish_content", params={"text": "F
 thread = Decision(ProposedAction(capability="publish_thread", params={"texts": ["Part one", "Part two"]}), 1, "test")
 
 
-def run_publication(action, event_type=EventType.SCHEDULER):
+def run_publication(employee_id, action, event_type=EventType.SCHEDULER):
     runtime, _ = build(decisions=[action], cap=publish_cap)
     runtime._mcp = registry
     runtime._workspaces.get = lambda eid: SimpleNamespace(employee_id=eid)
-    jid, worker, lease = one(q, runtime, e, etype=event_type)
+    jid, worker, lease = one(q, runtime, employee_id, etype=event_type)
     worker.run_lease(lease)
     return q.get(jid)["result"]["results"][0]
 
 
 with (patch.object(H, "_stock_media", return_value=""), patch.object(H, "_maybe_generate_image", return_value=""),
       patch.dict(os.environ, {"AEOS_AUTONOMOUS_X_PUBLISH": ""})):
-    denied = run_publication(tweet)
-    check("النشر بلا تفويض مسبق يتوقف للموافقة", not denied["success"] and bool(ledger.pending(A)) and not x.call.called)
-    before = set(ledger.pending(A))
+    x.call.side_effect = [MCPResponse.ok(tweet_url="https://x.com/fixture/status/1"),
+                          MCPResponse.fail("timeout at X"), MCPResponse.ok(tweet_url="https://x.com/fixture/status/2")]
+    published = run_publication(e, tweet, EventType.MANUAL)
+    check("النشر الأصلي في الدورة اليدوية متاح افتراضياً ضمن السقف", published["success"]
+          and not ledger.pending(A) and len(repeat) == 1 and not repeat[0].success and x.call.call_count == 1)
+    attempted_thread = run_publication(e, thread)
+    check("الثريد الأصلي في الدورة المجدولة يحجز محاولة واحدة", not attempted_thread["success"]
+          and x.call.call_count == 2 and x.call.call_args.args[0].tool == "post_thread")
+    employee = repo.get(e)
+    employee.runtime_state.counters.clear()
+    repo.save(employee)
+    capped = run_publication(e, tweet)
+    check("سقف النشر يمنع المحاولة الثالثة بعد ضياع العدّادات المحلية", "سقف النشر اليومي" in (capped["error"] or "")
+          and x.call.call_count == 2 and not ledger.pending(A), capped)
+
     with patch.dict(os.environ, {"AEOS_AUTONOMOUS_X_PUBLISH": f"{A}:{employee.account_username}"}):
-        x.call.side_effect = [MCPResponse.ok(tweet_url="https://x.com/fixture/status/1"),
-                              MCPResponse.fail("timeout at X")]
-        published = run_publication(tweet, EventType.MANUAL)
-        check("نشر المنشور الأصلي المخوّل في دورة يدوية دون تحدّ جديد", published["success"]
-              and set(ledger.pending(A)) == before and len(repeat) == 1 and not repeat[0].success and x.call.call_count == 1)
-        attempted_thread = run_publication(thread)
-        check("الثريد الأصلي المخوّل في دورة مجدولة يحجز محاولة واحدة", not attempted_thread["success"]
-              and x.call.call_count == 2 and x.call.call_args.args[0].tool == "post_thread")
-        employee = repo.get(e)
-        employee.runtime_state.counters.clear()
-        repo.save(employee)
-        capped = run_publication(tweet)
-        check("سقف النشر يمنع المحاولة الثالثة بعد ضياع العدّادات المحلية", "سقف النشر اليومي" in (capped["error"] or "")
-              and x.call.call_count == 2 and set(ledger.pending(A)) == before, capped)
-        request = MCPRequest(e, "post_tweet", {"text": "fixture direct"}, {"server": "x", "cookie_label": account})
-        with gateway.execution(B):
-            foreign = registry.call(request)
-        with gateway.execution(A, e):
-            direct = registry.call(request)
-        check("التفويض لا يصلح لمستخدم آخر أو لاستدعاء خارج الدورة", not foreign.success and not direct.success
-              and "موافقة المالك" in direct.error and x.call.call_count == 2)
+        published_elsewhere = run_publication(other_employee.id, tweet)
+    check("كل مالك ينشر لحسابه حتى مع بقاء الإعداد القديم لحساب مختلف", published_elsewhere["success"]
+          and not ledger.pending(B) and x.call.call_count == 3
+          and x.call.call_args.args[0].context["cookie_label"] == other_employee.cookie_label)
+
+    request = MCPRequest(e, "post_tweet", {"text": "fixture direct"}, {"server": "x", "cookie_label": account})
+    with gateway.execution(B):
+        foreign = registry.call(request)
+    with gateway.execution(A, e):
+        direct = registry.call(request)
+    check("النشر التلقائي لا يتيح حساب مستخدم آخر أو استدعاء خارج الدورة", not foreign.success and not direct.success
+          and "موافقة المالك" in direct.error and x.call.call_count == 3)
 
 # ═════════════════════════ 7) الإلغاء والمهلة والحدود ═════════════════════════
 print("7) الإلغاء ينتشر عبر النبض، المهلة، حدود النموذج والأدوات")
