@@ -26,6 +26,14 @@ class MCPRequest:
     # secrets/credentials resolved by the capability layer just-in-time
     context: Dict[str, Any] = field(default_factory=dict)
 
+    @classmethod
+    def for_x_read(cls, config, tool: str, params: Dict[str, Any]) -> MCPRequest:
+        """Use the employee's account in trusted context, separate from tool arguments."""
+        return cls(config.id, tool, params, {
+            "server": "playwright_x",
+            "cookie_label": config.cookie_label or config.account_username,
+        })
+
 
 @dataclass
 class MCPResponse:

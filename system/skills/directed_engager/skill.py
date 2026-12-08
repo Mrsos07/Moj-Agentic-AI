@@ -103,12 +103,8 @@ class DirectedEngagementSkill(_h.ISkill):
         if not query:
             return "", text, handle
 
-        sr = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="search_tweets",
-            params={"cookie_label": context.config.cookie_label,
-                    "query": query, "limit": 12},
-            context={"server": "playwright_x",
-                     "cookie_label": context.config.cookie_label},
+        sr = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "search_tweets", {"query": query, "limit": 12},
         ))
         tweets = sr.data.get("tweets", []) if sr.success else []
         if not tweets:

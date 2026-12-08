@@ -388,11 +388,8 @@ def refresh_x_profile(cfg, lock_timeout: float = 0.0) -> Dict[str, Any]:
     from . import identity_store
     from . import tools_service as TS
 
-    res = TS.registry().call(MCPRequest(
-        employee_id=cfg.id, tool="read_account_profile",
-        params={"cookie_label": cfg.cookie_label, "handle": cfg.account_username,
-                "lock_timeout": lock_timeout},
-        context={"server": "playwright_x", "cookie_label": cfg.cookie_label}))
+    res = TS.registry().call(MCPRequest.for_x_read(
+        cfg, "read_account_profile", {"handle": cfg.account_username, "lock_timeout": lock_timeout}))
     if not res.success:
         raise RuntimeError(str(res.error or "تعذّرت قراءة هوية الحساب من X")
                            .replace("read_account_profile failed: ", ""))

@@ -33,8 +33,67 @@ class SecurityTests(TestCase):
             db.add_all([User(id=i, email=f"owner{i}@example.com", password_hash="unused") for i in (1, 2)])
             db.flush()
             db.add_all([AIEmployee(id=f"emp{i}", user_id=1 if i == 3 else i, account_username=f"acct{i}",
-                                   mcp_servers_json='["search", "memory"]') for i in (1, 2, 3)])
+                                   mcp_servers_json='["search", "memory", "playwright_x"]') for i in (1, 2, 3)])
             db.commit()
+
+    def test_x_observe_phase_reads_only_the_bound_account(self):
+        from app.aeos.capabilities import handlers
+        from app.aeos.capabilities.registry import CapabilityRegistry
+        from app.aeos.cognition.context import ExecutionContext
+        from app.aeos.cognition.phases import ObservePhase
+        from app.aeos.core.events import Event, EventType
+        from app.aeos.employee import tool_use, trend_intel
+        from app.aeos.employee.repository import SqlEmployeeRepository
+        from app.aeos.mcp.servers.playwright_x_mcp import PlaywrightXMCP
+        from app.aeos.memory.manager import MemoryManager
+
+        cfg = SqlEmployeeRepository().get("emp1")
+        cfg.persona.interests = ["تقنية"]
+        cfg.business_rules["observation_cache_minutes"] = 0
+        cookie_file = Path(self.tmp.name) / "acct1.json"
+        cookie_file.touch()
+        browser = PlaywrightXMCP()
+        registry = MCPRegistry()
+        registry.register(browser)
+        caps = CapabilityRegistry()
+        for capability in (handlers.BrowseTimelineCapability, handlers.BrowseXTrendsCapability,
+                           handlers.BrowseTopPostsCapability, handlers.BrowseSpecialtyNewsCapability,
+                           handlers.ReadNotificationsCapability):
+            caps.register(capability())
+        post = {"text": "أخبار تقنية البيانات اليوم", "handle": "example"}
+        trends = [{"name": "#تقنية"}]
+
+        def analyze(items, _context, search):
+            search(items[0]["name"])
+            return {"screened": items, "best": None, "deep": []}
+
+        pending = set(ledger.pending(1))
+        with (patch.object(browser, "_cookie_file", return_value=cookie_file) as session,
+              patch.object(browser, "_read", return_value=[post]) as read,
+              patch.object(browser, "_read_trends", return_value=trends),
+              patch.object(browser, "_read_top_posts", return_value=[post]),
+              patch.object(trend_intel, "analyze_trends", side_effect=analyze),
+              patch.object(trend_intel, "describe", return_value="fixture trends"),
+              patch.object(tool_use, "specialty_trends", return_value=[]),
+              patch.object(tool_use, "observe", return_value=[])):
+            for event_type, source in ((EventType.MANUAL, "api_sync"), (EventType.SCHEDULER, "scheduler")):
+                with self.subTest(source=source), G.execution(1, cfg.id, source=source):
+                    ctx = ExecutionContext(cfg, Event(event_type, cfg.id), MemoryManager(), registry, caps,
+                                           SimpleNamespace(employee_id=cfg.id))
+                    ObservePhase().run(ctx)
+                    observations = ctx.scratch["observations"]
+                    for counter in ("timeline_count", "x_trends_count", "top_posts_count",
+                                    "specialty_news_count", "mentions_count", "interest_tweets_count"):
+                        self.assertEqual(observations.get(counter), 1, observations)
+            self.assertEqual(read.call_count, 10)  # timeline, trend search, specialty search, mentions, fallback search
+            self.assertEqual({call.args[0] for call in session.call_args_list}, {"acct1"})
+            with G.execution(1, cfg.id):
+                for label, params in (("acct2", {}), ("acct1", {"cookie_label": "acct1"})):
+                    result = registry.call(MCPRequest(cfg.id, "read_timeline", params,
+                                                     {"server": "playwright_x", "cookie_label": label}))
+                    self.assertFalse(result.success)
+            self.assertEqual(read.call_count, 10)
+        self.assertEqual(set(ledger.pending(1)), pending)
 
     def test_manual_and_internal_execution_use_policy_without_grants(self):
         from fastapi import FastAPI

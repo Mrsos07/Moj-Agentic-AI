@@ -135,10 +135,8 @@ def live_posts(cfg, limit: int = 15) -> List[Dict[str, Any]]:
     from app.aeos.mcp.base import MCPRequest
     from . import tools_service as TS
 
-    res = TS.registry().call(MCPRequest(
-        employee_id=cfg.id, tool="read_my_posts",
-        params={"cookie_label": cfg.cookie_label, "handle": cfg.account_username, "limit": limit},
-        context={"server": "playwright_x", "cookie_label": cfg.cookie_label}))
+    res = TS.registry().call(MCPRequest.for_x_read(
+        cfg, "read_my_posts", {"handle": cfg.account_username, "limit": limit}))
     if not res.success:
         raise RuntimeError(res.error or "تعذّرت قراءة منشورات الحساب")
     gone = deleted_ids(cfg)

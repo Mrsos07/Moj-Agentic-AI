@@ -350,12 +350,8 @@ class ObservePhase(ICognitivePhase):
                     found: List[dict] = []
                     for interest in interests[:2]:
                         query = (INTEREST_QUERIES.get(interest) or [str(interest)])[0]
-                        sr = context.mcp.call(MCPRequest(
-                            employee_id=context.config.id, tool="search_tweets",
-                            params={"cookie_label": context.config.cookie_label,
-                                    "query": query, "limit": 8},
-                            context={"server": "playwright_x",
-                                     "cookie_label": context.config.cookie_label},
+                        sr = context.mcp.call(MCPRequest.for_x_read(
+                            context.config, "search_tweets", {"query": query, "limit": 8},
                         ))
                         if sr.success:
                             found += [t for t in (sr.data.get("tweets") or [])

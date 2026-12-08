@@ -1036,15 +1036,12 @@ class BrowseTimelineCapability(ICapability):
     required_mcp = ["playwright_x"]
 
     def execute(self, request: CapabilityRequest, context: "ExecutionContext") -> CapabilityResult:
-        res = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="read_timeline",
-            params={
-                "cookie_label": context.config.cookie_label,
+        res = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "read_timeline", {
                 "limit": int(request.params.get("limit", 10)),
                 "list_type": request.params.get("list_type", "home"),
                 "headless": request.params.get("headless", True),
             },
-            context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
         ))
         if not res.success:
             return CapabilityResult.fail(res.error, self.name)
@@ -1080,21 +1077,16 @@ class BrowseXTrendsCapability(ICapability):
         limit = int(request.params.get("limit", 20))
         tweets_limit = int(request.params.get("tweets_limit", 10))
 
-        res = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="read_trends",
-            params={"cookie_label": context.config.cookie_label, "limit": limit},
-            context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
+        res = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "read_trends", {"limit": limit},
         ))
         if not res.success:
             return CapabilityResult.fail(res.error, self.name)
         trends = res.data.get("trends", [])
 
         def _search(query: str) -> list:
-            sr = context.mcp.call(MCPRequest(
-                employee_id=context.config.id, tool="search_tweets",
-                params={"cookie_label": context.config.cookie_label,
-                        "query": query, "limit": tweets_limit},
-                context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
+            sr = context.mcp.call(MCPRequest.for_x_read(
+                context.config, "search_tweets", {"query": query, "limit": tweets_limit},
             ))
             return sr.data.get("tweets", []) if sr.success else []
 
@@ -1159,10 +1151,8 @@ class BrowseTopPostsCapability(ICapability):
         limit = int(request.params.get("limit", 12))
         interests = getattr(context.config.persona, "interests", []) or []
 
-        res = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="read_top_posts",
-            params={"cookie_label": context.config.cookie_label, "limit": limit},
-            context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
+        res = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "read_top_posts", {"limit": limit},
         ))
         if not res.success:
             return CapabilityResult.fail(res.error, self.name)
@@ -1216,11 +1206,8 @@ class BrowseSpecialtyNewsCapability(ICapability):
         if lang in ("ar", "en"):
             query = f"({query}) lang:{lang}"
 
-        res = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="search_tweets",
-            params={"cookie_label": context.config.cookie_label,
-                    "query": query, "mode": "live", "limit": limit},
-            context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
+        res = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "search_tweets", {"query": query, "mode": "live", "limit": limit},
         ))
         if not res.success:
             return CapabilityResult.fail(res.error, self.name)
@@ -1292,14 +1279,11 @@ class ReadNotificationsCapability(ICapability):
     required_mcp = ["playwright_x"]
 
     def execute(self, request: CapabilityRequest, context: "ExecutionContext") -> CapabilityResult:
-        res = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="read_notifications",
-            params={
-                "cookie_label": context.config.cookie_label,
+        res = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "read_notifications", {
                 "limit": int(request.params.get("limit", 15)),
                 "headless": request.params.get("headless", True),
             },
-            context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
         ))
         if not res.success:
             return CapabilityResult.fail(res.error, self.name)
@@ -1987,11 +1971,8 @@ class ReadProfileCapability(ICapability):
         handle = (request.params.get("handle") or "").strip().lstrip("@")
         if not handle:
             return CapabilityResult.fail("handle is required", self.name)
-        res = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="read_user_profile",
-            params={"cookie_label": context.config.cookie_label, "handle": handle,
-                    "limit": int(request.params.get("limit", 20))},
-            context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
+        res = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "read_user_profile", {"handle": handle, "limit": int(request.params.get("limit", 20))},
         ))
         if not res.success:
             return CapabilityResult.fail(res.error, self.name)
@@ -2018,11 +1999,8 @@ class ReadOwnMetricsCapability(ICapability):
                   or context.config.account_username or "").strip().lstrip("@")
         if not handle:
             return CapabilityResult.fail("account handle is unknown", self.name)
-        res = context.mcp.call(MCPRequest(
-            employee_id=context.config.id, tool="read_my_posts",
-            params={"cookie_label": context.config.cookie_label, "handle": handle,
-                    "limit": int(request.params.get("limit", 15))},
-            context={"server": "playwright_x", "cookie_label": context.config.cookie_label},
+        res = context.mcp.call(MCPRequest.for_x_read(
+            context.config, "read_my_posts", {"handle": handle, "limit": int(request.params.get("limit", 15))},
         ))
         if not res.success:
             return CapabilityResult.fail(res.error, self.name)

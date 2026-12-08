@@ -22,6 +22,8 @@ from ..security.gateway import carry
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from ..mcp.base import MCPRequest
+
 logger = logging.getLogger("aeos.employee_data")
 
 DATA_KINDS = ("news", "trends", "timeline", "top_posts")
@@ -102,15 +104,6 @@ def _run(kind: str, cfg, user_id: Optional[int]) -> None:
 
 
 # ─────────────────────────── fetchers ───────────────────────────
-def _mcp_req(employee_id, tool, params, server, cookie_label=None):
-    from app.aeos.mcp.base import MCPRequest
-
-    ctx = {"server": server}
-    if cookie_label:
-        ctx["cookie_label"] = cookie_label
-    return MCPRequest(employee_id=employee_id, tool=tool, params=params, context=ctx)
-
-
 def _news_items(mcp, cfg) -> List[dict]:
     from app.aeos.employee.news_sources import feeds_for_interests
     from app.aeos.employee.persona_templates import relevance_score
@@ -121,8 +114,7 @@ def _news_items(mcp, cfg) -> List[dict]:
     seen: set = set()
     items: List[dict] = []
     for feed_url in feeds[:6]:
-        res = mcp.call(_mcp_req(cfg.id, "fetch_feed",
-                                {"feed_url": feed_url, "limit": 8}, "news"))
+        res = mcp.call(MCPRequest(cfg.id, "fetch_feed", {"feed_url": feed_url, "limit": 8}, {"server": "news"}))
         if not res.success:
             continue
         for it in res.data.get("items", []):
@@ -146,24 +138,17 @@ def _news_items(mcp, cfg) -> List[dict]:
 
 
 def _trends_items(mcp, cfg) -> List[dict]:
-    res = mcp.call(_mcp_req(cfg.id, "read_trends",
-                            {"cookie_label": cfg.cookie_label, "limit": 12, "headless": True},
-                            "playwright_x", cookie_label=cfg.cookie_label))
+    res = mcp.call(MCPRequest.for_x_read(cfg, "read_trends", {"limit": 12, "headless": True}))
     return (res.data.get("trends", []) or [])[:12] if res.success else []
 
 
 def _timeline_items(mcp, cfg) -> List[dict]:
-    res = mcp.call(_mcp_req(cfg.id, "read_timeline",
-                            {"cookie_label": cfg.cookie_label, "list_type": "home",
-                             "limit": 12, "headless": True},
-                            "playwright_x", cookie_label=cfg.cookie_label))
+    res = mcp.call(MCPRequest.for_x_read(cfg, "read_timeline", {"list_type": "home", "limit": 12, "headless": True}))
     return (res.data.get("tweets", []) or [])[:12] if res.success else []
 
 
 def _top_items(mcp, cfg) -> List[dict]:
-    res = mcp.call(_mcp_req(cfg.id, "read_top_posts",
-                            {"cookie_label": cfg.cookie_label, "limit": 10, "headless": True},
-                            "playwright_x", cookie_label=cfg.cookie_label))
+    res = mcp.call(MCPRequest.for_x_read(cfg, "read_top_posts", {"limit": 10, "headless": True}))
     return (res.data.get("tweets", []) or [])[:10] if res.success else []
 
 
