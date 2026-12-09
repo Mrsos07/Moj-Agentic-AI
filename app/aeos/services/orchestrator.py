@@ -804,9 +804,12 @@ class _Tools:
         platform = _platform()
         cfg = self._cfg(args)
         requested = self._requested_updates(cfg, args)
-        ignored = sorted(k for k in args if k not in requested and k not in ("employee", "add_instruction")
+        instruction = " ".join((args.get("add_instruction") or "").split())
+        if instruction and instruction in " ".join((self.user_message or "").split()):
+            requested["add_instruction"] = instruction
+        ignored = sorted(k for k in args if k not in requested and k != "employee"
                          and args.get(k) not in (None, "", []))
-        args = {**requested, "add_instruction": args.get("add_instruction")}
+        args = requested
         done: List[str] = []
         # كل خطوة تعيد قراءة الإعداد: كل معالج يكتب الشخصية كاملة من نسخته،
         # فالنسخة القديمة كانت ستمسح تعديل الخطوة السابقة.

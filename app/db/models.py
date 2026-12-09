@@ -550,7 +550,7 @@ class ActionJournalRecord(Base):
     error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    # UTC reservation made before sending an original post to X under standing authorization.
+    # UTC reservation made before dispatching an autonomous action on X.
     autonomous_publish_at = Column(DateTime, nullable=True)
     #: خطوة الحملة التي سبّبت الفعل (ExternalAction لسير العمل)؛ المفتاح حينها بنطاق الخطوة لا المهمة
     workflow_step_id = Column(String(40), nullable=True, index=True)

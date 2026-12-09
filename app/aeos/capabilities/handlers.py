@@ -762,7 +762,7 @@ class PublishContentCapability(ICapability):
         # hang. A timeout is transient/infra, not a media-format problem.
         err_txt = (res.error or "")
         is_timeout = ("مهلة" in err_txt) or ("timeout" in err_txt.lower())
-        from ..security.publishing import was_attempted
+        from ..security.x_actions import was_attempted
 
         if not res.success and (request.params.get("media_url") or "") and media_url and not is_timeout and not was_attempted():
             logger.warning(
@@ -1686,7 +1686,7 @@ class PublishThreadCapability(ICapability):
         ))
         # الميديا ليست جوهر الثريد: إن أفشلتها المنصة أعِد المحاولة نصّاً فقط
         err = (res.error or "").lower()
-        from ..security.publishing import was_attempted
+        from ..security.x_actions import was_attempted
 
         if not res.success and media_url and "مهلة" not in (res.error or "") and "timeout" not in err and not was_attempted():
             logger.warning("post_thread with media failed, retrying text-only: %s", res.error)

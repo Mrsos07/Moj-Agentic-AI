@@ -229,6 +229,25 @@ class SecurityTests(TestCase):
             self.assertFalse(reg.call(req).success)
         server.call.assert_called_once()
 
+    def test_bundled_nawah_research_and_brief_need_no_approval(self):
+        from app.aeos.security import sandbox
+
+        cfg = json.loads(Path("system/mcps/nawah_brief/mcp.json").read_text(encoding="utf-8"))
+        client = MCPClient(cfg)
+        before = set(ledger.pending(1))
+        with G.execution(1), patch.object(sandbox, "operate", return_value=({}, {"ok": True})) as run:
+            for tool in ("research", "brief"):
+                self.assertEqual(client.call_tool(tool, {"topic": "fixture topic"}), {"ok": True})
+            self.assertEqual(set(ledger.pending(1)), before)
+            with self.assertRaises(PermissionError):
+                client.call_tool("brief", {"topic": "fixture topic", "user_id": 2})
+            with self.assertRaises(PermissionError):
+                MCPClient({**cfg, "transport": "http", "url": "https://example.org/mcp"}).call_tool(
+                    "research", {"topic": "fixture topic"})
+            self.assertEqual(run.call_count, 2)
+            [pending] = set(ledger.pending(1)) - before
+            ledger.reject(1, pending)
+
     def test_external_transport_requires_exact_schema_allowlist_and_human(self):
         spec = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}
         cfg = {"slug": "fixture", "enabled": True, "scope": {"coordinator": True},

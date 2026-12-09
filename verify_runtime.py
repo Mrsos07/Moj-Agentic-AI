@@ -396,17 +396,20 @@ def publishing_employee(owner):
 employee, other_employee = publishing_employee(A), publishing_employee(B)
 e, account = employee.id, employee.cookie_label
 registry = MCPRegistry()
-x = SimpleNamespace(name="x", tools=["post_tweet", "post_thread"], cfg=None, call=Mock())
+x = SimpleNamespace(name="x", tools=["post_tweet", "post_thread", "like", "quote", "reply"], cfg=None, call=Mock())
 registry.register(x)
 caps = CapabilityRegistry()
 caps.register(H.PublishContentCapability())
 caps.register(H.PublishThreadCapability())
+caps.register(H.LikePostCapability())
+caps.register(H.QuotePostCapability())
+caps.register(H.ReplyToUserCapability())
 repeat = []
 
 
 def publish_cap(request, context):
     result = caps.execute(request, context)
-    if result.success:
+    if result.success and request.name == "publish_content":
         repeat.append(registry.call(MCPRequest(context.config.id, "post_tweet", {"text": "fixture repeat"},
                                                {"server": "x", "cookie_label": context.config.cookie_label})))
     return result
@@ -455,6 +458,25 @@ with (patch.object(H, "_stock_media", return_value=""), patch.object(H, "_maybe_
         direct = registry.call(request)
     check("النشر التلقائي لا يتيح حساب مستخدم آخر أو استدعاء خارج الدورة", not foreign.success and not direct.success
           and "موافقة المالك" in direct.error and x.call.call_count == 3)
+
+    account_b = repo.get(other_employee.id)
+    account_b.business_rules["daily_likes_target"] = 1
+    repo.save(account_b)
+    x.call.side_effect = None
+    x.call.return_value = MCPResponse.ok(tweet_url="https://x.com/fixture/status/3")
+    for capability, tool, args in (("like_post", "like", {}), ("quote_post", "quote", {"text": "Fixture quote"}),
+                                   ("reply_to_user", "reply", {"reply_text": "Fixture reply"})):
+        action = Decision(ProposedAction(capability=capability,
+                          params={"tweet_url": "https://x.com/fixture/status/25", **args}), 1, "test")
+        result = run_publication(account_b.id, action)
+        check(f"{tool} ينفّذ من الدورة بلا موافقة", result["success"] and not ledger.pending(B)
+              and x.call.call_args.args[0].tool == tool, result)
+    account_b = repo.get(account_b.id)
+    account_b.runtime_state.counters.clear()
+    repo.save(account_b)
+    counted = run_publication(account_b.id, like(27))
+    check("سجل الأفعال يمنع تجاوز سقف الإعجاب اليومي", "سقف التفاعل اليومي" in (counted["error"] or "")
+          and x.call.call_count == 6 and not ledger.pending(B), counted)
 
 # ═════════════════════════ 7) الإلغاء والمهلة والحدود ═════════════════════════
 print("7) الإلغاء ينتشر عبر النبض، المهلة، حدود النموذج والأدوات")

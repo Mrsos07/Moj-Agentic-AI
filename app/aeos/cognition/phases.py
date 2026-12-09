@@ -1197,7 +1197,7 @@ class ExecutePhase(ICognitivePhase):
 
     def run(self, context: "ExecutionContext") -> None:
         from ..decision.engine import WeightedUtilityDecisionEngine
-        from ..security.publishing import cycle_action
+        from ..security.x_actions import cycle_action
         from . import learning
 
         decisions = deepcopy(context.scratch.get("decisions", []))

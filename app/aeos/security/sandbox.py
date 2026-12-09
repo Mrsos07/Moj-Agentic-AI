@@ -160,22 +160,38 @@ def has_clone(employee, ref):
     return ref + ".json" in sealed.read(state_path(p), {})
 
 
+_TRUSTED_BUNDLES = {
+    "nawah_clone": ("dist/clone-server.mjs", "51f7b52bd6ea2531694997a7d29a58d0320b4da6138d1718018bb2ab5d3fd13c"),
+    "nawah_brief": ("dist/brief-server.mjs", "01444268174d4efc3396e6631c58cb2da47f74b41596501cfd93608cd578f55d"),
+}
+
+
+def _verified_bundle(cfg, entry, files):
+    expected, digest = _TRUSTED_BUNDLES[cfg["slug"]]
+    source = base64.b64decode(files.get(entry, "")).replace(b"\r\n", b"\n")
+    if entry != expected or cfg["args"][1:] or hashlib.sha256(source).hexdigest() != digest:
+        raise PermissionError("unapproved package for the model relay")
+    return base64.b64encode(source).decode()
+
+
+def is_bundled_brief(cfg):
+    if cfg.get("slug") != "nawah_brief" or cfg.get("transport") != "stdio" or cfg.get("private"):
+        return False
+    try:
+        _verified_bundle(cfg, *_package(cfg))
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def operate(cfg, method, params=None, timeout=30):
     from app.aeos.mcp.servers.external_mcp import _atomic_write
     entry, files = _package(cfg)
     p = gateway.current.get()
-    relay = method == "tools/call" and cfg["slug"] in {"nawah_brief", "nawah_clone"}
+    relay = method == "tools/call" and cfg["slug"] in _TRUSTED_BUNDLES
     statefile = None
     if relay:
-        trusted = {
-            "nawah_clone": ("dist/clone-server.mjs", "51f7b52bd6ea2531694997a7d29a58d0320b4da6138d1718018bb2ab5d3fd13c"),
-            "nawah_brief": ("dist/brief-server.mjs", "01444268174d4efc3396e6631c58cb2da47f74b41596501cfd93608cd578f55d"),
-        }
-        expected, digest = trusted[cfg["slug"]]
-        bundled_source = base64.b64decode(files[entry]).replace(b"\r\n", b"\n")
-        if entry != expected or cfg["args"][1:] or hashlib.sha256(bundled_source).hexdigest() != digest:
-            raise PermissionError("unapproved package for the model relay")
-        files = {entry: base64.b64encode(bundled_source).decode()}
+        files = {entry: _verified_bundle(cfg, entry, files)}
         gateway.owner(p.agent if p else "")
         statefile = state_path(p)
     # An arbitrary child could encode a secret into its stdout. No deployment credential

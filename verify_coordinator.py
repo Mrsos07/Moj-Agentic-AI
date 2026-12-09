@@ -45,7 +45,7 @@ O.employees_for.__globals__["_platform"] = lambda: SimpleNamespace(
 
 from scripts.security_fixture import setup, reviewed_fixture_actions
 setup(1, [("e1", "alpha"), ("e2", "beta")])
-reviewed_fixture_actions(1, {"chat.order_publish", "chat.update_employee"}).start()
+reviewed_fixture_actions(1, {"chat.order_publish"}).start()
 print("1) الفريق والملكية")
 handles = [c.account_username for c in O.employees_for(1)]
 check("فريق المالك فقط، مع استبعاد المؤرشف ومجهول الملكية", handles == ["alpha", "beta"], handles)
@@ -126,10 +126,12 @@ calls = []
 C._handle_update_persona = lambda p, cfg, e: calls.append(("persona", e)) or "p"
 C._handle_set_schedule = lambda p, cfg, e: calls.append(("schedule", e)) or "s"
 C._handle_teach = lambda p, cfg, e, raw: calls.append(("teach", e)) or "t"
-msg = "خلّ اهتمامات أحمد الذكاء الاصطناعي وخلّه يشتغل كل ٣٠ دقيقة"
+msg = "خلّ اهتمامات أحمد الذكاء الاصطناعي وخلّه يشتغل كل ٣٠ دقيقة وأضف التعليمة ركّز"
+before = set(ledger.pending(1))
 res = json.loads(O._Tools(1, msg).call("update_employee", json.dumps(
     {"employee": "alpha", "interests": ["ai"], "interval_minutes": 30, "add_instruction": "ركّز"})))
 check("كل الحقول طُبّقت بالترتيب", [c[0] for c in calls] == ["persona", "schedule", "teach"], calls)
+check("تحديث الموظف المملوك يتم بدون موافقة إضافية", set(ledger.pending(1)) == before)
 check("حقل فارغ ⇒ خطأ",
       "error" in json.loads(O._Tools(1, msg).call("update_employee", '{"employee": "alpha"}')))
 
@@ -138,10 +140,10 @@ calls.clear()
 res = json.loads(O._Tools(1, "خل أحمد يشتغل كل 45 دقيقة").call("update_employee", json.dumps({
     "employee": "alpha", "interests": ["tech"], "tone": "كاتب", "dialect": "خليجية",
     "interval_minutes": 45, "active_hours_start": 0, "active_hours_end": 23,
-    "daily_post_target": 1, "add_instruction": ""})))
+    "daily_post_target": 1, "add_instruction": "تعليمة اخترعها النموذج"})))
 check("حقول لم يطلبها المالك تُتجاهل (لا شخصية، لا ساعات، لا تغيير للهدف)",
       calls == [("schedule", {"interval_minutes": 45})], calls)
-check("المُتجاهَل يُبلَّغ للموديل", "dialect" in res.get("ignored_unrequested_fields", []), res)
+check("المُتجاهَل يُبلَّغ للموديل", {"dialect", "add_instruction"}.issubset(res.get("ignored_unrequested_fields", [])), res)
 check("أداة غير معروفة مرفوضة", "error" in json.loads(O._Tools(1).call("__init__", "{}")))
 
 print("5) فشل الشبكة بعد تنفيذ أداة لا يُخفي ما نُفّذ")

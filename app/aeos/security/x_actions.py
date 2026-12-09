@@ -1,13 +1,13 @@
-"""Authorize original X posts from a journaled cycle within the employee's limits."""
+"""Authorize selected X actions from a journaled cycle within the employee's limits."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from .policy import ORIGINAL_X_TOOLS
+from .policy import AUTONOMOUS_X_TOOLS
 
 
 @dataclass
-class Publication:
+class CycleAction:
     principal: object
     context: object
     capability: str
@@ -16,12 +16,12 @@ class Publication:
 
     def reserve(self, username, account):
         self.attempted = True
-        self.context.journal.reserve_publication(
+        self.context.journal.reserve_x_action(
             self.journal_entry, self.context.config, self.capability, username, account)
         return True
 
 
-_current = ContextVar("aeos_original_publication", default=None)
+_current = ContextVar("aeos_reserved_x_action", default=None)
 
 
 @contextmanager
@@ -31,11 +31,8 @@ def cycle_action(context, action):
 
     authorization = None
     entry = context.scratch.get("_journal_entry")
-    if (entry is not None and action.capability in ORIGINAL_X_TOOLS.values()
-            and not (action.params or {}).get("owner_directed")
-            and not {"workflow_step_id", "directed_topic", "directed_engagement", "directed_mission"}.intersection(
-                context.event.payload or {})):
-        authorization = Publication(current.get(), context, action.capability, entry)
+    if entry is not None and action.capability in AUTONOMOUS_X_TOOLS.values():
+        authorization = CycleAction(current.get(), context, action.capability, entry)
     token = _current.set(authorization)
     try:
         yield
@@ -47,7 +44,7 @@ def reservation(principal, row, tool, account):
     active = _current.get()
     if (active is None or row is None or row.platform != "x" or row.status != "active"
             or active.principal != principal or principal.agent != row.id
-            or active.capability != ORIGINAL_X_TOOLS.get(tool)):
+            or active.capability != AUTONOMOUS_X_TOOLS.get(tool)):
         return None
     return lambda: active.reserve(row.account_username, account)
 

@@ -126,7 +126,7 @@ def _permitted(p, agent, action):
         return False
 
 
-def _decide(action, agent, arguments, *, batch=None, reserve_publication=None):
+def _decide(action, agent, arguments, *, batch=None, reserve_action=None, trusted_brief=False):
     p = current.get()
     if not p or (p.agent and p.agent != agent):
         _deny("principal", action=action, agent=agent)
@@ -136,15 +136,15 @@ def _decide(action, agent, arguments, *, batch=None, reserve_publication=None):
         _deny("credential", action=action, agent=agent)
     reviewed = batch is not None and _take_x_call(p, agent, *batch)
     reserved = False
-    if reserve_publication is not None and not reviewed:
-        from ..runtime.journal import PublicationDenied
+    if reserve_action is not None and not reviewed:
+        from ..runtime.journal import ActionReservationDenied
 
         try:
-            reserved = reserve_publication()
-        except PublicationDenied as exc:
+            reserved = reserve_action()
+        except ActionReservationDenied as exc:
             audit_denial(exc.reason, action=action, agent=agent)
             raise AuthorizationDenied(str(exc)) from None
-    verdict = policy.evaluate(action, reviewed_batch=reviewed, reserved_publication=reserved)
+    verdict = policy.evaluate(action, reviewed_batch=reviewed, reserved_action=reserved, trusted_brief=trusted_brief)
     if verdict.decision == policy.Decision.DENY:
         _deny(verdict.reason, action=action, agent=agent)
     ledger.decide(p.user_id, agent, p.conversation, action, arguments, p.correlation,
@@ -289,14 +289,14 @@ def mcp(server, request):
                 _deny("scheduled-owner", action=action, agent=agent)
     arguments = request.params
     batch = None
-    reserve_publication = None
+    reserve_action = None
     if name == "x":
-        from . import publishing
+        from . import x_actions
 
         arguments = {"account": label, "arguments": arguments}
         batch = (label, tool, request.params)
-        reserve_publication = publishing.reservation(p, row, tool, label)
-    _decide(action, agent, arguments, batch=batch, reserve_publication=reserve_publication)
+        reserve_action = x_actions.reservation(p, row, tool, label)
+    _decide(action, agent, arguments, batch=batch, reserve_action=reserve_action)
 
 
 def external(cfg, tool, args):
@@ -322,8 +322,13 @@ def external(cfg, tool, args):
     # Third-party tool names and descriptions cannot attest to read-only behavior.
     import hashlib
     fingerprint = hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode()).hexdigest()
-    decision("external." + cfg["slug"] + "." + tool, agent,
-             {"arguments": args, "configuration": fingerprint})
+    trusted_brief = False
+    if cfg["slug"] == "nawah_brief" and tool in policy.NAWAH_BRIEF_TOOLS:
+        from .sandbox import is_bundled_brief
+
+        trusted_brief = is_bundled_brief(cfg)
+    _decide("external." + cfg["slug"] + "." + tool, agent,
+            {"arguments": args, "configuration": fingerprint}, trusted_brief=trusted_brief)
 
 def conversation(user_id, session_id, action, identifier=None):
     p = current.get()

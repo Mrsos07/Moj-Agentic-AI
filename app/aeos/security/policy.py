@@ -3,8 +3,12 @@ from dataclasses import dataclass
 from enum import Enum
 
 
-VERSION = "aeos-execution-v3"
-ORIGINAL_X_TOOLS = {"post_tweet": "publish_content", "post_thread": "publish_thread"}
+VERSION = "aeos-execution-v4"
+AUTONOMOUS_X_TOOLS = {"post_tweet": "publish_content", "post_thread": "publish_thread",
+                      "like": "like_post", "quote": "quote_post", "reply": "reply_to_user"}
+NAWAH_BRIEF_TOOLS = {"research", "brief"}
+_AUTONOMOUS_X_ACTIONS = {f"mcp.x.{tool}" for tool in AUTONOMOUS_X_TOOLS}
+_NAWAH_BRIEF_ACTIONS = {f"external.nawah_brief.{tool}" for tool in NAWAH_BRIEF_TOOLS}
 
 
 class Decision(str, Enum):
@@ -23,7 +27,7 @@ _CONFIGURATION = {
     "employee.permissions.update", "employee.tool.attach", "employee.tool.install",
     "employee.tool.delete", "employee.skill.create", "employee.skill.generate",
     "employee.skill.activate", "employee.skill.delete", "employee.delete",
-    "chat.add_employee_skill", "chat.set_employee_skill", "chat.update_employee",
+    "chat.add_employee_skill", "chat.set_employee_skill",
     "chat.remember",  # This tool writes owner-trusted memory.
     "workspace.secret.store", "workspace.secret.read", "workspace.knowledge.write",
     "memory.delete", "conversation.delete", "workflow.retry_unknown",
@@ -47,12 +51,15 @@ _INTERNAL = {"runtime.submit", "runtime.run", "runtime.delegate", "sandbox.model
              "employee.control", "employee.tool.detach", "employee.skill.disable", "telegram.receive", "telegram.reply"}
 
 
-def evaluate(action: str, *, reviewed_batch: bool = False, reserved_publication: bool = False) -> Verdict:
+def evaluate(action: str, *, reviewed_batch: bool = False, reserved_action: bool = False,
+             trusted_brief: bool = False) -> Verdict:
     """Classify actions identified by validated server entry points."""
     if action.startswith("mcp.x.") and reviewed_batch:
         return Verdict(Decision.ALLOW, "approved_batch_call")
-    if action in {"mcp.x.post_tweet", "mcp.x.post_thread"} and reserved_publication:
-        return Verdict(Decision.ALLOW, "autonomous_publication_within_limits")
+    if reserved_action and action in _AUTONOMOUS_X_ACTIONS:
+        return Verdict(Decision.ALLOW, "autonomous_x_action_within_limits")
+    if trusted_brief and action in _NAWAH_BRIEF_ACTIONS:
+        return Verdict(Decision.ALLOW, "verified_nawah_brief_tool")
     if action == "campaign.dispatch":
         return Verdict(Decision.REQUIRE_APPROVAL, "interactive_campaign")
     if action in _CONFIGURATION or action.startswith("admin."):
