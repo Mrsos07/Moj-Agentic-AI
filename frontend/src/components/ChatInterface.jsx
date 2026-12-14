@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import axios from 'axios'
-import { Menu, Sun, Moon, CircleUserRound, Pin, X, MessageSquare, Brain, Newspaper, TrendingUp, ListTree, Trophy, BarChart3, Lightbulb, FileText, ListChecks, CalendarDays, Play, AlertTriangle } from 'lucide-react'
+import { Menu, Sun, Moon, CircleUserRound, X, MessageSquare, Brain, Newspaper, TrendingUp, ListTree, Trophy, BarChart3, Lightbulb, FileText, ListChecks, CalendarDays, Play, ClipboardList, Megaphone, Target, AlertTriangle } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import MessageList from './MessageList'
 import MessageInput from './MessageInput'
@@ -18,6 +18,29 @@ import logoDark from '../assets/logos/logo-dark.png'
 // نتائج أوامر المنسّق تصل في محادثة الموظف (emp_<handle>)؛ نعرضها أيضاً في
 // شات المنسّق خلال هذه المدة بعد الإسناد، وإلا بدا الأمر وكأنه لم يُنفّذ.
 const AWAIT_RESULTS_MS = 30 * 60 * 1000
+
+// مهام وضع «الدردشة مع الوكيل» — تُعرض في قائمة «مهام جاهزة» داخل المُنشئ
+const EMPLOYEE_READY_TASKS = [
+  { icon: Brain, label: 'حلّل واستنتج المواضيع', text: 'بناءً على الأخبار والترند والتايم لاين وأهم البوستات، ما المواضيع المرتبطة باهتمامك؟' },
+  { icon: Newspaper, label: 'اعرض الأخبار', text: 'اعرض الأخبار المتعلقة بتخصصك' },
+  { icon: TrendingUp, label: 'اعرض الترند', text: 'اعرض الترند الذي يراه حسابك' },
+  { icon: ListTree, label: 'التايم لاين', text: 'اعرض التايم لاين' },
+  { icon: Trophy, label: 'أهم البوستات', text: 'اعرض أهم البوستات' },
+  { icon: BarChart3, label: 'إحصائياتك', text: 'حالة الموظف' },
+  { icon: Lightbulb, label: 'حسّن سلوكك', text: 'اقترح تحسينات لأدائك' },
+  { icon: FileText, label: 'آخر محتوياتك', text: 'ماذا نشرت مؤخراً؟' },
+  { icon: ListChecks, label: 'راجع المواضيع', text: 'راجع المواضيع المتاحة للنشر' },
+  { icon: CalendarDays, label: 'جدول محتوى يومي', text: 'اضبط للموظف محتوى يومي: 3 تغريدات' },
+  { icon: Play, label: 'اشتغل الآن', text: 'شغّل دورة الآن' },
+]
+
+// مهام المنسّق العام — send=true تُرسل مباشرة، وإلا تُملأ في صندوق الكتابة
+const TEAM_READY_TASKS = [
+  { label: 'تقرير الفريق', icon: ClipboardList, text: 'وش حالة فريقي اليوم؟ مين نشط ومين نشر؟', send: true },
+  { label: 'مهمة للفريق', icon: Megaphone, text: 'خل كل الموظفين ينشرون عن ', send: false },
+  { label: 'وزّع حسب التخصص', icon: Target, text: 'وزّع على الموظفين مواضيع اليوم كل واحد حسب تخصصه وخلهم ينشرون', send: false },
+  { label: 'شغّل الكل الآن', icon: Play, text: 'شغّل دورة عمل الآن لكل الموظفين النشطين', send: true },
+]
 
 // صندوق الانتظار: رسائل لم يؤكّد الخادم استلامها (task_update بمعرّفها). تبقى في
 // localStorage فتُرسل عند عودة الاتصال ولو أُعيد تحميل الصفحة؛ الخادم يمنع التكرار بـtask_id.
@@ -134,8 +157,8 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       id: Date.now(),
       type: 'assistant',
       content: label
-        ? `📌 تم تثبيت الحساب @${label}. الطلبات التي لا تحدّد وكيلاً ستُوجَّه إليه، ويبقى المنسّق يرى الفريق كله.`
-        : '📍 تم إلغاء تثبيت الحساب — المنسّق العام يوجّه الفريق كله.',
+        ? `تم تثبيت الحساب @${label}. الطلبات التي لا تحدّد وكيلاً ستُوجَّه إليه، ويبقى المنسّق يرى الفريق كله.`
+        : 'تم إلغاء تثبيت الحساب — المنسّق العام يوجّه الفريق كله.',
       timestamp: new Date().toISOString()
     }])
   }
@@ -289,6 +312,18 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       window.removeEventListener('mwj:open_employee_chat', handleOpenEmployeeChat)
     }
   }, [user])
+
+  // فتح درج «حساباتي» من زر الشريط الجانبي؛ الراية تُستهلك عند القدوم من مسار آخر
+  // (الحدث يُبث قبل تركيب هذا المكوّن فيضيع، لذا تُخزّن في sessionStorage)
+  useEffect(() => {
+    const open = () => setAccountsOpen(true)
+    window.addEventListener('mwj:open_accounts', open)
+    if (sessionStorage.getItem('mwj_open_accounts')) {
+      sessionStorage.removeItem('mwj_open_accounts')
+      setAccountsOpen(true)
+    }
+    return () => window.removeEventListener('mwj:open_accounts', open)
+  }, [])
 
   // فتح درج الوكلاء مركّزاً على وكيل معيّن (من أفاتار المحادثة في الشريط الجانبي)
   useEffect(() => {
@@ -494,7 +529,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
             refreshSidebarConversations()
             return
           }
-          content = `📨 **من @${handle}:**\n\n${data.message}`
+          content = `**من @${handle}:**\n\n${data.message}`
         }
         for (const h of data.metadata?.dispatched || []) awaitingRef.current[h] = Date.now()
         setMessages(prev => [...prev, {
@@ -561,11 +596,11 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
   const resumeTask = (taskId) => {
     const sock = wsRef.current
     if (!sock || sock.readyState !== WebSocket.OPEN) {
-      notifyChat('⚠️ لا يوجد اتصال بالخادم حالياً — حاول الاستئناف بعد عودة الاتصال.')
+      notifyChat('لا يوجد اتصال بالخادم حالياً — حاول الاستئناف بعد عودة الاتصال.')
       return
     }
     const t = tasks.find(x => x.id === taskId)
-    notifyChat(`▶️ جارٍ استئناف: **${t?.title || 'المهمة'}**`)
+    notifyChat(`جارٍ استئناف: **${t?.title || 'المهمة'}**`)
     sock.send(JSON.stringify({ type: 'resume_task', task_id: taskId }))
   }
 
@@ -630,13 +665,13 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
   // رفع ملف كوكيز (JSON) أو ملف CSV لإضافة/تسجيل حسابات عبر الشات
   const sendCookiesFile = (file) => {
     if (!isConnected || !ws || ws.readyState !== WebSocket.OPEN) {
-      notifyChat('⚠️ لا يوجد اتصال بالخادم حالياً — حاول مرة أخرى بعد لحظات.')
+      notifyChat('لا يوجد اتصال بالخادم حالياً — حاول مرة أخرى بعد لحظات.')
       return
     }
 
     const name = (file.name || '').toLowerCase()
     if (!name.endsWith('.json') && !name.endsWith('.csv')) {
-      notifyChat('❌ نوع الملف غير مدعوم. ارفع ملف كوكيز بصيغة JSON أو ملف CSV.')
+      notifyChat('نوع الملف غير مدعوم. ارفع ملف كوكيز بصيغة JSON أو ملف CSV.')
       return
     }
 
@@ -651,7 +686,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       setMessages(prev => [...prev, {
         id: Date.now(),
         type: 'user',
-        content: `📎 رفع ملف: ${file.name}`,
+        content: `رفع ملف: ${file.name}`,
         timestamp: new Date().toISOString()
       }])
       setShowSuggestions(false)
@@ -668,7 +703,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
         }
       }))
     }
-    reader.onerror = () => notifyChat('❌ تعذّر قراءة الملف. تأكد أنه ملف نصي صالح.')
+    reader.onerror = () => notifyChat('تعذّر قراءة الملف. تأكد أنه ملف نصي صالح.')
     reader.readAsText(file)
   }
 
@@ -742,6 +777,12 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
   const workingTask = tasks.find(t => t.status === 'running' && t.kind === 'chat' && t.session_id === localStorage.getItem('session_id')) || null
   const interruptedTasks = tasks.filter(t => t.status === 'interrupted')
 
+  // «مهام جاهزة» في المُنشئ: قائمة الوكيل في وضع دردشته، وقائمة المنسّق وإلا —
+  // تنفيذها كما كانت أزرار الشريط: إرسال مباشر أو تعبئة صندوق الكتابة
+  const readyTasks = employeeChat
+    ? EMPLOYEE_READY_TASKS.map(t => ({ ...t, disabled: !isConnected, onSelect: () => sendMessageText(t.text) }))
+    : TEAM_READY_TASKS.map(t => ({ ...t, disabled: !isConnected || team.length === 0, onSelect: () => (t.send ? sendMessageText(t.text) : handleSuggestionClick(t.text)) }))
+
   return (
       <main className="flex-1 flex flex-col h-full bg-transparent relative">
         <div className="flex flex-col">
@@ -756,32 +797,11 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
               </button>
             </div>
             <div className="flex items-center gap-2 min-w-0 text-text-primary-light dark:text-text-primary-dark">
-              {employeeChat && (
-                <span className="hidden md:inline text-sm font-bold">
-                  الوكيل <span dir="ltr" className="inline-block">@{employeeChat}</span>
-                </span>
-              )}
               {/* منتقي النموذج و«الوكلاء» انتقلا إلى شريط أدوات المُنشئ (MessageInput) */}
-              {pinnedAccount && (
-                <div
-                  className="moj-pill flex items-center gap-1.5 ps-1.5 pe-2.5 h-8 rounded-xl text-primary"
-                  title="الحساب المثبّت — كل الإجراءات تُنفّذ عليه"
-                >
-                  <Pin size={14} />
-                  <span className="text-xs font-bold" dir="ltr">@{pinnedAccount}</span>
-                  <button
-                    onClick={() => handlePinAccount(null)}
-                    className="moj-hover size-6 rounded-md inline-flex items-center justify-center hover:text-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                    title="إلغاء التثبيت"
-                    aria-label="إلغاء التثبيت"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )}
+              {/* «حساباتي» على سطح المكتب في الشريط الجانبي؛ هنا تبقى للجوال فقط */}
               <button
                 onClick={() => setAccountsOpen(true)}
-                className={`${headerBtn} text-text-primary-light dark:text-text-primary-dark`}
+                className={`${headerBtn} text-text-primary-light dark:text-text-primary-dark md:hidden`}
                 title="حساباتي — ثبّت حساباً لتنفيذ الإجراءات عليه"
               >
                 <GlassIcon size="sm"><CircleUserRound size={16} /></GlassIcon>
@@ -818,14 +838,13 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
             disabled={!isConnected}
             onMention={insertMention}
             onOpenChat={openEmployeeChat}
-            onQuick={(text, send) => (send ? sendMessageText(text) : handleSuggestionClick(text))}
           />
         )}
 
-        {/* شريط الإجراءات السريعة — يظهر في وضع الدردشة مع الموظف الذكي */}
+        {/* سطر سياق وضع «الدردشة مع الوكيل» — المهام الجاهزة في قائمة المُنشئ */}
         {employeeChat && (
-          <div className="px-4 pt-2">
-            <div className="flex items-center gap-2 mb-1.5">
+          <div className="moj-chat-row pt-2">
+            <div className="moj-chat-col flex items-center gap-2 mb-1.5">
               <MessageSquare size={16} className="text-primary" />
               <span className="text-xs font-bold text-primary">دردشة مع الوكيل <span dir="ltr" className="inline-block">@{employeeChat}</span></span>
               <button
@@ -836,36 +855,13 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
                 العودة للمنسّق
               </button>
             </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {[
-                { icon: Brain, label: 'حلّل واستنتج المواضيع', text: 'بناءً على الأخبار والترند والتايم لاين وأهم البوستات، ما المواضيع المرتبطة باهتمامك؟' },
-                { icon: Newspaper, label: 'اعرض الأخبار', text: 'اعرض الأخبار المتعلقة بتخصصك' },
-                { icon: TrendingUp, label: 'اعرض الترند', text: 'اعرض الترند الذي يراه حسابك' },
-                { icon: ListTree, label: 'التايم لاين', text: 'اعرض التايم لاين' },
-                { icon: Trophy, label: 'أهم البوستات', text: 'اعرض أهم البوستات' },
-                { icon: BarChart3, label: 'إحصائياتك', text: 'حالة الموظف' },
-                { icon: Lightbulb, label: 'حسّن سلوكك', text: 'اقترح تحسينات لأدائك' },
-                { icon: FileText, label: 'آخر محتوياتك', text: 'ماذا نشرت مؤخراً؟' },
-                { icon: ListChecks, label: 'راجع المواضيع', text: 'راجع المواضيع المتاحة للنشر' },
-                { icon: CalendarDays, label: 'جدول محتوى يومي', text: 'اضبط للموظف محتوى يومي: 3 تغريدات' },
-                { icon: Play, label: 'اشتغل الآن', text: 'شغّل دورة الآن' },
-              ].map((qa) => (
-                <button
-                  key={qa.label}
-                  onClick={() => sendMessageText(qa.text)}
-                  disabled={!isConnected}
-                  className="moj-pill moj-hover shrink-0 inline-flex items-center gap-2 h-8 ps-2 pe-3 rounded-xl text-xs font-medium text-text-primary-light dark:text-text-primary-dark focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-40"
-                >
-                  <GlassIcon size="sm"><qa.icon size={14} /></GlassIcon> {qa.label}
-                </button>
-              ))}
-            </div>
           </div>
         )}
 
         {/* تنبيهات المهام المقطوعة — استئناف/تجاهل فوق المُنشئ مباشرة */}
         {interruptedTasks.length > 0 && (
-          <div className="max-w-[900px] mx-auto w-full px-4 pb-1 space-y-1.5">
+          <div className="moj-chat-row pb-1">
+            <div className="moj-chat-col space-y-1.5">
             {interruptedTasks.slice(0, 2).map(t => (
               <div key={t.id} className="moj-pill rounded-xl px-3 py-2 text-xs flex items-center gap-2 text-text-primary-light dark:text-text-primary-dark">
                 <AlertTriangle size={14} className="text-amber-500 shrink-0" />
@@ -882,6 +878,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
                 </button>
               </div>
             ))}
+            </div>
           </div>
         )}
 
@@ -896,6 +893,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
           onAttachCookies={sendCookiesFile}
           onFocusRef={inputFocusRef}
           mentionOptions={team}
+          readyTasks={readyTasks}
         />
 
         {/* درج حساباتي — تثبيت الحساب المُنفَّذ عليه */}

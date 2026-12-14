@@ -25,11 +25,11 @@ const MessageList = ({ messages, isTyping, workingTask, messagesEndRef, showSugg
   const shouldShowSuggestions = !!showSuggestions && !hasUserMessage && messages.length > 0
 
   return (
-    <div className="flex-1 overflow-y-auto w-full p-4 md:p-6 pb-2">
-      <div className="flex flex-col w-full max-w-[900px] mx-auto">
-        <div className="moj-glass rounded-[22px] p-5 md:p-6">
+    <div className="flex-1 overflow-y-auto w-full moj-chat-row moj-chat-row-scroll py-4 md:py-6 pb-2">
+      <div className="moj-chat-col min-h-full flex flex-col">
+        <div className="moj-glass rounded-[22px] p-5 md:p-6 flex-1 flex flex-col">
           {messages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="flex-1 flex flex-col items-center justify-center py-16 text-center">
               <div className="bg-primary rounded-full size-16 flex items-center justify-center text-white font-bold shadow-md mb-6">
                 <img src={logoLight} alt="" className="h-8 w-auto" />
               </div>
@@ -45,7 +45,7 @@ const MessageList = ({ messages, isTyping, workingTask, messagesEndRef, showSugg
               ))}
 
               {shouldShowSuggestions && (
-                <div className="mt-4 mb-2">
+                <div className="mt-auto pt-4 mb-1">
                   <div className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark mb-2 text-right">
                     اقتراحات سريعة
                   </div>

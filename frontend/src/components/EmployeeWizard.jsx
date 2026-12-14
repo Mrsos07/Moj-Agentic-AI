@@ -16,6 +16,7 @@ import {
   MdKey,
   MdBadge,
 } from 'react-icons/md'
+import { ClipboardList, Copy, SlidersHorizontal } from 'lucide-react'
 
 /**
  * معالج إنشاء وكيل ذكي جديد — آلية منظمة من 4 خطوات:
@@ -83,9 +84,8 @@ const DEFAULT_FORM = {
   profile_banner_url: '',
 }
 
-const inputCls =
-  'moj-glass-input w-full text-sm px-3 py-2 rounded-xl ' +
-  'text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60'
+const inputCls = 'moj-field w-full text-sm px-3 py-2'
+const selectCls = `${inputCls} moj-select`
 const labelCls = 'block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1'
 
 const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
@@ -162,13 +162,13 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
       })
       const label = res.data?.label
       if (label) {
-        onNotify?.(`✅ تم حفظ كوكيز الحساب @${label} واختياره للوكيل الجديد.`)
+        onNotify?.(`تم حفظ كوكيز الحساب @${label} واختياره للوكيل الجديد.`)
         await load()
         set('account', label)
         setAcctMode('list')
       }
     } catch (e) {
-      onNotify?.(`❌ تعذّر رفع الكوكيز: ${e?.response?.data?.detail || 'تأكد أن الملف JSON صالح ويحتوي auth_token'}`)
+      onNotify?.(`تعذّر رفع الكوكيز: ${e?.response?.data?.detail || 'تأكد أن الملف JSON صالح ويحتوي auth_token'}`)
     } finally {
       setBusy('')
       if (fileRef.current) fileRef.current.value = ''
@@ -178,7 +178,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
   const loginWithCredentials = async () => {
     const username = (form.login_username || '').trim().replace(/^@/, '')
     if (!username || !(form.login_password || '').trim()) {
-      onNotify?.('❗ أدخل اسم المستخدم وكلمة المرور.')
+      onNotify?.('أدخل اسم المستخدم وكلمة المرور.')
       return
     }
     setBusy('login')
@@ -188,7 +188,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
         password: form.login_password,
         email: form.login_email || '',
       }, { headers: authHeaders(), timeout: 20000 })
-      onNotify?.(`🔐 بدأ تسجيل دخول @${username} — قد يستغرق دقيقة أو دقيقتين. سيُختار الحساب تلقائياً عند اكتماله.`)
+      onNotify?.(`بدأ تسجيل دخول @${username} — قد يستغرق دقيقة أو دقيقتين. سيُختار الحساب تلقائياً عند اكتماله.`)
       setLoginWaiting(username)
       // راقب ظهور الحساب في القائمة (كل 5 ثوان، حتى 3 دقائق)
       let tries = 0
@@ -204,16 +204,16 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
             await load()
             set('account', username)
             setAcctMode('list')
-            onNotify?.(`✅ تم تسجيل دخول @${username} وحفظ الكوكيز — الحساب جاهز.`)
+            onNotify?.(`تم تسجيل دخول @${username} وحفظ الكوكيز — الحساب جاهز.`)
           } else if (tries >= 36) {
             clearInterval(pollRef.current)
             setLoginWaiting('')
-            onNotify?.(`⚠️ لم يكتمل دخول @${username} بعد — تابع الحالة من زر التحديث أو تحقق من خادم loginx.`)
+            onNotify?.(`لم يكتمل دخول @${username} بعد — تابع الحالة من زر التحديث أو تحقق من خادم loginx.`)
           }
         } catch { /* تجاهل وأعد المحاولة */ }
       }, 5000)
     } catch (e) {
-      onNotify?.(`❌ تعذّر بدء تسجيل الدخول: ${e?.response?.data?.detail || 'تأكد من تشغيل خادم loginx'}`)
+      onNotify?.(`تعذّر بدء تسجيل الدخول: ${e?.response?.data?.detail || 'تأكد من تشغيل خادم loginx'}`)
     } finally {
       setBusy('')
     }
@@ -276,7 +276,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
         ? 'تم توليد الهوية — راجعها وعدّلها.'
         : 'تم بناء الهوية من النماذج الجاهزة (الذكاء الاصطناعي غير متاح).')
     } catch {
-      onNotify?.('❌ تعذّر توليد الهوية.')
+      onNotify?.('تعذّر توليد الهوية.')
     } finally {
       setBusy('')
     }
@@ -284,25 +284,25 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
 
   const cloneStyle = async () => {
     const handle = (form.clone_handle || '').trim().replace(/^@/, '')
-    if (!handle) { onNotify?.('❗ أدخل يوزر الحساب المراد استنساخه أولاً.'); return }
+    if (!handle) { onNotify?.('أدخل يوزر الحساب المراد استنساخه أولاً.'); return }
     setBusy('clone')
-    onNotify?.(`🧬 جارِ استنساخ هوية @${handle} بعمق (مئات التغريدات والردود من أشهر مختلفة)... من 3 إلى 5 دقائق.`)
+    onNotify?.(`جارِ استنساخ هوية @${handle} بعمق (مئات التغريدات والردود من أشهر مختلفة)... من 3 إلى 5 دقائق.`)
     try {
       const data = await clonePersona({
         account_username: form.account,
         target_handle: handle,
         language: form.language || 'ar',
-      }, { headers: authHeaders(), onProgress: (msg) => onNotify?.(`🧬 ${msg}`) })
+      }, { headers: authHeaders(), onProgress: (msg) => onNotify?.(`${msg}`) })
       applyPersona(data?.persona)
       set('voice_profile', data?.voice_profile || null)
       const tgt = data?.target || {}
       const cov = tgt.coverage || {}
       const score = data?.fidelity?.score
-      onNotify?.(`🧬 تم استنساخ هوية @${handle}: ${tgt.tweet_count ?? '?'} منشوراً أصلياً و${tgt.reply_count ?? 0} رداً` +
+      onNotify?.(`تم استنساخ هوية @${handle}: ${tgt.tweet_count ?? '?'} منشوراً أصلياً و${tgt.reply_count ?? 0} رداً` +
         (cov.from ? ` من ${cov.from} إلى ${cov.to}` : '') +
         (score != null ? ` · درجة المطابقة ${score}%` : '') + '. راجع الحقول.')
     } catch (e) {
-      onNotify?.(`❌ تعذّر استنساخ @${handle}: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+      onNotify?.(`تعذّر استنساخ @${handle}: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
     } finally {
       setBusy('')
     }
@@ -361,15 +361,15 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
       }, { headers: authHeaders() })
       if (res.data?.ok) {
         onNotify?.(
-          `🎉 تم إنشاء الوكيل @${form.account} وتفعيله!\n` +
-          `👤 ${persona.display_name} — ${persona.role}\n` +
-          `🎯 الاهتمامات: ${form.interests.join('، ') || '—'}\n` +
+          `تم إنشاء الوكيل @${form.account} وتفعيله!\n` +
+          `${persona.display_name} — ${persona.role}\n` +
+          `الاهتمامات: ${form.interests.join('، ') || '—'}\n` +
           `⏰ يعمل كل ${form.interval_minutes} دقيقة بين ${form.active_hours_start}:00 و${form.active_hours_end}:00.\n` +
           `سيبدأ أول دورة قريباً ويوافيك بما رصده وفعله هنا في الشات.`
         )
         // مزامنة الهوية على ملف حساب X الفعلي (الاسم، النبذة، الموقع، الصور)
         if (form.sync_profile) {
-          onNotify?.(`🪞 جارِ تحديث ملف الحساب @${form.account} على X ليطابق الهوية الجديدة... قد يستغرق دقيقة.`)
+          onNotify?.(`جارِ تحديث ملف الحساب @${form.account} على X ليطابق الهوية الجديدة... قد يستغرق دقيقة.`)
           try {
             await axios.post('/api/x/profile/update', {
               label: form.account,
@@ -380,16 +380,16 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
               avatar_url: form.profile_avatar_url || undefined,
               banner_url: form.profile_banner_url || undefined,
             }, { headers: authHeaders(), timeout: 240000 })
-            onNotify?.(`✅ تم تحديث هوية الحساب @${form.account} على X (الاسم/النبذة${form.profile_avatar_url ? '/الصورة' : ''}${form.profile_banner_url ? '/الغلاف' : ''}).`)
+            onNotify?.(`تم تحديث هوية الحساب @${form.account} على X (الاسم/النبذة${form.profile_avatar_url ? '/الصورة' : ''}${form.profile_banner_url ? '/الغلاف' : ''}).`)
           } catch (e) {
-            onNotify?.(`⚠️ الوكيل أُنشئ لكن تعذّر تحديث ملف الحساب على X: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+            onNotify?.(`الوكيل أُنشئ لكن تعذّر تحديث ملف الحساب على X: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
           }
         }
         onCreated?.()
         onClose?.()
       }
     } catch (e) {
-      onNotify?.(`❌ تعذّر إنشاء الوكيل: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+      onNotify?.(`تعذّر إنشاء الوكيل: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
     } finally {
       setBusy('')
     }
@@ -407,23 +407,23 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60]" onClick={onClose} />
+      <div className="fixed inset-0 bg-[rgba(11,31,66,0.22)] dark:bg-black/45 backdrop-blur-[2px] z-[60]" onClick={onClose} />
       <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 pointer-events-none">
-        <div className="pointer-events-auto w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl bg-card-light dark:bg-sidebar-dark border border-border-light dark:border-border-dark shadow-2xl overflow-hidden">
+        <div className="pointer-events-auto w-full max-w-2xl max-h-[92vh] flex flex-col moj-glass rounded-2xl overflow-hidden">
 
           {/* رأس المعالج */}
-          <div className="flex items-center justify-between px-5 py-4 border-b border-border-light dark:border-border-dark shrink-0">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-white/50 dark:border-white/10 shrink-0">
             <div className="flex items-center gap-2">
               <MdGroups className="text-primary" size={22} />
               <h3 className="text-base font-bold text-text-primary-light dark:text-text-primary-dark">إنشاء وكيل جديد</h3>
             </div>
-            <button onClick={onClose} className="size-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-card-dark text-text-secondary-light dark:text-text-secondary-dark">
-              <MdClose size={20} />
+            <button onClick={onClose} className="moj-icon-btn">
+              <MdClose size={18} />
             </button>
           </div>
 
           {/* شريط الخطوات */}
-          <div className="flex items-center justify-between px-6 py-3 border-b border-border-light dark:border-border-dark bg-gray-50 dark:bg-card-dark/40 shrink-0">
+          <div className="flex items-center justify-between px-6 py-3 border-b border-white/50 dark:border-white/10 shrink-0">
             {STEPS.map((s, i) => {
               const Icon = s.icon
               const state = step === s.id ? 'current' : step > s.id ? 'done' : 'todo'
@@ -431,7 +431,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                 <div key={s.id} className="flex items-center flex-1 last:flex-none">
                   <div className="flex flex-col items-center gap-1 min-w-[64px]">
                     <div className={`size-8 rounded-full flex items-center justify-center text-white transition-colors ${
-                      state === 'done' ? 'bg-green-500' : state === 'current' ? 'bg-primary' : 'bg-gray-300 dark:bg-gray-600'
+                      state === 'done' ? 'bg-green-500' : state === 'current' ? 'bg-primary' : 'bg-white/40 dark:bg-white/15'
                     }`}>
                       {state === 'done' ? <MdCheckCircle size={18} /> : <Icon size={16} />}
                     </div>
@@ -440,7 +440,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                     </span>
                   </div>
                   {i < STEPS.length - 1 && (
-                    <div className={`h-0.5 flex-1 mx-1 mb-4 rounded ${step > s.id ? 'bg-green-500' : 'bg-gray-200 dark:bg-gray-700'}`} />
+                    <div className={`h-0.5 flex-1 mx-1 mb-4 rounded ${step > s.id ? 'bg-green-500' : 'bg-white/30 dark:bg-white/10'}`} />
                   )}
                 </div>
               )
@@ -473,7 +473,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       className={`flex items-center justify-center gap-1.5 text-xs px-2 py-2 rounded-xl border transition-colors ${
                         acctMode === id
                           ? 'border-primary bg-primary/10 text-primary font-bold'
-                          : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:border-primary/50'
+                          : 'border-white/60 dark:border-white/10 text-text-secondary-light dark:text-text-secondary-dark hover:border-primary/50'
                       }`}>
                       <Icon size={15} /> {label}
                     </button>
@@ -481,7 +481,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                 </div>
 
                 {acctMode === 'cookies' ? (
-                  <div className="rounded-xl border border-dashed border-border-light dark:border-border-dark p-5 text-center space-y-2">
+                  <div className="moj-subcard border-dashed p-5 text-center space-y-2">
                     <MdUploadFile className="mx-auto text-primary" size={28} />
                     <p className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
                       ارفع ملف كوكيز الحساب (JSON يحتوي auth_token) — يُحفظ ويُختار تلقائياً.
@@ -489,12 +489,12 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                     <input ref={fileRef} type="file" accept=".json,application/json" className="hidden"
                       onChange={e => uploadCookies(e.target.files?.[0])} />
                     <button onClick={() => fileRef.current?.click()} disabled={busy === 'upload'}
-                      className="text-xs px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90 disabled:opacity-50">
+                      className="moj-btn moj-btn-primary">
                       {busy === 'upload' ? 'جارِ الرفع…' : 'اختر ملف الكوكيز'}
                     </button>
                   </div>
                 ) : acctMode === 'login' ? (
-                  <div className="rounded-xl border border-border-light dark:border-border-dark p-4 space-y-3">
+                  <div className="moj-subcard p-4 space-y-3">
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className={labelCls}>اسم المستخدم</label>
@@ -513,8 +513,8 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                         placeholder="email@example.com" className={inputCls} dir="ltr" />
                     </div>
                     <button onClick={loginWithCredentials} disabled={busy === 'login' || !!loginWaiting}
-                      className="w-full text-xs px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90 disabled:opacity-50">
-                      {loginWaiting ? `⏳ بانتظار اكتمال دخول @${loginWaiting}…` : busy === 'login' ? 'جارِ البدء…' : 'سجّل الدخول واحفظ الكوكيز'}
+                      className="moj-btn moj-btn-primary w-full">
+                      {loginWaiting ? `بانتظار اكتمال دخول @${loginWaiting}…` : busy === 'login' ? 'جارِ البدء…' : 'سجّل الدخول واحفظ الكوكيز'}
                     </button>
                     <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark">
                       يتم الدخول عبر متصفح آلي (loginx) وتُحفظ الكوكيز باسم الحساب — لا تُخزّن كلمة المرور.
@@ -532,7 +532,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border transition-colors text-right ${
                         form.account === a.label
                           ? 'border-primary bg-primary/10'
-                          : 'border-border-light dark:border-border-dark hover:border-primary/50'
+                          : 'border-white/60 dark:border-white/10 hover:border-primary/50'
                       }`}
                     >
                       <div className="flex items-center gap-3">
@@ -561,18 +561,14 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       <button
                         key={i.id}
                         onClick={() => toggleInterest(i.id)}
-                        className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
-                          form.interests.includes(i.id)
-                            ? 'bg-primary text-white border-primary'
-                            : 'border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark hover:border-primary/50'
-                        }`}
+                        className="moj-chip" aria-pressed={form.interests.includes(i.id)}
                       >
                         {i.label}
                       </button>
                     ))}
                     {form.interests.filter(x => !interestsMeta.some(i => i.id === x)).map(x => (
                       <button key={x} onClick={() => toggleInterest(x)}
-                        className="text-xs px-3 py-1.5 rounded-full border bg-primary text-white border-primary">
+                        className="moj-chip" aria-pressed="true">
                         {x} ✕
                       </button>
                     ))}
@@ -586,7 +582,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       className={inputCls}
                     />
                     <button onClick={addCustomInterest}
-                      className="text-xs px-3 rounded-lg border border-primary/40 text-primary hover:bg-primary/10 shrink-0">
+                      className="moj-btn moj-btn-secondary shrink-0">
                       إضافة
                     </button>
                   </div>
@@ -594,12 +590,12 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
 
                 {/* طرق بناء الهوية */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div className="rounded-xl border border-border-light dark:border-border-dark p-3 space-y-2">
-                    <p className="text-[11px] font-bold text-text-primary-light dark:text-text-primary-dark">📋 نموذج جاهز</p>
+                  <div className="moj-subcard p-3 space-y-2">
+                    <p className="text-[11px] font-bold text-text-primary-light dark:text-text-primary-dark"><ClipboardList size={12} className="inline text-primary dark:text-text-primary-dark" /> نموذج جاهز</p>
                     <select
                       onChange={e => e.target.value && applyTemplate(e.target.value)}
                       defaultValue=""
-                      className={inputCls}
+                      className={selectCls}
                     >
                       <option value="">اختر نموذجاً…</option>
                       {Object.keys(templates).map(k => (
@@ -607,7 +603,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       ))}
                     </select>
                   </div>
-                  <div className="rounded-xl border border-border-light dark:border-border-dark p-3 space-y-2">
+                  <div className="moj-subcard p-3 space-y-2">
                     <p className="text-[11px] font-bold text-text-primary-light dark:text-text-primary-dark">توليد الهوية</p>
                     <input
                       value={form.brief}
@@ -616,12 +612,12 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       className={inputCls}
                     />
                     <button onClick={generateAI} disabled={busy === 'generate'}
-                      className="w-full text-xs px-2 py-1.5 rounded-lg bg-primary text-white hover:bg-primary/90 disabled:opacity-50">
+                      className="moj-btn moj-btn-primary w-full">
                       {busy === 'generate' ? 'جارِ التوليد…' : 'ولّد الهوية'}
                     </button>
                   </div>
-                  <div className="rounded-xl border border-border-light dark:border-border-dark p-3 space-y-2">
-                    <p className="text-[11px] font-bold text-text-primary-light dark:text-text-primary-dark">🧬 استنساخ حساب</p>
+                  <div className="moj-subcard p-3 space-y-2">
+                    <p className="text-[11px] font-bold text-text-primary-light dark:text-text-primary-dark"><Copy size={12} className="inline text-primary dark:text-text-primary-dark" /> استنساخ حساب</p>
                     <input
                       value={form.clone_handle}
                       onChange={e => set('clone_handle', e.target.value)}
@@ -629,7 +625,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                       className={inputCls}
                     />
                     <button onClick={cloneStyle} disabled={busy === 'clone'}
-                      className="w-full text-xs px-2 py-1.5 rounded-lg border border-primary text-primary hover:bg-primary/10 disabled:opacity-50">
+                      className="moj-btn moj-btn-secondary w-full">
                       {busy === 'clone' ? 'جارِ التحليل…' : 'استنسخ الأسلوب'}
                     </button>
                   </div>
@@ -648,7 +644,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                   </div>
                   <div>
                     <label className={labelCls}>النبرة</label>
-                    <select value={form.tone} onChange={e => set('tone', e.target.value)} className={inputCls}>
+                    <select value={form.tone} onChange={e => set('tone', e.target.value)} className={selectCls}>
                       {TONES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                     </select>
                   </div>
@@ -706,7 +702,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                   </div>
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold text-text-primary-light dark:text-text-primary-dark mb-2">🎚️ حدود التفاعل لكل دورة</p>
+                  <p className="text-[11px] font-bold text-text-primary-light dark:text-text-primary-dark mb-2"><SlidersHorizontal size={12} className="inline text-primary dark:text-text-primary-dark" /> حدود التفاعل لكل دورة</p>
                   <div className="grid grid-cols-3 gap-3">
                     <div>
                       <label className={labelCls}>منشورات/يوم</label>
@@ -756,7 +752,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                     <div>
                       <label className={labelCls}>الصور مع المنشورات</label>
                       <select value={form.generate_images}
-                        onChange={e => set('generate_images', e.target.value)} className={inputCls}>
+                        onChange={e => set('generate_images', e.target.value)} className={selectCls}>
                         <option value="auto">تلقائي (عند غياب صورة حقيقية)</option>
                         <option value="always">دائماً (صورة مولّدة لكل منشور)</option>
                         <option value="off">معطّل</option>
@@ -765,7 +761,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                     <div>
                       <label className={labelCls}>النمط البصري</label>
                       <select value={form.image_style}
-                        onChange={e => set('image_style', e.target.value)} className={inputCls}>
+                        onChange={e => set('image_style', e.target.value)} className={selectCls}>
                         <option value="editorial">تحريري هادئ</option>
                         <option value="cinematic">سينمائي</option>
                         <option value="minimal">مسطّح بسيط</option>
@@ -784,7 +780,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
             ) : (
               /* ───────── الخطوة 4: مراجعة وتفعيل ───────── */
               <div className="space-y-3">
-                <div className="rounded-xl border border-border-light dark:border-border-dark divide-y divide-border-light dark:divide-border-dark text-sm">
+                <div className="moj-subcard divide-y divide-white/50 dark:divide-white/10 text-sm">
                   {[
                     ['الحساب', `@${form.account}`],
                     ['الاسم والدور', `${form.display_name || form.account} — ${form.role}`],
@@ -801,7 +797,7 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
                   ))}
                 </div>
                 {/* مزامنة الهوية على ملف حساب X الفعلي */}
-                <div className="rounded-xl border border-border-light dark:border-border-dark p-4 space-y-3">
+                <div className="moj-subcard p-4 space-y-3">
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={form.sync_profile}
                       onChange={e => set('sync_profile', e.target.checked)}
@@ -852,22 +848,22 @@ const EmployeeWizard = ({ open, onClose, onNotify, onCreated }) => {
           </div>
 
           {/* أزرار التنقل */}
-          <div className="flex items-center justify-between px-5 py-4 border-t border-border-light dark:border-border-dark shrink-0">
+          <div className="flex items-center justify-between px-5 py-4 border-t border-white/50 dark:border-white/10 shrink-0">
             <button
               onClick={() => step > 1 ? setStep(step - 1) : onClose()}
-              className="flex items-center gap-1 text-sm px-4 py-2 rounded-xl border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark hover:bg-gray-50 dark:hover:bg-card-dark"
+              className="moj-btn moj-btn-secondary"
             >
-              <MdArrowForward size={16} />
+              <MdArrowForward size={14} />
               {step > 1 ? 'السابق' : 'إلغاء'}
             </button>
             {step < 4 ? (
               <button
                 onClick={() => canNext && setStep(step + 1)}
                 disabled={!canNext}
-                className="flex items-center gap-1 text-sm px-5 py-2 rounded-xl bg-primary text-white hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="moj-btn moj-btn-primary"
               >
                 التالي
-                <MdArrowBack size={16} />
+                <MdArrowBack size={14} />
               </button>
             ) : (
               <button

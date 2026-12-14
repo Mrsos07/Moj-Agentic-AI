@@ -104,7 +104,7 @@ export default function ChatModelPicker({ employeeId = null, onChanged = null, p
   const current = employeeId ? (emp.effective?.model || '') : (sel.provider ? sel.model : 'نموذج النظام')
   const currentLabel = sel.provider ? (data.providers.find((p) => p.id === sel.provider)?.label || '')
     : employeeId ? (emp.source === 'owner' ? 'نموذج الموظفين العام' : 'نموذج النظام') : 'OpenRouter'
-  const item = 'w-full text-left px-3 py-1.5 rounded-lg text-xs hover:bg-gray-50 dark:hover:bg-background-dark'
+  const item = 'w-full text-left px-3 py-1.5 rounded-lg text-xs hover:bg-white/50 dark:hover:bg-white/10'
   const muted = 'text-[10px] text-text-secondary-light dark:text-text-secondary-dark'
 
   return (
@@ -119,15 +119,15 @@ export default function ChatModelPicker({ employeeId = null, onChanged = null, p
       </button>
       {open && (
         <div className={`moj-glass-strong absolute z-50 w-[22rem] max-h-[28rem] flex flex-col rounded-2xl text-sm ${placement === 'up' ? 'bottom-full mb-2' : 'mt-2'}`} style={{ insetInlineStart: 0 }}>
-          <div className="p-2 border-b border-border-light dark:border-border-dark">
+          <div className="p-2 border-b border-white/50 dark:border-white/10">
             <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} dir="ltr"
               placeholder="ابحث: claude، gemini flash، gpt-4o…"
-              className="w-full px-3 py-2 rounded-lg text-xs bg-background-light dark:bg-background-dark border border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary" />
+              className="moj-field w-full px-3 py-2 text-xs" />
           </div>
           <div className="overflow-y-auto p-2">
             {!q && (
               <button type="button" onClick={() => choose('', '')}
-                className={`w-full text-start px-3 py-2 rounded-lg hover:bg-gray-50 dark:hover:bg-background-dark ${!sel.provider ? 'font-bold text-primary' : ''}`}>
+                className={`w-full text-start px-3 py-2 rounded-lg hover:bg-white/50 dark:hover:bg-white/10 ${!sel.provider ? 'font-bold text-primary' : ''}`}>
                 {!sel.provider ? '✓ ' : ''}{defaultLabel}
               </button>
             )}
@@ -189,7 +189,7 @@ export default function ChatModelPicker({ employeeId = null, onChanged = null, p
             )}
             {error && <p className="px-3 py-2 text-xs text-red-500">{error}</p>}
           </div>
-          <div className="p-2 border-t border-border-light dark:border-border-dark">
+          <div className="p-2 border-t border-white/50 dark:border-white/10">
             <button type="button" onClick={() => navigate('/profile#model-provider')}
               className="moj-hover w-full px-3 py-2 rounded-lg border border-primary/30 text-primary text-xs hover:bg-primary/5 flex items-center justify-center gap-1.5">
               <Settings2 size={14} aria-hidden /> إدارة مزوّدي النماذج

@@ -7,8 +7,12 @@ import VoiceProfileView from './VoiceProfileView'
 import MemoryPanel from './MemoryPanel'
 import usePrivateMedia from '../hooks/usePrivateMedia'
 import clonePersona from '../hooks/clonePersona'
-import { PenLine, Brain, Plug } from 'lucide-react'
+import { PenLine, Cpu, Plug, Pencil, Copy } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
+import ImageEditMenu from './ui/ImageEditMenu'
+import ImageGenerateDialog from './ui/ImageGenerateDialog'
+import UnsavedChangesBar from './ui/UnsavedChangesBar'
+import UnsavedChangesDialog from './ui/UnsavedChangesDialog'
 import {
   MdGroups,
   MdClose,
@@ -138,6 +142,13 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
   const [identPreview, setIdentPreview] = useState({}) // label -> {name, bio, avatar_url, banner_url}
   const [identEdit, setIdentEdit] = useState({})       // label -> {field, prompt} (تعديل عنصر منفرد)
   const [xpBusy, setXpBusy] = useState({})             // label -> bool (قراءة هوية الحساب من X)
+  const [xpPending, setXpPending] = useState({})       // label -> {fields, since} (تطبيق مضمّن جارٍ)
+  // جلسة التعديل الموحّدة: جلسة واحدة نشطة لكل الدرج
+  const [session, setSession] = useState(null)
+  const [leaveDialog, setLeaveDialog] = useState(null) // { next } — حوار المغادرة مع تغييرات
+  const [imageMenu, setImageMenu] = useState(null)     // { label, kind, rect }
+  const [genDialog, setGenDialog] = useState(null)     // { kind, trigger }
+  const [sessFocus, setSessFocus] = useState(null)     // الحقل المركّز داخل الجلسة
   const [skillPrompt, setSkillPrompt] = useState({})   // label -> نص برومبت المهارة
   const [skillDraft, setSkillDraft] = useState({})     // label -> {skill, summary} (معاينة قبل التفعيل)
   const [skillBusy, setSkillBusy] = useState({})       // label -> 'gen' | 'save' | 'id:<skill>'
@@ -265,13 +276,13 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       if (res.data?.ok) {
         onNotify?.(
           enabled
-            ? `✅ تم تفعيل الوكيل للحساب @${label}. سيعمل تلقائياً كل ${interval} دقيقة بين الساعة ${hs}:00 و ${he}:00 — بدون أوامر منك.`
+            ? `تم تفعيل الوكيل للحساب @${label}. سيعمل تلقائياً كل ${interval} دقيقة بين الساعة ${hs}:00 و ${he}:00 — بدون أوامر منك.`
             : `⏸️ تم إيقاف الوكيل للحساب @${label}.`
         )
         await load()
       }
     } catch (e) {
-      onNotify?.(`❌ تعذّر تحديث حالة @${label}`)
+      onNotify?.(`تعذّر تحديث حالة @${label}`)
     } finally {
       setBusy(prev => ({ ...prev, [label]: false }))
     }
@@ -299,12 +310,12 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       }
       onNotify?.(
         alsoAccount
-          ? `🗑️ تم حذف الوكيل والحساب @${label} نهائياً.`
-          : `🗑️ تم حذف الوكيل للحساب @${label}.`
+          ? `تم حذف الوكيل والحساب @${label} نهائياً.`
+          : `تم حذف الوكيل للحساب @${label}.`
       )
       await load()
     } catch (e) {
-      onNotify?.(`❌ تعذّر حذف @${label}: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+      onNotify?.(`تعذّر حذف @${label}: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
     } finally {
       setDelBusy(prev => ({ ...prev, [label]: false }))
     }
@@ -317,11 +328,18 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       // المهارات المخصّصة تُقرأ من نقطة مستقلة (ليست ضمن agent view)
       if (willOpen && agent?.employee_id) loadCustomSkills(label)
       if (willOpen && !pForm[label]) {
+        setPForm(pf => ({ ...pf, [label]: buildPForm(label, agent) }))
+      }
+      return { ...prev, [label]: willOpen }
+    })
+  }
+  toggleExpandRef.current = toggleExpand
+
+  // يبني نموذج التعليمات من بيانات الوكيل المحفوظة — يُستخدم للتوسيع ولحفظ دور الجلسة
+  const buildPForm = (label, agent) => {
         const p = agent?.persona || {}
         const br = agent?.business_rules || {}
-        setPForm(pf => ({
-          ...pf,
-          [label]: {
+        return {
             display_name: p.display_name || label,
             role: p.role || 'Social Media Manager',
             tone: p.tone || 'professional',
@@ -382,21 +400,17 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
             metrics_read_every_minutes: br.metrics_read_every_minutes ?? 180,
             observation_cache_minutes: br.observation_cache_minutes ?? 60,
             goal_weight: br.goal_weight ?? 0.25,
-          },
-        }))
-      }
-      return { ...prev, [label]: willOpen }
-    })
+        }
   }
-  toggleExpandRef.current = toggleExpand
 
   const setP = (label, field, value) => {
     setPForm(pf => ({ ...pf, [label]: { ...(pf[label] || {}), [field]: value } }))
   }
 
   // ── حقول إعدادات مصغّرة (تُستخدم في لوحة الحدود والمحتوى) ──
-  const inputCls = 'moj-glass-input w-full text-sm px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60'
-  const capCls = 'block text-[10px] text-text-secondary-light dark:text-text-secondary-dark mb-1'
+  const inputCls = 'moj-field w-full text-sm px-3 h-9'
+  const areaCls = 'moj-field w-full text-sm px-3 py-2 resize-y'
+  const capCls = 'block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1'
 
   const numField = (acct, field, caption, def, min, max, step) => (
     <div key={field}>
@@ -422,14 +436,14 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       <label className={capCls}>{caption}</label>
       <select value={pForm[acct]?.[field] ?? def}
         onChange={(e) => setP(acct, field, e.target.value)}
-        className={inputCls}>
+        className={`${inputCls} moj-select`}>
         {Object.entries(options).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
     </div>
   )
 
   const settingsGroup = (title, hint, children, Icon = null) => (
-    <div className="rounded-xl border border-white/60 dark:border-white/10 p-2.5 space-y-2 bg-white/45 dark:bg-white/[0.04]">
+    <div className="moj-subcard p-2.5 space-y-2">
       <label className="flex items-center gap-1.5 text-[11px] font-medium text-text-primary-light dark:text-text-primary-dark">
         {Icon && <Icon size={13} className="text-primary" />}
         {title}
@@ -504,7 +518,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
           : `تم إنشاء برسونا من النماذج الجاهزة لـ @${label} (الذكاء الاصطناعي غير متاح).`)
       }
     } catch (e) {
-      onNotify?.(`❌ تعذّر توليد البرسونا لـ @${label}`)
+      onNotify?.(`تعذّر توليد البرسونا لـ @${label}`)
     } finally {
       setGenBusy(prev => ({ ...prev, [label]: false }))
     }
@@ -515,15 +529,15 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
     const f = pForm[label] || {}
     const handle = (f.clone_handle || '').trim().replace(/^@/, '')
     if (!handle) {
-      onNotify?.('❗ أدخل يوزر الحساب المراد استنساخه أولاً (مثال: @user)')
+      onNotify?.('أدخل يوزر الحساب المراد استنساخه أولاً (مثال: @user)')
       return
     }
     setCloneBusy(prev => ({ ...prev, [label]: true }))
     const row = rows.find(r => r.label === label)
     const running = !!row?.agent?.enabled
     onNotify?.(
-      `🧬 جارِ استنساخ هوية @${handle} بعمق: مئات التغريدات والردود مع ما ردّ عليه، موزّعة على أشهر لا آخر أسبوعين، ثم تحليل الهوية وأنواع الردود واختبار مطابقة — عادةً من 3 إلى 5 دقائق.`
-      + (running ? ' ⚠️ الوكيل يعمل الآن وقد يحتجز المتصفح؛ إن تعذّرت العملية فأوقفه مؤقتاً ثم أعد المحاولة.' : '')
+      `جارِ استنساخ هوية @${handle} بعمق: مئات التغريدات والردود مع ما ردّ عليه، موزّعة على أشهر لا آخر أسبوعين، ثم تحليل الهوية وأنواع الردود واختبار مطابقة — عادةً من 3 إلى 5 دقائق.`
+      + (running ? ' الوكيل يعمل الآن وقد يحتجز المتصفح؛ إن تعذّرت العملية فأوقفه مؤقتاً ثم أعد المحاولة.' : '')
     )
     try {
       const token = localStorage.getItem('token')
@@ -533,7 +547,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
         language: f.language || 'ar',
       }, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
-        onProgress: (msg) => onNotify?.(`🧬 ${msg}`),
+        onProgress: (msg) => onNotify?.(`${msg}`),
       })
       const res = { data }
       const p = res.data?.persona
@@ -554,7 +568,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
         const score = res.data?.fidelity?.score
         const cov = tgt.coverage || {}
         onNotify?.(
-          `🧬 تم استنساخ هوية @${handle}: ${tgt.tweet_count ?? '?'} منشوراً أصلياً و${tgt.reply_count ?? 0} رداً` +
+          `تم استنساخ هوية @${handle}: ${tgt.tweet_count ?? '?'} منشوراً أصلياً و${tgt.reply_count ?? 0} رداً` +
           (cov.from ? ` من ${cov.from} إلى ${cov.to} على ${cov.days} يوماً` : '') +
           (tgt.scrape_seconds ? ` · السحب ${tgt.scrape_seconds} ثانية` : '') +
           // الخادم يعيد nawah (بصمة نواه) أو llm أو ai — كلها بنموذج؛ heuristic وحده إحصائي
@@ -571,21 +585,16 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       const msg = detail || (e?.code === 'ECONNABORTED'
         ? 'استغرقت العملية وقتاً أطول من المتوقّع. أوقف الوكيل مؤقتاً (فهو يحتجز المتصفح) ثم أعد المحاولة.'
         : 'خطأ غير متوقع')
-      onNotify?.(`❌ تعذّر استنساخ @${handle}: ${msg}`)
+      onNotify?.(`تعذّر استنساخ @${handle}: ${msg}`)
     } finally {
       setCloneBusy(prev => ({ ...prev, [label]: false }))
     }
   }
 
-  const savePersona = async (label) => {
-    const f = pForm[label] || {}
-    const row = rows.find(r => r.label === label)
-    const a = row?.agent || {}
-    const key = skillKeyOf(label, a.employee_id)
-    if (skillLocks.current[key] || savingP[label]) return
-    setSkillDraft(prev => ({ ...prev, [key]: null }))
-    setSavingP(prev => ({ ...prev, [label]: true }))
-    try {
+  // حفظ البرسونا كاملة عبر /agent/toggle — يرمي عند الفشل ويعيد res.data
+  const persistPersona = async (label, f) => {
+    const a = rows.find(r => r.label === label)?.agent || {}
+    {
       const token = localStorage.getItem('token')
       const persona = {
         display_name: f.display_name || label,
@@ -676,12 +685,25 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
         // mcp_servers لا يُرسَل: الأدوات تُدار فوراً من ToolsPanel، وقائمة قديمة من
         // النموذج كانت ستفصل بصمت خادماً رُبط من اللوحة بعد فتح المحرر.
       }, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      if (res.data?.ok) {
-        onNotify?.(`🧠 تم حفظ برسونا وتعليمات الوكيل @${label}. سيلتزم بها في كل دورة قادمة.`)
-        await load()
-      }
+      if (!res.data?.ok) throw new Error('تعذّر حفظ التعليمات')
+      return res.data
+    }
+  }
+
+  const savePersona = async (label) => {
+    const f = pForm[label] || {}
+    const row = rows.find(r => r.label === label)
+    const a = row?.agent || {}
+    const key = skillKeyOf(label, a.employee_id)
+    if (skillLocks.current[key] || savingP[label]) return
+    setSkillDraft(prev => ({ ...prev, [key]: null }))
+    setSavingP(prev => ({ ...prev, [label]: true }))
+    try {
+      await persistPersona(label, f)
+      onNotify?.(`تم حفظ برسونا وتعليمات الوكيل @${label}. سيلتزم بها في كل دورة قادمة.`)
+      await load()
     } catch (e) {
-      onNotify?.(`❌ تعذّر حفظ التعليمات لـ @${label}`)
+      onNotify?.(`تعذّر حفظ التعليمات لـ @${label}`)
     } finally {
       setSavingP(prev => ({ ...prev, [label]: false }))
     }
@@ -699,9 +721,9 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       await axios.post(`/api/aeos/employees/${empId}/trigger`,
         { event_type: 'manual', payload: { force_fresh: true }, sync: false },
         { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      onNotify?.(`🚀 تم إيقاظ الوكيل @${label} لتنفيذ دورة الآن.`)
+      onNotify?.(`تم إيقاظ الوكيل @${label} لتنفيذ دورة الآن.`)
     } catch (e) {
-      onNotify?.(`❌ تعذّر تشغيل @${label}`)
+      onNotify?.(`تعذّر تشغيل @${label}`)
     }
   }
 
@@ -720,14 +742,29 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       if (ident) {
         setIdentPreview(prev => ({ ...prev, [label]: ident }))
       } else {
-        onNotify?.(`❌ لم ترجع هوية للمعاينة لـ @${label}`)
+        onNotify?.(`لم ترجع هوية للمعاينة لـ @${label}`)
       }
     } catch (e) {
       const detail = e?.response?.data?.detail
-      onNotify?.(`❌ تعذّر توليد هوية لـ @${label}: ${detail || (e?.code === 'ECONNABORTED' ? 'استغرق التوليد وقتاً أطول من المتوقّع — أعد المحاولة' : 'خطأ غير متوقع')}`)
+      onNotify?.(`تعذّر توليد هوية لـ @${label}: ${detail || (e?.code === 'ECONNABORTED' ? 'استغرق التوليد وقتاً أطول من المتوقّع — أعد المحاولة' : 'خطأ غير متوقع')}`)
     } finally {
       setIdentBusy(prev => ({ ...prev, [label]: null }))
     }
+  }
+
+  // إرسال هوية (كاملة من المعاينة أو جزئية من التعديل المضمّن) إلى X —
+  // يعيد الإقرار ويترك الخطأ يُرمى ليتعامل معه المتصل
+  const submitIdentity = async (label, identity) => {
+    const row = rows.find(r => r.label === label)
+    const empId = row?.agent?.employee_id
+    if (!empId) throw new Error('فعّل الوكيل أولاً.')
+    const token = localStorage.getItem('token')
+    const res = await axios.post(`/api/aeos/employees/${empId}/identity/apply`,
+      { identity },
+      { headers: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 15000 })
+    onNotify?.(res.data?.message || `جارِ تطبيق الهوية على @${label}… ستصلك النتيجة في الشات.`)
+    watchXProfile(label, empId, row?.agent?.x_profile?.fetched_at || null)
+    return res.data
   }
 
   const applyIdentity = async (label) => {
@@ -737,15 +774,10 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
     if (!empId || !ident) return
     setIdentBusy(prev => ({ ...prev, [label]: 'apply' }))
     try {
-      const token = localStorage.getItem('token')
-      const res = await axios.post(`/api/aeos/employees/${empId}/identity/apply`,
-        { identity: ident },
-        { headers: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 15000 })
-      onNotify?.(res.data?.message || `🪩 جارِ تطبيق الهوية على @${label}… ستصلك النتيجة في الشات.`)
+      await submitIdentity(label, ident)
       setIdentPreview(prev => ({ ...prev, [label]: null }))
-      watchXProfile(label, empId, row?.agent?.x_profile?.fetched_at || null)
     } catch (e) {
-      onNotify?.(`❌ تعذّر تطبيق الهوية على @${label}: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+      onNotify?.(`تعذّر تطبيق الهوية على @${label}: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
     } finally {
       setIdentBusy(prev => ({ ...prev, [label]: null }))
     }
@@ -763,7 +795,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
         { headers: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 120000 })
       if (res.data?.x_profile) updateField(label, 'x_profile', res.data.x_profile)
     } catch (e) {
-      onNotify?.(`❌ تعذّر جلب هوية @${label} من X: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
+      onNotify?.(`تعذّر جلب هوية @${label} من X: ${e?.response?.data?.detail || 'خطأ غير متوقع'}`)
     } finally {
       setXpBusy(prev => ({ ...prev, [label]: false }))
     }
@@ -786,6 +818,232 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
     setTimeout(tick, 15000)
   }
 
+  // التعديل المضمّن: الحقل «معلّق» حتى تتغيّر قراءة fetched_at (يؤكّدها watchXProfile)
+  const markXpPending = (label, fields, since) => {
+    setXpPending(prev => ({ ...prev, [label]: { fields, since } }))
+    // المراقبة تستسلم بعد ~4 دقائق — امسح المؤشر حتى لا يبقى معلّقاً
+    setTimeout(() => {
+      setXpPending(prev => (prev[label]?.since === since ? { ...prev, [label]: null } : prev))
+    }, 4 * 60 * 1000)
+  }
+  const xpFieldPending = (label, field, xp) =>
+    !!xpPending[label]?.fields?.includes(field) && xpPending[label]?.since === (xp?.fetched_at || null)
+
+  // ── جلسة التعديل الموحّدة على البطاقة ──
+  const sessRefs = { name: useRef(null), role: useRef(null), bio: useRef(null) }
+  const sessionRef = useRef(null)
+  // قفل متزامن: setSession غير فوري، فنقرتان سريعتان كانتا ترسلان الحفظ مرتين
+  const savingLockRef = useRef(false)
+  sessionRef.current = session
+
+  const sessionDirtyFields = (s) => {
+    if (!s) return []
+    const d = []
+    if ((s.draft.name || '').trim() !== (s.original.name || '').trim()) d.push('name')
+    if ((s.draft.bio || '').trim() !== (s.original.bio || '').trim()) d.push('bio')
+    if ((s.draft.role || '').trim() !== (s.original.role || '').trim()) d.push('role')
+    if (s.pendingImages?.avatar) d.push('avatar')
+    if (s.pendingImages?.banner) d.push('banner')
+    return d
+  }
+  const sessionDirty = (s) => s?.status === 'editing' && sessionDirtyFields(s).length > 0
+  // الاسم مطلوب، والنبذة الموجودة لا يمكن حذفها من هنا
+  const sessionInvalid = (s) => !!s && (!(s.draft.name || '').trim()
+    || (!!(s.original.bio || '').trim() && !(s.draft.bio || '').trim()))
+
+  const setDraft = (field, value) => {
+    setSession(prev => prev ? { ...prev, draft: { ...prev.draft, [field]: value } } : prev)
+  }
+
+  // Enter في حقول الجلسة ينقّل التركيز ولا يحفظ؛ Escape يزيل التركيز
+  const sessFieldKey = (e, next) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') { e.preventDefault(); if (next) sessRefs[next]?.current?.focus() }
+    if (e.key === 'Escape') e.currentTarget.blur()
+  }
+
+  // يبدأ جلسة تعديل على بطاقة (أو يفتح حوار المغادرة إن كانت بطاقة أخرى متسخة)
+  const beginEdit = (label, focusField = null) => {
+    const agent = rowsRef.current.find(r => r.label === label)?.agent
+    if (!agent?.employee_id) return
+    const cur = sessionRef.current
+    if (cur && cur.label !== label && sessionDirty(cur)) {
+      setLeaveDialog({ next: () => beginEdit(label, focusField) })
+      return
+    }
+    if (cur?.label === label) {
+      if (focusField) sessRefs[focusField === 'avatar' || focusField === 'banner' ? 'name' : focusField]?.current?.focus()
+      return
+    }
+    const xp = agent.x_profile || null
+    const original = {
+      name: xp?.name || agent?.persona?.display_name || label,
+      bio: xp?.bio || '',
+      role: agent?.persona?.role || '',
+      avatar_url: xp?.avatar_url || null,
+      banner_url: xp?.banner_url || null,
+    }
+    setSession({
+      label, empId: agent.employee_id,
+      original, draft: { ...original },
+      pendingImages: {},
+      status: 'editing',
+      results: {}, errors: {}, sentX: null,
+      since: xp?.fetched_at || null,
+      fieldMarks: {},
+    })
+    if (focusField && focusField !== 'avatar' && focusField !== 'banner') {
+      setTimeout(() => sessRefs[focusField]?.current?.focus(), 50)
+    }
+  }
+
+  // أي خروج من الدرج/تبديل يمر من هنا: تغييرات متسخة → حوار، وإلا نفّذ فوراً
+  const guard = (next) => {
+    if (sessionDirty(sessionRef.current)) setLeaveDialog({ next })
+    else next()
+  }
+
+  // قلم صورة → قائمة؛ «توليد صورة» تفتح الحوار (وتبدأ الجلسة إن لزم)
+  const openImageGenerate = (label, kind, trigger) => {
+    if (sessionRef.current?.label !== label && sessionDirty(sessionRef.current)) {
+      setLeaveDialog({ next: () => { beginEdit(label); setGenDialog({ kind, trigger }) } })
+      return
+    }
+    if (sessionRef.current?.label !== label) beginEdit(label)
+    setGenDialog({ kind, trigger })
+  }
+
+  const saveSession = async () => {
+    const s = sessionRef.current
+    if (!s || s.status === 'saving' || savingLockRef.current || sessionInvalid(s)) return s?.status
+    const dirty = sessionDirtyFields(s)
+    if (!dirty.length) return s.status
+    savingLockRef.current = true
+    try {
+    setSession(prev => prev ? { ...prev, status: 'saving' } : prev)
+    const results = { ...(s.results || {}) }
+    const errors = { ...(s.errors || {}) }
+    let sentX = s.sentX
+    let since = s.since
+    const agent = rowsRef.current.find(r => r.label === s.label)?.agent
+    const xDirty = dirty.some(f => ['name', 'bio', 'avatar', 'banner'].includes(f))
+    if (xDirty && results.x !== 'sent' && results.x !== 'confirmed') {
+      const xFields = {}
+      if (dirty.includes('name')) xFields.name = (s.draft.name || '').trim()
+      if (dirty.includes('bio')) xFields.bio = s.draft.bio || ''
+      if (s.pendingImages?.avatar) xFields.avatar_url = s.pendingImages.avatar
+      if (s.pendingImages?.banner) xFields.banner_url = s.pendingImages.banner
+      try {
+        await submitIdentity(s.label, xFields)
+        results.x = 'sent'
+        delete errors.x
+        sentX = xFields
+        since = agent?.x_profile?.fetched_at || null
+        markXpPending(s.label, Object.keys(xFields).map(k => k.replace('_url', '')), since)
+      } catch (e) {
+        results.x = 'failed'
+        errors.x = e?.response?.data?.detail || e?.message || 'خطأ غير متوقع'
+      }
+    }
+    if (dirty.includes('role') && results.role !== 'saved') {
+      try {
+        await persistPersona(s.label, { ...buildPForm(s.label, agent), role: (s.draft.role || '').trim() })
+        results.role = 'saved'
+        delete errors.role
+        if (pForm[s.label]) setP(s.label, 'role', (s.draft.role || '').trim())
+        await load()
+      } catch (e) {
+        results.role = 'failed'
+        errors.role = e?.response?.data?.detail || e?.message || 'خطأ غير متوقع'
+      }
+    }
+    const status = (results.x === 'failed' || results.role === 'failed') ? 'partial'
+      : results.x === 'sent' ? 'confirming' : 'done'
+    setSession(prev => prev ? { ...prev, results, errors, sentX, since, status } : prev)
+    return status
+    } finally {
+      savingLockRef.current = false
+    }
+  }
+
+  // زر «حفظ» في حوار المغادرة: احفظ ثم نفّذ الخطوة التالية فقط عند النجاح/الإرسال
+  const saveAndLeave = async () => {
+    const status = await saveSession()
+    if ((status === 'done' || status === 'confirming') && leaveDialog?.next) {
+      const n = leaveDialog.next
+      setLeaveDialog(null)
+      n()
+    } else {
+      setLeaveDialog(null)
+    }
+  }
+
+  // تأكيد X: راقب fetched_at في بطاقة الجلسة حتى تتغير القراءة
+  const sessionAgent = session ? rows.find(r => r.label === session.label)?.agent : null
+  const sessionXpFetched = sessionAgent?.x_profile?.fetched_at || null
+  useEffect(() => {
+    if (!session || session.status !== 'confirming') return
+    if (sessionXpFetched === (session.since || null)) {
+      const t = setTimeout(() => {
+        setSession(prev => (prev && prev.status === 'confirming'
+          ? { ...prev, status: 'unconfirmed' } : prev))
+      }, 4 * 60 * 1000)
+      return () => clearTimeout(t)
+    }
+    const xp = sessionAgent?.x_profile
+    const marks = { ...(session.fieldMarks || {}) }
+    for (const [f, v] of Object.entries(session.sentX || {})) {
+      if (f === 'name') marks.name = (xp?.name || '').trim() === v.trim() ? 'ok' : 'unknown'
+      else if (f === 'bio') marks.bio = (xp?.bio || '').trim() === v.trim() ? 'ok' : 'unknown'
+      else if (f === 'avatar_url') marks.avatar = xp?.avatar_url !== session.original.avatar_url ? 'ok' : 'unknown'
+      else if (f === 'banner_url') marks.banner = xp?.banner_url !== session.original.banner_url ? 'ok' : 'unknown'
+    }
+    const allOk = Object.values(marks).every(m => m === 'ok')
+    setSession(prev => (prev && prev.status === 'confirming' ? {
+      ...prev,
+      fieldMarks: marks,
+      results: { ...prev.results, x: allOk ? 'confirmed' : 'sent' },
+      status: allOk && prev.results.role !== 'failed' ? 'done' : 'unconfirmed',
+    } : prev))
+  }, [session?.status, sessionXpFetched])
+
+  // رسالة النجاح تختفي بعد 3 ثوانٍ وتُغلق الجلسة
+  useEffect(() => {
+    if (session?.status !== 'done') return
+    const t = setTimeout(() => setSession(null), 3000)
+    return () => clearTimeout(t)
+  }, [session?.status])
+
+  // تحذير إغلاق الصفحة أثناء وجود تعديلات
+  useEffect(() => {
+    if (!sessionDirty(session)) return
+    const h = (e) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [session])
+
+  // شريط الحفظ يظهر مع تغييرات متسخة أو أي حالة غير «editing»
+  const sessionBarVisible = !!session && (sessionDirtyFields(session).length > 0 || session.status !== 'editing')
+  // علامة كل حقل في قائمة الجلسة الجزئية/غير المؤكدة
+  const sessionFieldMarks = (s) => {
+    const m = {}
+    for (const f of sessionDirtyFields(s)) {
+      if (f === 'role') m[f] = s.results?.role === 'saved' ? 'ok' : s.results?.role === 'failed' ? 'fail' : 'unknown'
+      else m[f] = s.fieldMarks?.[f]
+        || (s.results?.x === 'failed' ? 'fail' : s.results?.x === 'confirmed' ? 'ok' : 'unknown')
+    }
+    return m
+  }
+
+  // طلب توليد عنصر هوية — يعيد patch أو يرمي (تستخدمه المعاينة وحوار توليد الصور)
+  const requestIdentityField = async (empId, field, prompt) => {
+    const token = localStorage.getItem('token')
+    const res = await axios.post(`/api/aeos/employees/${empId}/identity/field`,
+      { field, prompt },
+      { headers: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 330000 })
+    return res.data?.patch
+  }
+
   // ── تعديل عنصر واحد من الهوية (صورة/هيدر/اسم/بايو) ببرومبت اختياري ──
   const regenerateField = async (label, field) => {
     const row = rows.find(r => r.label === label)
@@ -794,18 +1052,14 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
     const prompt = (identEdit[label]?.prompt || '').trim()
     setIdentBusy(prev => ({ ...prev, [label]: `field:${field}` }))
     try {
-      const token = localStorage.getItem('token')
-      const res = await axios.post(`/api/aeos/employees/${empId}/identity/field`,
-        { field, prompt },
-        { headers: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 330000 })
-      const patch = res.data?.patch
+      const patch = await requestIdentityField(empId, field, prompt)
       if (patch) {
         setIdentPreview(prev => ({ ...prev, [label]: { ...(prev[label] || {}), ...patch } }))
         setIdentEdit(prev => ({ ...prev, [label]: null }))
       }
     } catch (e) {
       const detail = e?.response?.data?.detail
-      onNotify?.(`❌ تعذّر تعديل العنصر: ${detail || (e?.code === 'ECONNABORTED' ? 'استغرق التوليد وقتاً أطول من المتوقّع — أعد المحاولة' : 'خطأ غير متوقع')}`)
+      onNotify?.(`تعذّر تعديل العنصر: ${detail || (e?.code === 'ECONNABORTED' ? 'استغرق التوليد وقتاً أطول من المتوقّع — أعد المحاولة' : 'خطأ غير متوقع')}`)
     } finally {
       setIdentBusy(prev => ({ ...prev, [label]: null }))
     }
@@ -1012,8 +1266,10 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
 
   // ── فتح شات مخصّص مرتبط بالوكيل: يثبّت حسابه ويفتح جلسة نقاش خاصة به ──
   const openChat = (label) => {
-    window.dispatchEvent(new CustomEvent('mwj:open_employee_chat', { detail: { label } }))
-    onClose?.()
+    guard(() => {
+      window.dispatchEvent(new CustomEvent('mwj:open_employee_chat', { detail: { label } }))
+      onClose?.()
+    })
   }
 
   // ── رؤى الوكيل: إحصائيات / محتويات / اقتراحات — تُعرض في الشات بنقرة ──
@@ -1032,7 +1288,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
         : d.stats_text
       onNotify?.(text || 'لا توجد بيانات بعد.')
     } catch (e) {
-      onNotify?.(`❌ تعذّر جلب بيانات @${label}`)
+      onNotify?.(`تعذّر جلب بيانات @${label}`)
     } finally {
       setInsightBusy(prev => ({ ...prev, [`${label}:${kind}`]: false }))
     }
@@ -1056,7 +1312,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
 
       setLogsData(prev => ({ ...prev, [label]: logsArr }))
     } catch (e) {
-      onNotify?.(`❌ تعذّر تحميل سجلّات @${label}`)
+      onNotify?.(`تعذّر تحميل سجلّات @${label}`)
       setLogsData(prev => ({ ...prev, [label]: [] }))
     } finally {
       setLogsBusy(prev => ({ ...prev, [label]: false }))
@@ -1083,15 +1339,15 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
   return (
     <>
       <div
-        className={`fixed inset-0 bg-black/40 backdrop-blur-sm z-40 transition-opacity duration-300 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
-        onClick={onClose}
+        className={`fixed inset-0 bg-[rgba(11,31,66,0.22)] dark:bg-black/45 backdrop-blur-[2px] z-40 transition-opacity duration-300 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+        onClick={() => guard(() => onClose?.())}
       />
       <aside
-        className={`moj-glass-strong fixed top-0 right-0 h-full w-full sm:w-[440px] z-50 flex flex-col transition-transform duration-300 ${open ? 'translate-x-0' : 'translate-x-full'}`}
+        className={`moj-drawer fixed top-0 right-0 h-full w-full sm:w-[440px] z-50 flex flex-col transition-transform duration-300 ${open ? 'translate-x-0' : 'translate-x-full'}`}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border-light dark:border-border-dark shrink-0">
+        <div className="moj-glass rounded-2xl mx-4 mt-3 px-3 py-2 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
-            <MdGroups className="text-primary" size={22} />
+            <MdGroups className="text-primary dark:text-text-primary-dark" size={22} />
             <div>
               <h3 className="text-base font-bold text-text-primary-light dark:text-text-primary-dark">الوكلاء</h3>
               <div className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark">منصة {PLATFORMS.find(p => p.id === platform)?.label || platform}</div>
@@ -1100,21 +1356,21 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
           <div className="flex items-center gap-1">
             <button
               onClick={() => setWizardOpen(true)}
-              className="moj-primary moj-hover flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-xl text-white"
+              className="moj-btn moj-btn-primary moj-btn-sm"
               title="إنشاء وكيل جديد خطوة بخطوة"
             >
-              <MdAdd size={16} /> وكيل جديد
+              <MdAdd size={14} /> وكيل جديد
             </button>
-            <button onClick={load} className="moj-pill moj-hover size-8 flex items-center justify-center rounded-xl text-text-secondary-light dark:text-text-secondary-dark" title="تحديث" aria-label="تحديث">
-              <MdRefresh size={20} />
+            <button onClick={load} className="moj-icon-btn" title="تحديث" aria-label="تحديث">
+              <MdRefresh size={18} />
             </button>
-            <button onClick={onClose} className="moj-pill moj-hover size-8 flex items-center justify-center rounded-xl text-text-secondary-light dark:text-text-secondary-dark" title="إغلاق" aria-label="إغلاق">
-              <MdClose size={20} />
+            <button onClick={() => guard(() => onClose?.())} className="moj-icon-btn" title="إغلاق" aria-label="إغلاق">
+              <MdClose size={18} />
             </button>
           </div>
         </div>
 
-        <div className="px-5 py-3 border-b border-border-light dark:border-border-dark bg-gray-50 dark:bg-card-dark/40 shrink-0">
+        <div className="moj-subcard mx-4 mt-3 px-4 py-3 shrink-0">
           <p className="text-xs text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
             فعّل الحساب ليعمل الوكيل <b>تلقائياً بالجدولة</b> — يفكّر، يخطّط، وينفّذ بنفسه دون أوامر مباشرة.
             يمكن تشغيل عدة وكلاء معاً، ويتوقفون خارج ساعات العمل.
@@ -1135,7 +1391,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                   aria-pressed={active}
                   disabled={!supported}
                   title={supported ? undefined : 'قريباً'}
-                  onClick={() => supported && setPlatform(id)}
+                  onClick={() => supported && guard(() => setPlatform(id))}
                   className={`flex-1 h-10 rounded-xl flex items-center justify-center gap-2 text-sm font-medium transition-colors
                     ${active ? 'moj-primary text-white' : supported ? 'hover:bg-white/50 dark:hover:bg-white/10' : 'opacity-50 cursor-not-allowed'}`}
                 >
@@ -1148,7 +1404,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className={`flex-1 overflow-y-auto p-4 space-y-3 ${sessionBarVisible ? 'pb-24' : ''}`}>
           {loading ? (
             <div className="flex items-center justify-center py-10">
               <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -1179,30 +1435,170 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
               const skillsDisabled = !employeeId || !!skillBusy[skillKey] || !!savingP[label] || !!delBusy[label] || !!busy[label]
               const skillInputId = `employee-skill-${encodeURIComponent(label)}-${encodeURIComponent(employeeId || 'none')}`
               const xp = agent?.x_profile || null  // هوية الحساب كما قُرئت من X
+              // جلسة التعديل: حقول البطاقة تعرض مسودة الجلسة أو بيانات الوكيل
+              const sess = session?.label === label ? session : null
+              const sessEditing = !!sess && sess.status === 'editing'
+              const shownName = sessEditing ? sess.draft.name : (xp?.name || agent?.persona?.display_name || label)
+              const shownBio = sessEditing ? sess.draft.bio : (xp?.bio || '')
+              const shownRole = sessEditing ? sess.draft.role : (agent?.persona?.role || '')
+              const imgIsPreview = (kind) => !!(sessEditing && sess.pendingImages?.[kind])
+              const imgUrl = (kind) => (sessEditing ? sess.draft[`${kind}_url`] : xp?.[`${kind}_url`])
+              const xpPendingAny = ['name', 'bio', 'avatar', 'banner'].some(f => xpFieldPending(label, f, xp))
               return (
                 <div key={label} data-agent-card={label}
                   className={`moj-card overflow-hidden p-4 transition-shadow duration-200 ${highlight === label ? 'ring-2 ring-primary/60' : ''}`}>
-                  {/* هوية الحساب كما تظهر على X: غلاف + أفاتار متداخل + اسم + يوزر + بايو */}
+                  {/* هوية الحساب كما تظهر على X — جلسة تعديل موحّدة (اسم/دور/نبذة/صور) */}
                   <div className="-mx-4 -mt-4">
-                    <div className="h-24 overflow-hidden bg-gradient-to-l from-primary/30 to-primary/5">
-                      {xp?.banner_url && <img src={xp.banner_url} alt="header" className="w-full h-full object-cover" />}
+                    <div className="relative h-24 overflow-hidden bg-gradient-to-l from-primary/30 to-primary/5">
+                      {imgIsPreview('banner')
+                        ? <IdentityPreviewImage src={imgUrl('banner')} alt="header" className="w-full h-full object-cover" />
+                        : imgUrl('banner') && <img src={imgUrl('banner')} alt="header" className="w-full h-full object-cover" />}
+                      {imgIsPreview('banner') && (
+                        <span className="moj-pill absolute bottom-2 start-2 px-2 py-0.5 text-[10px] font-medium text-text-primary-light dark:text-text-primary-dark">معاينة</span>
+                      )}
+                      {employeeId && (
+                        <button type="button"
+                          onClick={(e) => setImageMenu({ label, kind: 'banner', rect: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}
+                          title="تغيير صورة الغلاف" aria-label="تغيير صورة الغلاف"
+                          className="moj-icon-btn moj-icon-btn-2xs moj-icon-btn-overlay absolute top-2 end-2">
+                          <Pencil size={11} strokeWidth={2.25} />
+                        </button>
+                      )}
                     </div>
                     <div className="px-4">
-                      <div className="-mt-8 size-16 rounded-full border-4 border-white/90 dark:border-card-dark bg-primary/10 overflow-hidden flex items-center justify-center shrink-0">
-                        {xp?.avatar_url
-                          ? <img src={xp.avatar_url} alt="avatar" className="w-full h-full object-cover" />
-                          : <MdPerson className="text-primary" size={26} />}
+                      <div className="relative -mt-8 size-16 shrink-0">
+                        <div className="size-16 rounded-full border-4 border-white/90 dark:border-card-dark bg-primary/10 overflow-hidden flex items-center justify-center">
+                          {imgIsPreview('avatar')
+                            ? <IdentityPreviewImage src={imgUrl('avatar')} alt="avatar" className="w-full h-full object-cover" />
+                            : imgUrl('avatar')
+                              ? <img src={imgUrl('avatar')} alt="avatar" className="w-full h-full object-cover" />
+                              : <MdPerson className="text-primary" size={26} />}
+                        </div>
+                        {imgIsPreview('avatar') && (
+                          <span className="moj-pill absolute -top-1 -start-1 px-1.5 py-0.5 text-[9px] font-medium text-text-primary-light dark:text-text-primary-dark">معاينة</span>
+                        )}
+                        {employeeId && (
+                          <button type="button"
+                            onClick={(e) => setImageMenu({ label, kind: 'avatar', rect: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}
+                            title="تغيير الصورة الشخصية" aria-label="تغيير الصورة الشخصية"
+                            className="moj-icon-btn moj-icon-btn-2xs moj-icon-btn-overlay absolute bottom-0 end-0">
+                            <Pencil size={11} strokeWidth={2.25} />
+                          </button>
+                        )}
                       </div>
                       <div className="mt-2 min-w-0">
-                        <p className="text-sm font-bold text-text-primary-light dark:text-text-primary-dark truncate">
-                          {xp?.name || agent?.persona?.display_name || label}
-                        </p>
+                        {sessEditing ? (
+                          <div>
+                            <input
+                              ref={sessRefs.name}
+                              value={sess.draft.name}
+                              onChange={(e) => setDraft('name', e.target.value)}
+                              onKeyDown={(e) => sessFieldKey(e, 'role')}
+                              onFocus={() => setSessFocus('name')}
+                              onBlur={() => setSessFocus(null)}
+                              maxLength={50}
+                              required
+                              aria-invalid={!(sess.draft.name || '').trim()}
+                              aria-label="اسم الحساب على X"
+                              className="moj-field w-full px-3 h-9 text-sm font-bold"
+                            />
+                            {(sessFocus === 'name' || (sess.draft.name || '').length >= 40) && (
+                              <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark mt-0.5">
+                                {(sess.draft.name || '').length}/50
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="text-sm font-bold text-text-primary-light dark:text-text-primary-dark truncate">{shownName}</p>
+                            {employeeId && (
+                              <button type="button" onClick={() => beginEdit(label, 'name')}
+                                title="تعديل الاسم" aria-label="تعديل الاسم"
+                                className="moj-icon-btn moj-icon-btn-xs shrink-0">
+                                <Pencil size={13} />
+                              </button>
+                            )}
+                          </div>
+                        )}
                         <p className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark truncate">
                           <span dir="ltr" className="inline-block">@{label}</span>
                         </p>
-                        {xp?.bio && (
-                          <p className="mt-1.5 text-xs text-text-primary-light dark:text-text-primary-dark leading-relaxed whitespace-pre-line line-clamp-3">
-                            {xp.bio}
+                        {/* الدور (persona.role) — يُحفظ مع الجلسة عبر حفظ البرسونا */}
+                        <div className="mt-0.5">
+                          {sessEditing ? (
+                            <input
+                              ref={sessRefs.role}
+                              value={sess.draft.role}
+                              onChange={(e) => setDraft('role', e.target.value)}
+                              onKeyDown={(e) => sessFieldKey(e, 'bio')}
+                              onFocus={() => setSessFocus('role')}
+                              onBlur={() => setSessFocus(null)}
+                              aria-label="دور الوكيل"
+                              placeholder="الدور (مثال: Social Media Manager)"
+                              className="moj-field w-full px-3 h-8 text-[11px]"
+                            />
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-text-secondary-light dark:text-text-secondary-dark">
+                              {shownRole || '—'}
+                              {employeeId && (
+                                <button type="button" onClick={() => beginEdit(label, 'role')}
+                                  title="تعديل الدور" aria-label="تعديل الدور"
+                                  className="moj-icon-btn moj-icon-btn-xs">
+                                  <Pencil size={13} />
+                                </button>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        {sessEditing ? (
+                          <div className="mt-1.5">
+                            <textarea
+                              ref={sessRefs.bio}
+                              value={sess.draft.bio}
+                              onChange={(e) => setDraft('bio', e.target.value)}
+                              onKeyDown={(e) => sessFieldKey(e, null)}
+                              onFocus={() => setSessFocus('bio')}
+                              onBlur={() => setSessFocus(null)}
+                              rows={3}
+                              maxLength={160}
+                              aria-invalid={!!(sess.original.bio || '').trim() && !(sess.draft.bio || '').trim()}
+                              aria-label="نبذة الحساب على X"
+                              placeholder="نبذة الحساب"
+                              className="moj-field w-full px-3 py-2 text-xs leading-relaxed resize-none"
+                            />
+                            <div className="flex items-center justify-between mt-0.5">
+                              {!!(sess.original.bio || '').trim() && !(sess.draft.bio || '').trim() ? (
+                                <p className="text-[10px] text-red-600 dark:text-red-400">لا يمكن حذف النبذة بالكامل من هنا</p>
+                              ) : <span />}
+                              <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark">
+                                {(sess.draft.bio || '').length}/160
+                              </p>
+                            </div>
+                          </div>
+                        ) : (xp && (shownBio ? (
+                          <div className="mt-1.5 flex items-start gap-1.5">
+                            <p className="text-xs text-text-primary-light dark:text-text-primary-dark leading-relaxed whitespace-pre-line line-clamp-3 min-w-0">
+                              {shownBio}
+                            </p>
+                            {employeeId && (
+                              <button type="button" onClick={() => beginEdit(label, 'bio')}
+                                title="تعديل النبذة" aria-label="تعديل النبذة"
+                                className="moj-icon-btn moj-icon-btn-xs shrink-0">
+                                <Pencil size={13} />
+                              </button>
+                            )}
+                          </div>
+                        ) : employeeId && (
+                          <button type="button" onClick={() => beginEdit(label, 'bio')}
+                            className="moj-btn moj-btn-ghost moj-btn-sm mt-1.5">
+                            <MdAdd size={14} />
+                            إضافة نبذة
+                          </button>
+                        )))}
+                        {employeeId && xpPendingAny && !sessEditing && (
+                          <p className="mt-1 flex items-center gap-1.5 text-[10px] text-text-secondary-light dark:text-text-secondary-dark">
+                            <span className="w-3 h-3 border-2 border-primary dark:border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                            جارٍ التطبيق على X — ستصلك النتيجة في المحادثة
                           </p>
                         )}
                       </div>
@@ -1228,7 +1624,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                   )}
 
                   {/* حالة الوكيل وتشغيله — منفصلة عن هوية حسابه على X */}
-                  <div className="mt-3 rounded-xl border border-white/60 dark:border-white/10 bg-white/50 dark:bg-white/[0.05] p-2.5">
+                  <div className="moj-subcard mt-3 p-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-xs font-semibold ${enabled ? (within ? 'text-green-600 dark:text-green-400' : 'text-amber-500') : 'text-text-secondary-light dark:text-text-secondary-dark'}`}>
                         {enabled ? (within ? 'نشط ويعمل' : 'نشط (خارج ساعات العمل)') : 'متوقف'}
@@ -1262,28 +1658,28 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                         onClick={() => runNow(label)}
                         disabled={!agent?.employee_id}
                         title="نفّذ دورة الآن"
-                        className="moj-stat text-primary disabled:opacity-40"
+                        className="moj-btn moj-btn-secondary"
                       >
-                        <span className="flex items-center justify-center gap-1 text-[11px] font-semibold"><MdPlayArrow size={15} /> تشغيل الآن</span>
+                        <MdPlayArrow size={14} /> تشغيل الآن
                       </button>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2 mt-3">
                     <div>
-                      <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">كل (دقيقة)</label>
+                      <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">كل (دقيقة)</label>
                       <input type="number" min="1" value={interval}
                         onChange={(e) => updateField(label, 'interval_minutes', e.target.value)}
                         className={inputCls} />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">يبدأ الساعة</label>
+                      <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">يبدأ الساعة</label>
                       <input type="number" min="0" max="23" value={hs}
                         onChange={(e) => updateField(label, 'active_hours_start', e.target.value)}
                         className={inputCls} />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">يتوقف الساعة</label>
+                      <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">يتوقف الساعة</label>
                       <input type="number" min="0" max="23" value={he}
                         onChange={(e) => updateField(label, 'active_hours_end', e.target.value)}
                         className={inputCls} />
@@ -1295,9 +1691,9 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                     onClick={() => openChat(label)}
                     disabled={!agent?.employee_id}
                     title="افتح شاتاً خاصاً بهذا الوكيل: ناقشه، حسّن سلوكه، راجع المواضيع، جدول محتوى يومي، واطّلع على إحصائياته"
-                    className="moj-primary moj-hover w-full flex items-center justify-center gap-2 mt-3 rounded-xl h-11 font-semibold text-sm text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="moj-btn moj-btn-primary w-full h-11 text-sm mt-3"
                   >
-                    <GlassIcon size="sm"><MdChat size={16} /></GlassIcon> دردشة مع الوكيل
+                    <MdChat size={14} /> دردشة مع الوكيل
                   </button>
 
                   {/* رؤى سريعة: تظهر النتيجة في الشات بنقرة واحدة */}
@@ -1305,21 +1701,21 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                     <button
                       onClick={() => showInsights(label, 'stats')}
                       disabled={!agent?.employee_id || insightBusy[`${label}:stats`]}
-                      className="moj-pill moj-hover flex-1 flex items-center justify-center gap-1 text-[11px] px-2 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark disabled:opacity-40"
+                      className="moj-btn moj-btn-secondary flex-1"
                     >
                       <MdBarChart size={14} /> إحصائيات
                     </button>
                     <button
                       onClick={() => showInsights(label, 'contents')}
                       disabled={!agent?.employee_id || insightBusy[`${label}:contents`]}
-                      className="moj-pill moj-hover flex-1 flex items-center justify-center gap-1 text-[11px] px-2 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark disabled:opacity-40"
+                      className="moj-btn moj-btn-secondary flex-1"
                     >
                       <MdArticle size={14} /> المحتويات
                     </button>
                     <button
                       onClick={() => showInsights(label, 'suggestions')}
                       disabled={!agent?.employee_id || insightBusy[`${label}:suggestions`]}
-                      className="moj-pill moj-hover flex-1 flex items-center justify-center gap-1 text-[11px] px-2 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark disabled:opacity-40"
+                      className="moj-btn moj-btn-secondary flex-1"
                     >
                       <MdLightbulb size={14} /> اقتراحات
                     </button>
@@ -1331,7 +1727,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                       onClick={() => previewIdentity(label)}
                       disabled={!agent?.employee_id || !!identBusy[label]}
                       title="يولّد هوية كاملة (اسم + بايو + صورة + هيدر) من شخصية الوكيل ويعرضها للمعاينة قبل تطبيقها على حسابه في X"
-                      className="moj-pill moj-hover w-full flex items-center justify-center gap-2 mt-2 px-3 py-2 rounded-xl border-dashed border-primary/60 text-primary font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="moj-btn moj-btn-secondary w-full mt-2"
                     >
                       {identBusy[label] === 'preview' ? (
                         <>
@@ -1340,12 +1736,12 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                         </>
                       ) : (
                         <>
-                          <MdBadge size={17} /> هوية X من الشخصية (معاينة ثم تطبيق)
+                          <MdBadge size={14} /> هوية X من الشخصية (معاينة ثم تطبيق)
                         </>
                       )}
                     </button>
                   ) : (
-                    <div className="mt-2 rounded-xl border border-white/60 dark:border-white/10 overflow-hidden bg-white/50 dark:bg-white/[0.05] shadow-sm">
+                    <div className="moj-subcard mt-2 overflow-hidden">
                       {/* معاينة بشكل بروفايل X مصغّر */}
                       {identPreview[label].banner_url && (
                         <IdentityPreviewImage src={identPreview[label].banner_url} alt="header"
@@ -1373,7 +1769,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                           <button
                             onClick={() => applyIdentity(label)}
                             disabled={identBusy[label] === 'apply'}
-                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-50"
+                            className="moj-btn moj-btn-primary flex-1"
                           >
                             {identBusy[label] === 'apply'
                               ? <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1384,7 +1780,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                             onClick={() => previewIdentity(label)}
                             disabled={!!identBusy[label]}
                             title="توليد هوية مختلفة من نفس الشخصية"
-                            className="flex items-center gap-1 px-2.5 py-2 rounded-lg border border-border-light dark:border-border-dark text-xs text-text-primary-light dark:text-text-primary-dark hover:bg-primary/10 disabled:opacity-50"
+                            className="moj-btn moj-btn-secondary"
                           >
                             {identBusy[label] === 'preview'
                               ? <div className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -1394,27 +1790,26 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                           <button
                             onClick={() => setIdentPreview(prev => ({ ...prev, [label]: null }))}
                             disabled={!!identBusy[label]}
-                            className="px-2.5 py-2 rounded-lg border border-border-light dark:border-border-dark text-xs text-text-secondary-light dark:text-text-secondary-dark hover:bg-gray-100 dark:hover:bg-card-dark disabled:opacity-50"
+                            className="moj-btn moj-btn-ghost"
                           >
                             إلغاء
                           </button>
                         </div>
                         {/* تعديل عنصر منفرد: صورة / هيدر / اسم / بايو — ببرومبت اختياري */}
-                        <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2 border-t border-border-light dark:border-border-dark">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2 border-t border-white/50 dark:border-white/10">
                           <span className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark">تعديل عنصر:</span>
                           {[['avatar', 'الصورة'], ['banner', 'الهيدر'], ['name', 'الاسم'], ['bio', 'البايو']].map(([f, fl]) => (
                             <button
                               key={f}
                               onClick={() => setIdentEdit(prev => ({ ...prev, [label]: prev[label]?.field === f ? null : { field: f, prompt: prev[label]?.prompt || '' } }))}
                               disabled={!!identBusy[label]}
+                              aria-pressed={identEdit[label]?.field === f}
                               title={`إعادة توليد ${fl} فقط — مع إمكانية كتابة طلب يوجّه التعديل`}
-                              className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] disabled:opacity-50 transition-colors ${identEdit[label]?.field === f
-                                ? 'border-primary bg-primary/10 text-primary font-bold'
-                                : 'border-border-light dark:border-border-dark text-text-primary-light dark:text-text-primary-dark hover:bg-primary/10'}`}
+                              className="moj-chip"
                             >
                               {identBusy[label] === `field:${f}`
                                 ? <div className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                                : <MdEdit size={12} />}
+                                : <MdEdit size={14} />}
                               {fl}
                             </button>
                           ))}
@@ -1432,12 +1827,12 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                                     : 'وصف التعديل (اختياري) — مثال: بايو أقصر مع لمسة حماسية'}
                               disabled={!!identBusy[label]}
                               dir="rtl"
-                              className="moj-glass-input flex-1 min-w-0 px-2.5 py-1.5 rounded-xl text-[11px] text-text-primary-light dark:text-text-primary-dark placeholder:text-text-secondary-light/60 dark:placeholder:text-text-secondary-dark/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                              className="moj-field flex-1 min-w-0 px-3 h-9 text-sm"
                             />
                             <button
                               onClick={() => regenerateField(label, identEdit[label].field)}
                               disabled={!!identBusy[label]}
-                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-white text-[11px] font-bold hover:bg-primary/90 disabled:opacity-50 shrink-0"
+                              className="moj-btn moj-btn-primary moj-btn-sm shrink-0"
                             >
                               {identBusy[label] === `field:${identEdit[label].field}`
                                 ? <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1457,7 +1852,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
 
                   {/* لوحة سجلّات الدورات — ماذا حصل في كل دورة */}
                   {logsOpen[label] && (
-                    <div className="mt-3 pt-3 border-t border-border-light dark:border-border-dark">
+                    <div className="mt-3 pt-3 border-t border-white/50 dark:border-white/10">
                       <div className="flex items-center gap-2 mb-2 text-sm font-medium text-text-primary-light dark:text-text-primary-dark">
                         <MdHistory size={16} className="text-primary" /> سجلّ الدورات (الأحدث أولاً)
                       </div>
@@ -1477,7 +1872,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                             const hasErr = !lg.success || (lg.phase_errors?.length) || lg.error
                               || results.some(r => r && r.success === false)
                             return (
-                              <div key={lg.id} className="rounded-lg border border-border-light dark:border-border-dark p-2.5 text-[11px] bg-gray-50 dark:bg-card-dark/40">
+                              <div key={lg.id} className="moj-subcard p-2.5 text-[11px]">
                                 <div className="flex items-center justify-between">
                                   <span className="flex items-center gap-1 font-medium">
                                     {hasErr ? <MdError size={14} className="text-red-500" /> : <MdCheckCircle size={14} className="text-green-600 dark:text-green-400" />}
@@ -1527,7 +1922,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                   {/* محرّر البرسونا والتعليمات */}
                   <button
                     onClick={() => toggleExpand(label, agent)}
-                    className="w-full flex items-center justify-between mt-3 pt-3 border-t border-border-light dark:border-border-dark text-sm font-medium text-text-primary-light dark:text-text-primary-dark"
+                    className="w-full flex items-center justify-between mt-3 pt-3 border-t border-white/50 dark:border-white/10 text-sm font-medium text-text-primary-light dark:text-text-primary-dark"
                   >
                     <span className="flex items-center gap-2"><MdTune size={18} className="text-primary" /> التعليمات وشخصية الحساب</span>
                     <MdExpandMore size={20} className={`transition-transform ${expanded[label] ? 'rotate-180' : ''}`} />
@@ -1537,17 +1932,17 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                     <div className="mt-3 space-y-2">
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">الاسم الظاهر</label>
+                          <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">الاسم الظاهر</label>
                           <input value={pForm[label]?.display_name || ''} onChange={(e) => setP(label, 'display_name', e.target.value)}
                             className={inputCls} />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">الدور / الوظيفة</label>
+                          <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">الدور / الوظيفة</label>
                           <input value={pForm[label]?.role || ''} onChange={(e) => setP(label, 'role', e.target.value)}
                             className={inputCls} />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">النبرة</label>
+                          <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">النبرة</label>
                           <select value={pForm[label]?.tone || 'professional'} onChange={(e) => setP(label, 'tone', e.target.value)}
                             className={inputCls}>
                             <option value="professional">احترافية</option>
@@ -1558,7 +1953,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">اللغة</label>
+                          <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">اللغة</label>
                           <select value={pForm[label]?.language || 'ar'} onChange={(e) => setP(label, 'language', e.target.value)}
                             className={inputCls}>
                             <option value="ar">العربية</option>
@@ -1568,21 +1963,21 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">نبذة (Bio)</label>
+                        <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">نبذة (Bio)</label>
                         <input value={pForm[label]?.bio || ''} onChange={(e) => setP(label, 'bio', e.target.value)}
                           className={inputCls} />
                       </div>
 
                       {/* الاهتمامات + النماذج الجاهزة + التوليد بالذكاء الاصطناعي */}
-                      <div className="rounded-xl border border-white/60 dark:border-white/10 p-2.5 space-y-2 bg-white/45 dark:bg-white/[0.04]">
+                      <div className="moj-subcard p-3 space-y-2">
                         <label className="block text-[11px] font-medium text-text-primary-light dark:text-text-primary-dark">الاهتمام (اختر واحداً أو أكثر — يطبّق نموذجاً جاهزاً)</label>
                         <div className="flex flex-wrap gap-1.5">
                           {(personaMeta.interests.length ? personaMeta.interests : Object.entries(INTEREST_LABELS).map(([id, label]) => ({ id, label }))).map(it => {
                             const on = (pForm[label]?.interests || []).includes(it.id)
                             return (
-                              <button key={it.id} type="button"
+                              <button key={it.id} type="button" aria-pressed={on}
                                 onClick={() => { toggleInList(label, 'interests', it.id); if (!on) applyTemplate(label, it.id) }}
-                                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${on ? 'bg-primary text-white border-primary' : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark'}`}>
+                                className="moj-chip">
                                 {it.label || INTEREST_LABELS[it.id] || it.id}
                               </button>
                             )
@@ -1590,17 +1985,17 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                         </div>
                         <input value={pForm[label]?.brief || ''} onChange={(e) => setP(label, 'brief', e.target.value)}
                           placeholder="وصف اختياري للبرسونا المطلوبة (مثال: حساب شبابي يهتم بالتقنية والرياضة)"
-                          className="moj-glass-input w-full text-xs px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" />
+                          className={inputCls} />
                         <button type="button" onClick={() => generateAI(label)} disabled={genBusy[label]}
-                          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-primary text-primary hover:bg-primary hover:text-white transition-colors text-xs font-medium disabled:opacity-50">
-                          <PenLine size={16} /> {genBusy[label] ? 'جارِ التوليد...' : 'توليد الهوية'}
+                          className="moj-btn moj-btn-secondary w-full">
+                          <PenLine size={14} /> {genBusy[label] ? 'جارِ التوليد...' : 'توليد الهوية'}
                         </button>
                       </div>
 
                       {/* استنساخ أسلوب حساب X معيّن */}
-                      <div className="rounded-lg border border-purple-300 dark:border-purple-500/40 p-2.5 space-y-2 bg-purple-50/50 dark:bg-purple-500/5">
+                      <div className="moj-subcard p-3 space-y-2">
                         <label className="flex items-center gap-1.5 text-[11px] font-medium text-text-primary-light dark:text-text-primary-dark">
-                          <MdBadge size={13} className="text-purple-500" /> استنساخ أسلوب حساب
+                          <Copy size={14} className="text-primary" /> استنساخ أسلوب حساب
                         </label>
                         <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
                           أدخل يوزر حساب X — سيدخل النظام بكوكيز حسابك، يسحب عيّنة من تغريداته وردوده، يحلّل أسلوبه ومواضيعه وطريقة نقاشه، ثم يبني برسونا مطابقة تملأ الحقول تلقائياً لمراجعتها قبل الحفظ.
@@ -1611,10 +2006,10 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                             onChange={(e) => setP(label, 'clone_handle', e.target.value)}
                             placeholder="@اليوزر المراد استنساخه"
                             dir="ltr"
-                            className="moj-glass-input flex-1 text-xs px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                            className="moj-field flex-1 text-sm px-3 h-9"
                           />
                           <button type="button" onClick={() => cloneStyle(label)} disabled={cloneBusy[label]}
-                            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-medium disabled:opacity-50">
+                            className="moj-btn moj-btn-primary shrink-0">
                             {cloneBusy[label]
                               ? (<><span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" /> جارِ الاستنساخ...</>)
                               : 'استنساخ'}
@@ -1628,24 +2023,24 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">اللهجة</label>
+                        <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">اللهجة</label>
                         <input value={pForm[label]?.dialect || ''} onChange={(e) => setP(label, 'dialect', e.target.value)}
                           placeholder="مثال: سعودية، مصرية، فصحى"
                           className={inputCls} />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">التعليمات الثابتة (ما الذي تريده أن يفعله؟)</label>
+                        <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">التعليمات الثابتة (ما الذي تريده أن يفعله؟)</label>
                         <textarea rows={4} value={pForm[label]?.instructions || ''} onChange={(e) => setP(label, 'instructions', e.target.value)}
                           placeholder="مثال: انشر تغريدة يومية عن التقنية بأسلوب مبسّط، وتفاعل مع المتابعين، وتجنّب المواضيع السياسية."
-                          className={inputCls + ' resize-y'} />
+                          className={areaCls} />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] text-text-secondary-light dark:text-text-secondary-dark mb-1">الأهداف (هدف في كل سطر)</label>
+                        <label className="block text-[11px] font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1">الأهداف (هدف في كل سطر)</label>
                         <textarea rows={2} value={pForm[label]?.goals || ''} onChange={(e) => setP(label, 'goals', e.target.value)}
                           placeholder="زيادة التفاعل\nنشر محتوى تعليمي"
-                          className={inputCls + ' resize-y'} />
+                          className={areaCls} />
                       </div>
 
                       <div>
@@ -1656,7 +2051,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                               <button key={mode} type="button" aria-pressed={skillMode === mode}
                                 aria-controls={`${skillInputId}-editor`} disabled={skillsDisabled}
                                 onClick={() => changeSkillInput(label, employeeId, { mode })}
-                                className={`px-3 py-1.5 rounded-lg border text-xs font-medium disabled:opacity-50 ${skillMode === mode ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-indigo-400 text-indigo-700 dark:text-indigo-300'}`}>
+                                className="moj-chip">
                                 {caption}
                               </button>
                             ))}
@@ -1666,8 +2061,8 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                           {(catalog.skills.length ? catalog.skills : ['daily_content_creator','community_engager','trend_watcher']).map(sk => {
                             const on = (pForm[label]?.skills || []).includes(sk)
                             return (
-                              <button key={sk} type="button" onClick={() => toggleInList(label, 'skills', sk)}
-                                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${on ? 'bg-primary text-white border-primary' : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark'}`}>
+                              <button key={sk} type="button" aria-pressed={on} onClick={() => toggleInList(label, 'skills', sk)}
+                                className="moj-chip">
                                 {SKILL_LABELS[sk] || sk}
                               </button>
                             )
@@ -1692,7 +2087,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                                   setSkillPrompt(prev => ({ ...prev, [skillKey]: e.target.value }))
                                 }}
                                 placeholder="صف متى تعمل المهارة، ومن أين تختار الهدف، وما الإجراء المطلوب."
-                                className={`${inputCls} resize-y disabled:opacity-50`} />
+                                className={`${areaCls} disabled:opacity-50`} />
                             </div>
                           ) : (
                             <div className="space-y-2">
@@ -1700,7 +2095,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                                 {[['text', 'نص أو ملف'], ['url', 'رابط HTTPS']].map(([source, caption]) => (
                                   <button key={source} type="button" aria-pressed={(skillForm.source || 'text') === source}
                                     disabled={skillsDisabled} onClick={() => changeSkillInput(label, employeeId, { source })}
-                                    className={`text-xs px-3 py-1 rounded-lg border disabled:opacity-50 ${(skillForm.source || 'text') === source ? 'bg-primary text-white border-primary' : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark'}`}>
+                                    className="moj-chip">
                                     {caption}
                                   </button>
                                 ))}
@@ -1731,7 +2126,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                                   <textarea id={`${skillInputId}-content`} rows={4} disabled={skillsDisabled}
                                     value={skillForm.content || ''}
                                     onChange={(e) => changeSkillInput(label, employeeId, { content: e.target.value, filename: '' })}
-                                    className={`${inputCls} resize-y`} />
+                                    className={`${areaCls}`} />
                                   <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark">{new TextEncoder().encode(skillForm.content || '').byteLength} / 32768 بايت UTF-8. يُرسل النص فقط للمعاينة، دون رفع أو تشغيل ملفات تنفيذية.</p>
                                 </div>
                               )}
@@ -1740,11 +2135,11 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                           <div className="flex flex-wrap gap-2">
                             <button type="button" onClick={() => generateSkill(label, employeeId)}
                               disabled={skillsDisabled || (skillMode === 'create' ? !(skillPrompt[skillKey] || '').trim() : skillForm.source === 'url' ? !(skillForm.url || '').trim() : !(skillForm.content || '').trim() || new TextEncoder().encode(skillForm.content || '').byteLength > 32768)}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium disabled:opacity-50">
+                              className="moj-btn moj-btn-primary">
                               {skillBusy[skillKey] === 'preview' ? 'جارٍ فهم المهارة...' : 'فهم المهارة ومعاينة التنفيذ'}
                             </button>
                             <button type="button" onClick={() => loadCustomSkills(label, employeeId)} disabled={skillsDisabled}
-                              className="px-3 py-1.5 rounded-lg border border-border-light dark:border-border-dark text-xs text-text-secondary-light dark:text-text-secondary-dark disabled:opacity-50">
+                              className="moj-btn moj-btn-secondary">
                               تحديث القائمة والجاهزية
                             </button>
                           </div>
@@ -1753,7 +2148,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
 
                           {/* معاينة المهارة قبل التفعيل */}
                           {draft?.skill && (
-                            <div role="region" aria-label={`معاينة مهارة للوكيل @${label}`} className="rounded-lg border border-indigo-400/50 bg-indigo-50 dark:bg-indigo-900/20 p-2.5 space-y-2">
+                            <div role="region" aria-label={`معاينة مهارة للوكيل @${label}`} className="moj-subcard p-3 space-y-2">
                               <div className="text-xs font-semibold text-text-primary-light dark:text-text-primary-dark">
                                 {skillText(draft.skill.label)}
                               </div>
@@ -1771,12 +2166,12 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                               <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => activateSkill(label, employeeId)}
                                   disabled={skillsDisabled || draft.employee_id !== employeeId || draft.readiness?.ready === false}
-                                  className="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-medium disabled:opacity-50">
+                                  className="moj-btn moj-btn-primary">
                                   {skillBusy[skillKey] === 'save' ? 'جارٍ التفعيل...' : `تفعيل المهارة لـ @${label} فقط`}
                                 </button>
                                 <button type="button" disabled={skillsDisabled}
                                   onClick={() => changeSkillInput(label, employeeId, {})}
-                                  className="px-3 py-1.5 rounded-lg border border-border-light dark:border-border-dark text-xs text-text-secondary-light dark:text-text-secondary-dark disabled:opacity-50">
+                                  className="moj-btn moj-btn-ghost">
                                   إلغاء المعاينة
                                 </button>
                               </div>
@@ -1788,7 +2183,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                           {customSkills[skillKey]?.length === 0 && <p className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark">لا توجد مهارات خاصة محفوظة لهذا الوكيل بعد.</p>}
                           {(customSkills[skillKey] || []).map(sk => (
                             <div key={sk.id}
-                              className="rounded-lg border border-border-light dark:border-border-dark p-2 space-y-1.5">
+                              className="moj-subcard p-2 space-y-1.5">
                               <div className="flex items-center justify-between gap-2">
                                 <span className={`text-xs font-medium ${sk.enabled ? 'text-text-primary-light dark:text-text-primary-dark' : 'text-text-secondary-light dark:text-text-secondary-dark line-through'}`}>
                                   {skillText(sk.label)}
@@ -1797,12 +2192,12 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                                   <button type="button" onClick={() => toggleCustomSkill(label, employeeId, sk)}
                                     aria-pressed={!!sk.enabled} aria-label={`${sk.enabled ? 'إيقاف' : 'تفعيل'} مهارة ${sk.label} للوكيل @${label}`}
                                     disabled={skillsDisabled || (!sk.enabled && sk.readiness?.ready === false)}
-                                    className={`text-[11px] px-2 py-1 rounded-full border disabled:opacity-50 ${sk.enabled ? 'bg-primary text-white border-primary' : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark'}`}>
+                                    className="moj-chip">
                                     {sk.enabled ? 'مفعّلة' : 'موقوفة'}
                                   </button>
                                   <button type="button" onClick={() => deleteCustomSkill(label, employeeId, sk)}
                                     disabled={skillsDisabled} aria-label={`حذف مهارة ${sk.label} من الوكيل @${label}`}
-                                    className="text-[11px] px-2 py-1 rounded-full border border-red-400/60 text-red-500 disabled:opacity-50">
+                                    className="moj-btn moj-btn-danger moj-btn-sm">
                                     حذف
                                   </button>
                                 </div>
@@ -1831,8 +2226,8 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                         'نموذج الذكاء الاصطناعي',
                         'النموذج الذي يكتب ويقرّر به هذا الوكيل في دوراته. «يتبع العام» = نموذج الوكلاء من الإعدادات. يُحفظ فوراً ويسري من دورته التالية.',
                         <ChatModelPicker employeeId={agent.employee_id}
-                          onChanged={(m) => onNotify?.(m ? `🧠 @${label} صار يعمل بـ ${m} من دورته التالية` : `🧠 @${label} يتبع نموذج الوكلاء العام`)} />,
-                        Brain
+                          onChanged={(m) => onNotify?.(m ? `@${label} صار يعمل بـ ${m} من دورته التالية` : `@${label} يتبع نموذج الوكلاء العام`)} />,
+                        Cpu
                       )}
 
                       {/* ── الأدوات: بحث الويب + خوادم MCP خارجية (تُحفظ فوراً) ── */}
@@ -1847,12 +2242,12 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                         <div>
                           <label className="block text-[11px] text-green-600 dark:text-green-400 mb-1">افعل (سطر لكل بند)</label>
                           <textarea rows={2} value={pForm[label]?.dos || ''} onChange={(e) => setP(label, 'dos', e.target.value)}
-                            className={inputCls + ' resize-y'} />
+                            className={areaCls} />
                         </div>
                         <div>
                           <label className="block text-[11px] text-red-500 mb-1">لا تفعل (سطر لكل بند)</label>
                           <textarea rows={2} value={pForm[label]?.donts || ''} onChange={(e) => setP(label, 'donts', e.target.value)}
-                            className={inputCls + ' resize-y'} />
+                            className={areaCls} />
                         </div>
                       </div>
 
@@ -1906,7 +2301,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                                 return (
                                   <button key={fid} type="button"
                                     onClick={() => toggleInList(label, 'content_formats', fid)}
-                                    className={`text-[11px] px-2 py-1 rounded-full border transition-colors ${on ? 'bg-primary text-white border-primary' : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark'}`}>
+                                    className="moj-chip" aria-pressed={on}>
                                     {txt}
                                   </button>
                                 )
@@ -1917,7 +2312,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                             <label className={capCls}>محاور المحتوى (سطر لكل محور — فارغ = من الاهتمامات)</label>
                             <textarea rows={2} value={pForm[label]?.content_pillars || ''}
                               onChange={(e) => setP(label, 'content_pillars', e.target.value)}
-                              className={`${inputCls} resize-y`} />
+                              className={`${areaCls}`} />
                           </div>
                           <div className="grid grid-cols-3 gap-2">
                             <div className="col-span-1">
@@ -1978,7 +2373,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                       <button
                         onClick={() => savePersona(label)}
                         disabled={savingP[label] || !!skillBusy[skillKey]}
-                        className="moj-primary moj-hover w-full flex items-center justify-center gap-2 mt-1 px-3 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50"
+                        className="moj-btn moj-btn-primary w-full mt-1"
                       >
                         <MdSave size={18} /> {savingP[label] ? 'جارِ الحفظ...' : 'حفظ التعليمات والشخصية'}
                       </button>
@@ -1993,7 +2388,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                         onClick={() => deleteRow(label, agent, false)}
                         disabled={delBusy[label] || !agent?.employee_id || !!skillBusy[skillKey]}
                         title="حذف الوكيل فقط (يبقى الحساب/الكوكيز)"
-                        className="moj-danger-btn flex items-center gap-1 text-[11px] px-2.5 py-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="moj-btn moj-btn-danger moj-btn-sm"
                       >
                         <MdDelete size={14} /> حذف الوكيل
                       </button>
@@ -2001,7 +2396,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                         onClick={() => deleteRow(label, agent, true)}
                         disabled={delBusy[label] || !!skillBusy[skillKey]}
                         title="حذف الوكيل والحساب المرتبط (ملف الكوكيز) نهائياً"
-                        className="moj-danger-btn flex items-center gap-1 text-[11px] px-2.5 py-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="moj-btn moj-btn-danger moj-btn-sm"
                       >
                         <MdDelete size={14} /> حذف الوكيل + الحساب
                       </button>
@@ -2014,8 +2409,54 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
               )
             })
           )}
+          {sessionBarVisible && session && (
+            <UnsavedChangesBar
+              session={session}
+              dirty={sessionDirtyFields(session)}
+              invalid={sessionInvalid(session)}
+              fieldMarks={sessionFieldMarks(session)}
+              onSave={saveSession}
+              onDiscard={() => setSession(null)}
+              onRetry={saveSession}
+              onClose={() => setSession(null)}
+            />
+          )}
         </div>
       </aside>
+
+      {/* قائمة تعديل الصورة + حوار التوليد + حوار المغادرة */}
+      {imageMenu && (
+        <ImageEditMenu
+          anchorRect={imageMenu.rect}
+          onClose={() => setImageMenu(null)}
+          onGenerate={() => openImageGenerate(imageMenu.label, imageMenu.kind, imageMenu.trigger)}
+        />
+      )}
+      {genDialog && session?.status === 'editing' && (
+        <ImageGenerateDialog
+          kind={genDialog.kind}
+          triggerRef={{ current: genDialog.trigger }}
+          PreviewImage={IdentityPreviewImage}
+          onClose={() => setGenDialog(null)}
+          onGenerate={(prompt) => requestIdentityField(session.empId, genDialog.kind, prompt)
+            .then((patch) => patch?.[`${genDialog.kind}_url`] || null)}
+          onUse={(url) => {
+            setSession(prev => prev ? {
+              ...prev,
+              draft: { ...prev.draft, [`${genDialog.kind}_url`]: url },
+              pendingImages: { ...prev.pendingImages, [genDialog.kind]: url },
+            } : prev)
+          }}
+        />
+      )}
+      {leaveDialog && (
+        <UnsavedChangesDialog
+          saving={session?.status === 'saving'}
+          onSave={saveAndLeave}
+          onDiscard={() => { setSession(null); const n = leaveDialog.next; setLeaveDialog(null); n?.() }}
+          onCancel={() => setLeaveDialog(null)}
+        />
+      )}
 
       {/* معالج إنشاء وكيل ذكي جديد — 4 خطوات منظمة */}
       <EmployeeWizard

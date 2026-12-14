@@ -378,7 +378,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                 <button
                   onClick={handleUploadProfilePicture}
                   disabled={loading || !previewImage || previewImage === profilePicture}
-                  className="px-6 py-2 bg-primary hover:bg-secondary text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="moj-btn moj-btn-primary"
                 >
                   {loading ? 'جاري الرفع...' : 'حفظ الصورة'}
                 </button>
@@ -402,7 +402,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                     type="text"
                     value={profileData.name}
                     onChange={(e) => setProfileData({ ...profileData, name: e.target.value })}
-                    className="w-full pr-10 pl-4 py-3 bg-background-light dark:bg-background-dark border border-border-light dark:border-border-dark rounded-lg text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary"
+                    className="moj-field w-full pr-10 pl-4 py-3"
                     placeholder="أدخل اسمك"
                   />
                 </div>
@@ -418,7 +418,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                     type="email"
                     value={profileData.email}
                     onChange={(e) => setProfileData({ ...profileData, email: e.target.value })}
-                    className="w-full pr-10 pl-4 py-3 bg-background-light dark:bg-background-dark border border-border-light dark:border-border-dark rounded-lg text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary"
+                    className="moj-field w-full pr-10 pl-4 py-3"
                     placeholder="example@email.com"
                     dir="ltr"
                   />
@@ -428,7 +428,7 @@ const Profile = ({ user, setUser, darkMode }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 bg-primary hover:bg-secondary text-white rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="moj-btn moj-btn-primary w-full !h-auto py-3"
               >
                 {loading ? 'جاري الحفظ...' : 'حفظ التغييرات'}
               </button>
@@ -451,7 +451,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                     type="password"
                     value={passwordData.current_password}
                     onChange={(e) => setPasswordData({ ...passwordData, current_password: e.target.value })}
-                    className="w-full pr-10 pl-4 py-3 bg-background-light dark:bg-background-dark border border-border-light dark:border-border-dark rounded-lg text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary"
+                    className="moj-field w-full pr-10 pl-4 py-3"
                     placeholder="أدخل كلمة المرور الحالية"
                   />
                 </div>
@@ -467,7 +467,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                     type="password"
                     value={passwordData.new_password}
                     onChange={(e) => setPasswordData({ ...passwordData, new_password: e.target.value })}
-                    className="w-full pr-10 pl-4 py-3 bg-background-light dark:bg-background-dark border border-border-light dark:border-border-dark rounded-lg text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary"
+                    className="moj-field w-full pr-10 pl-4 py-3"
                     placeholder="أدخل كلمة المرور الجديدة"
                   />
                 </div>
@@ -483,7 +483,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                     type="password"
                     value={passwordData.confirm_password}
                     onChange={(e) => setPasswordData({ ...passwordData, confirm_password: e.target.value })}
-                    className="w-full pr-10 pl-4 py-3 bg-background-light dark:bg-background-dark border border-border-light dark:border-border-dark rounded-lg text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary"
+                    className="moj-field w-full pr-10 pl-4 py-3"
                     placeholder="أعد إدخال كلمة المرور الجديدة"
                   />
                 </div>
@@ -492,7 +492,7 @@ const Profile = ({ user, setUser, darkMode }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 bg-primary hover:bg-secondary text-white rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="moj-btn moj-btn-primary w-full !h-auto py-3"
               >
                 {loading ? 'جاري التغيير...' : 'تغيير كلمة المرور'}
               </button>
@@ -623,7 +623,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                 <button
                   type="submit"
                   disabled={telegramLoading}
-                  className="px-5 py-3 bg-primary hover:bg-secondary text-white rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="moj-btn moj-btn-primary !h-auto py-3 px-5"
                 >
                   {telegramLoading ? 'جاري الربط...' : telegramIntegration ? 'تحديث الربط' : 'ربط Telegram'}
                 </button>
@@ -643,7 +643,7 @@ const Profile = ({ user, setUser, darkMode }) => {
                       type="button"
                       onClick={handleDisconnectTelegram}
                       disabled={telegramLoading}
-                      className="px-5 py-3 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="moj-btn moj-btn-danger !h-auto py-3 px-5"
                     >
                       فصل Telegram
                     </button>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
-import { LayoutDashboard, Settings, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History, ListChecks, ShieldCheck, Gauge } from 'lucide-react'
+import { LayoutDashboard, Settings, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History, ListChecks, ShieldCheck, Gauge, CircleUserRound } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
+import { stripDecorativeEmoji } from '../utils/stripEmoji'
 import { useNavigate, useLocation } from 'react-router-dom'
 import axios from 'axios'
 import logoLight from '../assets/logos/logo-light.png'
@@ -9,7 +10,8 @@ import logoDark from '../assets/logos/logo-dark.png'
 const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, onNewChat }) => {
   const navigate = useNavigate()
   // المعالجة الزجاجية خاصة بشاشة المحادثة فقط؛ بقية المسارات تحتفظ بالمظهر السابق
-  const glass = useLocation().pathname === '/chat'
+  const location = useLocation()
+  const glass = location.pathname === '/chat'
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [conversations, setConversations] = useState([])
   const [loading, setLoading] = useState(false)
@@ -143,13 +145,31 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
           </div>
         </div>
 
-        <button
-          onClick={handleNewChatClick}
-          className={`flex w-full items-center gap-3 h-11 px-4 rounded-xl text-white transition-colors duration-150 ${glass ? 'moj-primary moj-hover' : 'bg-primary hover:bg-navy-light shadow-md ring-1 ring-primary/10'}`}
-        >
-          <GlassIcon size="sm" className="text-white"><MessageSquarePlus size={16} /></GlassIcon>
-          <span className="text-sm font-semibold text-white">محادثة جديدة</span>
-        </button>
+        <div className="flex flex-col gap-2">
+          <button
+            onClick={handleNewChatClick}
+            className={`flex w-full items-center gap-3 h-11 px-4 rounded-xl text-white transition-colors duration-150 ${glass ? 'moj-primary moj-hover' : 'bg-primary hover:bg-navy-light shadow-md ring-1 ring-primary/10'}`}
+          >
+            <GlassIcon size="sm" className="text-white"><MessageSquarePlus size={16} /></GlassIcon>
+            <span className="text-sm font-semibold text-white">محادثة جديدة</span>
+          </button>
+
+          {/* خارج /chat يُبث الحدث قبل تركيب ChatInterface فيضيع — تُترك راية تستهلكها عند التركيب */}
+          <button
+            onClick={() => {
+              if (location.pathname === '/chat') {
+                window.dispatchEvent(new CustomEvent('mwj:open_accounts'))
+              } else {
+                sessionStorage.setItem('mwj_open_accounts', '1')
+                navigate('/chat')
+              }
+            }}
+            className={`flex w-full items-center gap-3 h-11 px-4 rounded-xl transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${glass ? 'moj-pill moj-hover text-text-primary-light dark:text-text-primary-dark' : 'border border-border-light dark:border-border-dark bg-card-light dark:bg-card-dark hover:bg-gray-50 dark:hover:bg-gray-800 text-text-primary-light dark:text-text-primary-dark'}`}
+          >
+            <GlassIcon size="sm"><CircleUserRound size={16} /></GlassIcon>
+            <span className="text-sm font-medium">حساباتي</span>
+          </button>
+        </div>
 
         {/* قسم المحادثات السابقة */}
         <div className="flex flex-col gap-2">
@@ -181,7 +201,7 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
                     )}
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark truncate">
-                        {conv.title || 'محادثة بدون عنوان'}
+                        {stripDecorativeEmoji(conv.title) || 'محادثة بدون عنوان'}
                       </span>
                       <span className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark truncate">
                         {agentHandle && <span dir="ltr" className="inline-block">@{agentHandle} · </span>}
@@ -239,8 +259,8 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
                     }}
                     className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors text-start border-b border-border-light dark:border-border-dark ${glass ? 'moj-hover' : ''}`}
                   >
-                    <LayoutDashboard className="text-purple-600 dark:text-purple-400" size={18} />
-                    <span className="text-sm font-medium text-purple-600 dark:text-purple-400">لوحة التحكم الإدارية</span>
+                    <LayoutDashboard className="text-primary dark:text-text-primary-dark" size={18} />
+                    <span className="text-sm font-medium text-primary dark:text-text-primary-dark">لوحة التحكم الإدارية</span>
                   </button>
                 )}
                 <button

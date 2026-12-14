@@ -1,4 +1,5 @@
 import usePrivateMedia from '../hooks/usePrivateMedia'
+import { stripDecorativeEmoji } from '../utils/stripEmoji'
 import { FiCopy, FiRefreshCw, FiThumbsUp, FiThumbsDown } from 'react-icons/fi'
 import { User } from 'lucide-react'
 
@@ -125,7 +126,7 @@ const Message = ({ message }) => {
         </div>
         <div
           className="text-[15px] leading-7 text-gray-800 dark:text-gray-200 font-normal space-y-4 text-right self-start w-full [&_strong]:text-text-primary-light dark:[&_strong]:text-text-primary-dark [&_strong]:font-semibold"
-          dangerouslySetInnerHTML={{ __html: formatMessage(message.content) }}
+          dangerouslySetInnerHTML={{ __html: formatMessage(stripDecorativeEmoji(message.content)) }}
         />
         {renderAttachment()}
         {message.type !== 'error' && (

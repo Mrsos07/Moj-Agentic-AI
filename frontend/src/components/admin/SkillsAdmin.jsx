@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import authHeaders from '../../authHeaders'
+import { PlusCircle, Puzzle } from 'lucide-react'
 
 /**
  * مهارات النظام (system/skills — معيار SKILL.md): تظهر لمنسّق كل مستخدم تلقائياً.
@@ -9,7 +10,7 @@ import authHeaders from '../../authHeaders'
 const card = 'bg-card-light dark:bg-card-dark rounded-xl p-5 shadow-sm'
 const muted = 'text-text-secondary-light dark:text-text-secondary-dark'
 const strong = 'text-text-primary-light dark:text-text-primary-dark'
-const input = 'w-full text-sm px-3 py-2 rounded-lg border border-border-light dark:border-border-dark bg-transparent ' + strong
+const input = 'moj-field w-full text-sm px-3 py-2'
 
 const TEMPLATE = `---
 name: my-skill
@@ -45,7 +46,7 @@ const SkillsAdmin = ({ canManage, notify }) => {
     setBusy('upload')
     try {
       const res = await axios.post('/api/admin/system/skills/upload', form, { headers: authHeaders() })
-      notify(`✅ أُضيفت المهارة «${res.data.skill.name}» — صارت متاحة لمنسّق كل مستخدم`, 'success')
+      notify(`أُضيفت المهارة «${res.data.skill.name}» — صارت متاحة لمنسّق كل مستخدم`, 'success')
       fileRef.current.value = ''
       await load()
     } catch (e) { notify(e?.response?.data?.detail || 'فشل الرفع', 'error') }
@@ -87,7 +88,7 @@ const SkillsAdmin = ({ canManage, notify }) => {
     <div className="space-y-6">
       {canManage ? (
         <div className={card}>
-          <h3 className={`text-lg font-semibold mb-1 ${strong}`}>➕ إضافة مهارة للنظام</h3>
+          <h3 className={`text-lg font-semibold mb-1 ${strong}`}><PlusCircle size={16} className="inline text-primary dark:text-text-primary-dark" /> إضافة مهارة للنظام</h3>
           <p className={`text-xs mb-3 ${muted}`}>
             ملف <code>SKILL.md</code> (ترويسة YAML فيها <code>name</code> و<code>description</code> ثم التعليمات)، أو <code>.zip</code> لمجلد مهارة فيه ملفات مرجعية.
             المنسّق يرى الاسم والوصف دائماً، ويحمّل التعليمات الكاملة فقط حين يطابق الطلب وصفها.
@@ -98,17 +99,17 @@ const SkillsAdmin = ({ canManage, notify }) => {
               <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> استبدال إن وُجدت بنفس الاسم
             </label>
             <button type="button" onClick={doUpload} disabled={busy === 'upload'}
-              className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium disabled:opacity-50">{busy === 'upload' ? 'جارٍ الرفع…' : 'رفع'}</button>
+              className="moj-btn moj-btn-primary">{busy === 'upload' ? 'جارٍ الرفع…' : 'رفع'}</button>
             <button type="button" onClick={() => setEditing({ slug: '', content: TEMPLATE })}
-              className="text-xs px-3 py-2 rounded-lg border border-border-light dark:border-border-dark">عرض قالب SKILL.md</button>
+              className="moj-btn moj-btn-secondary moj-btn-sm">عرض قالب SKILL.md</button>
           </div>
         </div>
       ) : (
-        <div className={`${card} text-sm ${muted}`}>🔒 إضافة المهارات وتعديلها وحذفها لصلاحية <b>المطوّر</b> فقط. لديك صلاحية العرض.</div>
+        <div className={`${card} text-sm ${muted}`}>إضافة المهارات وتعديلها وحذفها لصلاحية <b>المطوّر</b> فقط. لديك صلاحية العرض.</div>
       )}
 
       <div className={card}>
-        <h3 className={`text-lg font-semibold mb-1 ${strong}`}>🧠 مهارات النظام ({skills.length})</h3>
+        <h3 className={`text-lg font-semibold mb-1 ${strong}`}><Puzzle size={16} className="inline text-primary dark:text-text-primary-dark" /> مهارات النظام ({skills.length})</h3>
         <p className={`text-xs mb-3 ${muted}`}>
           كل المهارات في المجلد الرئيسي <code dir="ltr">system/skills/</code>: مهارات <b>المنسّق</b> (تعليمات SKILL.md تصل لمنسّق كل مالك)
           ومهارات <b>الموظفين</b> (كود skill.py يقترح به الموظف أفعاله في كل دورة — للعرض هنا وتُعدَّل في الكود).
@@ -123,7 +124,7 @@ const SkillsAdmin = ({ canManage, notify }) => {
                     <span className={`ml-2 text-[11px] px-2 py-0.5 rounded-full ${s.error ? 'bg-red-100 text-red-700' : s.enabled ? 'bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400' : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300'}`}>
                       {s.error ? 'تالفة' : s.enabled ? 'مفعّلة' : 'معطّلة'}
                     </span>
-                    <span className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-300">
+                    <span className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary dark:bg-white/10 dark:text-text-primary-dark">
                       مدمجة · {s.kind === 'employee' ? 'للموظفين' : 'للمنسّق'}{s.builtin ? '' : ' · مرفوعة'}
                     </span>
                   </div>
@@ -168,7 +169,7 @@ const SkillsAdmin = ({ canManage, notify }) => {
               {canManage && editing.slug && skills.find(x => x.slug === editing.slug)?.kind !== 'employee' && (
                 <button type="button" disabled={busy === editing.slug}
                   onClick={async () => { if (await patch(editing.slug, { content: editing.content }, 'حُفظت المهارة')) setEditing(null) }}
-                  className="px-4 py-2 rounded-lg bg-primary text-white text-sm disabled:opacity-50">حفظ</button>
+                  className="moj-btn moj-btn-primary">حفظ</button>
               )}
               <button type="button" onClick={() => setEditing(null)}
                 className="px-4 py-2 rounded-lg border border-border-light dark:border-border-dark text-sm">إغلاق</button>

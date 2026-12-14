@@ -11,7 +11,7 @@ import CreateUserCard from '../components/admin/CreateUserCard'
 const ROLE_LABELS = { user: 'مستخدم', admin: 'مسؤول', developer: 'مطوّر' }
 const ROLE_STYLES = {
   user: 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300',
-  admin: 'bg-purple-100 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400',
+  admin: 'bg-primary/10 text-primary dark:bg-white/10 dark:text-text-primary-dark',
   developer: 'bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400',
 }
 const TABS = [
@@ -288,12 +288,12 @@ const AdminDashboard = ({ user, darkMode }) => {
                   <p className="text-text-secondary-light dark:text-text-secondary-dark text-sm mb-1">
                     المسؤولين
                   </p>
-                  <p className="text-3xl font-bold text-purple-600 dark:text-purple-400">
+                  <p className="text-3xl font-bold text-primary dark:text-text-primary-dark">
                     {stats.admin_users}
                   </p>
                 </div>
-                <div className="bg-purple-100 dark:bg-purple-900/20 p-3 rounded-lg">
-                  <FiShield className="text-purple-600 dark:text-purple-400" size={24} />
+                <div className="bg-primary/10 dark:bg-white/10 p-3 rounded-lg">
+                  <FiShield className="text-primary dark:text-text-primary-dark" size={24} />
                 </div>
               </div>
             </div>

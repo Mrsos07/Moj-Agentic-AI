@@ -7,7 +7,7 @@ const ROLE_OPTIONS = [
   { value: 'admin', label: 'مسؤول' },
   { value: 'developer', label: 'مطوّر' },
 ]
-const input = 'h-10 px-3 rounded-lg border border-border-light dark:border-border-dark bg-white dark:bg-gray-800 text-sm text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary/60'
+const input = 'moj-field w-full px-3 h-10 text-sm'
 const pwOk = (p) => p.length >= 10 && /[A-Za-z\u0600-\u06FF]/.test(p) && /\d/.test(p)
 
 /**
@@ -92,12 +92,12 @@ export default function CreateUserCard({ users = [], headers, onDone, notify }) 
                aria-label="كلمة المرور" value={form.password} onChange={set('password')} autoComplete="new-password" />
         <label className="flex items-center gap-2 text-sm text-text-primary-light dark:text-text-primary-dark">
           الدور والصلاحيات
-          <select className={`${input} flex-1`} value={form.role} onChange={set('role')} aria-label="الدور">
+          <select className={`${input} moj-select flex-1`} value={form.role} onChange={set('role')} aria-label="الدور">
             {ROLE_OPTIONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
         </label>
         <button type="submit" disabled={busy}
-                className="h-10 rounded-lg bg-primary text-white text-sm font-medium disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/60">
+                className="moj-btn moj-btn-primary w-full">
           إنشاء الحساب
         </button>
       </form>
@@ -106,7 +106,7 @@ export default function CreateUserCard({ users = [], headers, onDone, notify }) 
         <h3 className="flex items-center gap-2 text-lg font-semibold text-text-primary-light dark:text-text-primary-dark">
           <KeyRound size={18} className="text-primary" aria-hidden /> تعيين كلمة مرور لمستخدم
         </h3>
-        <select className={input} value={reset.userId} onChange={(e) => setReset((r) => ({ ...r, userId: e.target.value }))} aria-label="المستخدم">
+        <select className={`${input} moj-select`} value={reset.userId} onChange={(e) => setReset((r) => ({ ...r, userId: e.target.value }))} aria-label="المستخدم">
           <option value="">اختر مستخدماً…</option>
           {users.map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
         </select>
@@ -114,7 +114,7 @@ export default function CreateUserCard({ users = [], headers, onDone, notify }) 
                value={reset.password} onChange={(e) => setReset((r) => ({ ...r, password: e.target.value }))} autoComplete="new-password" />
         <p className="text-xs text-text-secondary-light dark:text-text-secondary-dark">تُنهى كل جلسات المستخدم الحالية فور التعيين.</p>
         <button type="submit" disabled={busy || !reset.userId}
-                className="h-10 rounded-lg border border-border-light dark:border-border-dark text-sm font-medium text-text-primary-light dark:text-text-primary-dark disabled:opacity-50">
+                className="moj-btn moj-btn-secondary w-full">
           تعيين كلمة المرور
         </button>
       </form>

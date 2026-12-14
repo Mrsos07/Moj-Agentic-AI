@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Send, Paperclip, Image, FileText, UserPlus, Slash, Users } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import ChatModelPicker from './ChatModelPicker'
+import ReadyTasksMenu from './ReadyTasksMenu'
 
-const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnected, onAttachImage, onAttachFile, onAttachCookies, onFocusRef, mentionOptions = [] }) => {
+const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnected, onAttachImage, onAttachFile, onAttachCookies, onFocusRef, mentionOptions = [], readyTasks = [] }) => {
   const [isAttachOpen, setIsAttachOpen] = useState(false)
   const [agentMenuOpen, setAgentMenuOpen] = useState(false) // قائمة الوكلاء المفتوحة من الزر
+  const [readyOpen, setReadyOpen] = useState(false) // قائمة «مهام جاهزة»
   const [activeIdx, setActiveIdx] = useState(0)
   const imageInputRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -74,6 +76,14 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
     setActiveIdx(0)
     textareaRef.current?.focus()
   }
+
+  // الحقل يكبر مع النص حتى 200px ثم يتمرّر داخلياً
+  useLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+  }, [inputValue])
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') {
@@ -199,8 +209,8 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
   )
 
   return (
-    <div className="w-full bg-transparent pt-3 pb-4 px-4 md:px-8">
-      <div className="w-full max-w-[900px] mx-auto">
+    <div className="w-full bg-transparent moj-chat-row pt-3 pb-4">
+      <div className="moj-chat-col">
         {!isConnected && (
           <p className="text-xs text-amber-700 dark:text-amber-300 mb-2">
             جارٍ إعادة الاتصال بالخادم… رسائلك تُحفظ وتُرسل تلقائياً عند عودته.
@@ -223,7 +233,7 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
             <div className="relative shrink-0">
               <button
                 type="button"
-                onClick={() => setIsAttachOpen((v) => !v)}
+                onClick={() => { setReadyOpen(false); setIsAttachOpen((v) => !v) }}
                 className="moj-pill moj-hover size-9 flex items-center justify-center text-text-secondary-light dark:text-text-secondary-dark hover:text-primary dark:hover:text-primary rounded-xl"
                 title="إرفاق"
                 aria-label="إرفاق"
@@ -285,7 +295,7 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
 
             <button
               type="button"
-              onClick={() => setAgentMenuOpen((v) => !v)}
+              onClick={() => { setReadyOpen(false); setAgentMenuOpen((v) => !v) }}
               aria-haspopup="listbox"
               aria-expanded={menuOpen}
               title="اختر وكيلاً — أو اكتب / في الرسالة"
@@ -296,6 +306,13 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
             </button>
 
             <ChatModelPicker placement="up" compact />
+
+            <ReadyTasksMenu
+              tasks={readyTasks}
+              open={readyOpen}
+              onToggle={() => { setIsAttachOpen(false); setAgentMenuOpen(false); setReadyOpen((v) => !v) }}
+              onClose={() => setReadyOpen(false)}
+            />
 
             <div className="ms-auto" />
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import authHeaders from '../../authHeaders'
+import { ShieldCheck, Check } from 'lucide-react'
 
 /** مصفوفة الأدوار والصلاحيات (للعرض — الفرض الحقيقي في الخادم: app/auth/roles.py). */
 const muted = 'text-text-secondary-light dark:text-text-secondary-dark'
@@ -19,7 +20,7 @@ const PermissionsAdmin = ({ notify }) => {
   return (
     <div className="bg-card-light dark:bg-card-dark rounded-xl shadow-sm overflow-hidden">
       <div className="p-5 border-b border-border-light dark:border-border-dark">
-        <h3 className={`text-lg font-semibold ${strong}`}>🛡️ الأدوار والصلاحيات</h3>
+        <h3 className={`text-lg font-semibold ${strong}`}><ShieldCheck size={16} className="inline text-primary dark:text-text-primary-dark" /> الأدوار والصلاحيات</h3>
         <p className={`text-xs mt-1 ${muted}`}>كل دور يرث صلاحيات ما تحته. دورك: <b>{data.roles.find(r => r.id === data.me.role)?.label}</b></p>
       </div>
       <div className="overflow-x-auto">
@@ -35,7 +36,7 @@ const PermissionsAdmin = ({ notify }) => {
               <tr key={p.id}>
                 <td className={`px-5 py-2 ${strong}`}>{p.label} <span className={`text-[10px] ${muted}`} dir="ltr">{p.id}</span></td>
                 {data.roles.map(r => (
-                  <td key={r.id} className="px-5 py-2 text-center">{p.roles.includes(r.id) ? '✅' : '—'}</td>
+                  <td key={r.id} className="px-5 py-2 text-center">{p.roles.includes(r.id) ? <Check size={14} className="inline text-green-600 dark:text-green-400" aria-label="نعم" /> : '—'}</td>
                 ))}
               </tr>
             ))}

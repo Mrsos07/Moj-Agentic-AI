@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
 import authHeaders from '../../authHeaders'
+import { Plug, Check } from 'lucide-react'
 import McpAddCard from './McpAddCard'
 
 /**
@@ -10,7 +11,7 @@ import McpAddCard from './McpAddCard'
 const card = 'bg-card-light dark:bg-card-dark rounded-xl p-5 shadow-sm'
 const muted = 'text-text-secondary-light dark:text-text-secondary-dark'
 const strong = 'text-text-primary-light dark:text-text-primary-dark'
-const input = 'w-full text-sm px-3 py-2 rounded-lg border border-border-light dark:border-border-dark bg-transparent ' + strong
+const input = 'moj-field w-full text-sm px-3 py-2'
 
 const Toggle = ({ on, disabled, onChange, label }) => (
   <label className={`flex items-center gap-2 text-xs ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
@@ -47,7 +48,7 @@ const McpAdmin = ({ canManage, notify }) => {
     setBusy(slug)
     try {
       const res = await axios.post(`/api/admin/system/mcps/${slug}/test`, {}, { headers: authHeaders(), timeout: 90000 })
-      notify(`✅ الخادم يعمل — ${res.data.server.tools.length} أداة`, 'success')
+      notify(`الخادم يعمل — ${res.data.server.tools.length} أداة`, 'success')
       await load()
     } catch (e) { notify(e?.response?.data?.detail || 'فشل الاتصال', 'error') }
     setBusy('')
@@ -78,11 +79,11 @@ const McpAdmin = ({ canManage, notify }) => {
       {canManage ? (
         <McpAddCard notify={notify} onAdded={load} />
       ) : (
-        <div className={`${card} text-sm ${muted}`}>🔒 إضافة الخوادم وتعديلها وحذفها لصلاحية <b>المطوّر</b> فقط. لديك صلاحية العرض.</div>
+        <div className={`${card} text-sm ${muted}`}>إضافة الخوادم وتعديلها وحذفها لصلاحية <b>المطوّر</b> فقط. لديك صلاحية العرض.</div>
       )}
 
       <div className={card}>
-        <h3 className={`text-lg font-semibold mb-1 ${strong}`}>🔌 خوادم النظام المدمجة ({data.servers.length})</h3>
+        <h3 className={`text-lg font-semibold mb-1 ${strong}`}><Plug size={16} className="inline text-primary dark:text-text-primary-dark" /> خوادم النظام المدمجة ({data.servers.length})</h3>
         <p className={`text-xs mb-3 ${muted}`}>
           كل الخوادم في المجلد الرئيسي <code dir="ltr">system/mcps/</code> — الأصلية والمرفوعة سواء: تُحمَّل عند الإقلاع،
           ويتصل بها منسّق كل مالك حسب نطاقها. خوادم الفعل على X وذاكرة الموظفين للموظفين فقط.
@@ -92,7 +93,7 @@ const McpAdmin = ({ canManage, notify }) => {
             <div key={s.slug} className="rounded-lg border border-border-light dark:border-border-dark p-4 space-y-2">
               <div className={`font-semibold ${strong}`}>
                 {s.label} <span className={`text-xs font-normal ${muted}`} dir="ltr">(system/mcps/{s.slug})</span>
-                <span className="mr-2 text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-300">مدمج · أصلي</span>
+                <span className="mr-2 text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary dark:bg-white/10 dark:text-text-primary-dark">مدمج · أصلي</span>
                 {s.core && <span className="mr-1 text-[11px] px-2 py-0.5 rounded-full bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">أساسي</span>}
                 <span className={`mr-1 text-[11px] px-2 py-0.5 rounded-full ${s.connected ? 'bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400' : 'bg-amber-100 text-amber-700'}`}>
                   {s.connected ? 'يعمل' : 'غير مهيأ'}
@@ -100,8 +101,8 @@ const McpAdmin = ({ canManage, notify }) => {
               </div>
               <p className={`text-xs ${muted}`}>{s.description}</p>
               <p className={`text-[11px] ${muted}`}>
-                المنسّق: {s.scope?.coordinator ? `✅ ${s.coordinator_tools.join('، ') || 'عبر أدواته الخاصة'}` : '— للموظفين فقط'}
-                {' · '}الموظفون: {s.scope?.employees ? '✅' : '—'} · {s.tools.length} أداة
+                المنسّق: {s.scope?.coordinator ? `${s.coordinator_tools.join('، ') || 'عبر أدواته الخاصة'}` : '— للموظفين فقط'}
+                {' · '}الموظفون: {s.scope?.employees ? <Check size={14} className="inline text-green-600 dark:text-green-400" aria-label="نعم" /> : '—'} · {s.tools.length} أداة
               </p>
               {s.note && <p className={`text-[11px] ${muted}`}>ℹ️ {s.note}</p>}
             </div>
@@ -112,7 +113,7 @@ const McpAdmin = ({ canManage, notify }) => {
                 <div>
                   <div className={`font-semibold ${strong}`}>
                     {s.label} <span className={`text-xs font-normal ${muted}`} dir="ltr">(system/mcps/{s.slug})</span>
-                    <span className="mr-2 text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-300">مدمج · مرفوع</span>
+                    <span className="mr-2 text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary dark:bg-white/10 dark:text-text-primary-dark">مدمج · مرفوع</span>
                     <span className={`mr-2 text-[11px] px-2 py-0.5 rounded-full ${s.enabled ? 'bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400' : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300'}`}>
                       {s.enabled ? (s.connected ? 'مفعّل ومتصل' : 'مفعّل') : 'معطّل'}
                     </span>
@@ -122,7 +123,7 @@ const McpAdmin = ({ canManage, notify }) => {
                     {s.source === 'package' ? `package: system/mcps/${s.slug}/${s.entry}` : s.transport === 'http' ? s.url : `${s.command} ${(s.args || []).join(' ')}`}
                   </p>
                   <p className={`text-[11px] ${muted}`}>
-                    {s.source === 'package' ? '📦 حزمة' : '📄 إعداد'} · {s.transport} · مربوط بـ {s.employees_attached} موظف
+                    {s.source === 'package' ? 'حزمة' : 'إعداد'} · {s.transport} · مربوط بـ {s.employees_attached} موظف
                     {s.added_by ? ` · أضافه ${s.added_by}` : ''}{s.server_info?.name ? ` · ${s.server_info.name} ${s.server_info.version || ''}` : ''}
                   </p>
                 </div>
@@ -131,7 +132,7 @@ const McpAdmin = ({ canManage, notify }) => {
                     <button type="button" disabled={busy === s.slug} onClick={() => patch(s.slug, { enabled: !s.enabled }, s.enabled ? 'عُطّل الخادم' : 'فُعّل الخادم')}
                       className="text-xs px-3 py-1.5 rounded-lg border border-border-light dark:border-border-dark">{s.enabled ? 'تعطيل' : 'تفعيل'}</button>
                     <button type="button" disabled={busy === s.slug} onClick={() => test(s.slug)}
-                      className="text-xs px-3 py-1.5 rounded-lg border border-indigo-400 text-indigo-600 dark:text-indigo-400">اختبار</button>
+                      className="moj-btn moj-btn-secondary moj-btn-sm">اختبار</button>
                     <button type="button" disabled={busy === s.slug} onClick={() => remove(s)}
                       className="text-xs px-3 py-1.5 rounded-lg border border-red-400 text-red-600 dark:text-red-400">حذف</button>
                   </div>
@@ -187,7 +188,7 @@ const McpAdmin = ({ canManage, notify }) => {
                       Object.entries(vals).forEach(([key, v]) => { if (v) { const [kind, k] = key.split(':'); body[kind][k] = v } })
                       patch(s.slug, body, 'حُدّثت الأسرار وأُعيد الاتصال').then(() => setSecrets(p => ({ ...p, [s.slug]: {} })))
                     }}
-                    className="mt-2 text-xs px-3 py-1.5 rounded-lg bg-indigo-600 text-white disabled:opacity-50">حفظ الأسرار</button>
+                    className="mt-2 moj-btn moj-btn-primary moj-btn-sm">حفظ الأسرار</button>
                 </div>
               )}
             </div>

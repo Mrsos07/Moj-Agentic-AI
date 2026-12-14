@@ -55,9 +55,9 @@ const MemoryPanel = ({ employeeId, userId, compact }) => {
       <div className="flex gap-1.5">
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()}
           placeholder={employeeId ? 'شيء يجب أن يتذكّره هذا الوكيل دائماً…' : 'شيء يجب أن يتذكّره المنسّق عنك وعن فريقك…'}
-          className="moj-glass-input flex-1 text-xs px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" />
+          className="moj-field flex-1 text-xs px-2.5 py-1.5" />
         <button type="button" onClick={add} disabled={busy || !text.trim()}
-          className="moj-primary moj-hover text-xs px-3 py-1.5 rounded-xl text-white font-semibold disabled:opacity-50">حفظ</button>
+          className="moj-btn moj-btn-primary moj-btn-sm">حفظ</button>
       </div>
       {items === null ? (
         <div className="text-[11px] text-text-secondary-light">جارٍ التحميل…</div>

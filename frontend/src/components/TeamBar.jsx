@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ClipboardList, Megaphone, Target, Play, Brain, MessageSquare, Pin } from 'lucide-react'
+import { Brain, MessageSquare, Pin } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import MemoryPanel from './MemoryPanel'
 
@@ -10,16 +10,9 @@ import MemoryPanel from './MemoryPanel'
  *  - pinned: الوكيل المثبّت (اختياري — يصبح الافتراضي للمنسّق)
  *  - onMention(handle): إدراج @handle في صندوق الكتابة
  *  - onOpenChat(handle): فتح محادثة الوكيل الخاصة
- *  - onQuick(text, send): اقتراح سريع (send=true يرسل فوراً)
  */
-const TeamBar = ({ team, pinned, onMention, onOpenChat, onQuick, disabled, userId }) => {
+const TeamBar = ({ team, pinned, onMention, onOpenChat, disabled, userId }) => {
   const [memoryOpen, setMemoryOpen] = useState(false)
-  const quick = [
-    { label: 'تقرير الفريق', icon: ClipboardList, text: 'وش حالة فريقي اليوم؟ مين نشط ومين نشر؟', send: true },
-    { label: 'مهمة للفريق', icon: Megaphone, text: 'خل كل الموظفين ينشرون عن ', send: false },
-    { label: 'وزّع حسب التخصص', icon: Target, text: 'وزّع على الموظفين مواضيع اليوم كل واحد حسب تخصصه وخلهم ينشرون', send: false },
-    { label: 'شغّل الكل الآن', icon: Play, text: 'شغّل دورة عمل الآن لكل الموظفين النشطين', send: true },
-  ]
   const pillCls =
     'moj-pill moj-hover shrink-0 inline-flex items-center gap-2 h-8 ps-2 pe-3 rounded-xl ' +
     'text-xs font-medium text-text-primary-light ' +
@@ -27,8 +20,8 @@ const TeamBar = ({ team, pinned, onMention, onOpenChat, onQuick, disabled, userI
     'focus-visible:ring-primary/60 disabled:opacity-40'
 
   return (
-    <div className="px-4 pt-2">
-      <div className="w-full max-w-[900px] mx-auto">
+    <div className="moj-chat-row pt-2">
+      <div className="moj-chat-col">
         <div className="flex items-center gap-2 overflow-x-auto pb-1.5">
           {team.length === 0 ? (
             <span className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
@@ -65,19 +58,6 @@ const TeamBar = ({ team, pinned, onMention, onOpenChat, onQuick, disabled, userI
                 <MessageSquare size={14} />
               </button>
             </div>
-          ))}
-        </div>
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {quick.map((q) => (
-            <button
-              key={q.label}
-              type="button"
-              onClick={() => onQuick(q.text, q.send)}
-              disabled={disabled || team.length === 0}
-              className={pillCls}
-            >
-              <GlassIcon size="sm"><q.icon size={14} /></GlassIcon> {q.label}
-            </button>
           ))}
           <button
             type="button"

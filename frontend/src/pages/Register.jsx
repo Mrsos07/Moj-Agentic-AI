@@ -129,7 +129,7 @@ const Register = ({ onRegister }) => {
                   name="name"
                   value={formData.name}
                   onChange={handleChange}
-                  className="w-full pr-10 pl-4 py-3 bg-accent-light dark:bg-navy-medium border border-border-light dark:border-border-dark rounded-xl text-text-primary-light dark:text-text-primary-dark placeholder-text-secondary-light dark:placeholder-text-secondary-dark focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+                  className="moj-field w-full pr-10 pl-4 py-3"
                   placeholder="أحمد محمد"
                 />
               </div>
@@ -149,7 +149,7 @@ const Register = ({ onRegister }) => {
                   name="email"
                   value={formData.email}
                   onChange={handleChange}
-                  className="w-full pr-10 pl-4 py-3 bg-accent-light dark:bg-navy-medium border border-border-light dark:border-border-dark rounded-xl text-text-primary-light dark:text-text-primary-dark placeholder-text-secondary-light dark:placeholder-text-secondary-dark focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+                  className="moj-field w-full pr-10 pl-4 py-3"
                   placeholder="example@email.com"
                   dir="ltr"
                 />
@@ -170,7 +170,7 @@ const Register = ({ onRegister }) => {
                   name="password"
                   value={formData.password}
                   onChange={handleChange}
-                  className="w-full pr-10 pl-12 py-3 bg-accent-light dark:bg-navy-medium border border-border-light dark:border-border-dark rounded-xl text-text-primary-light dark:text-text-primary-dark placeholder-text-secondary-light dark:placeholder-text-secondary-dark focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+                  className="moj-field w-full pr-10 pl-12 py-3"
                   placeholder="••••••••"
                   dir="ltr"
                 />
@@ -198,7 +198,7 @@ const Register = ({ onRegister }) => {
                   name="confirmPassword"
                   value={formData.confirmPassword}
                   onChange={handleChange}
-                  className="w-full pr-10 pl-12 py-3 bg-accent-light dark:bg-navy-medium border border-border-light dark:border-border-dark rounded-xl text-text-primary-light dark:text-text-primary-dark placeholder-text-secondary-light dark:placeholder-text-secondary-dark focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all"
+                  className="moj-field w-full pr-10 pl-12 py-3"
                   placeholder="••••••••"
                   dir="ltr"
                 />
@@ -238,7 +238,7 @@ const Register = ({ onRegister }) => {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full bg-primary hover:bg-secondary text-white font-semibold py-3.5 px-4 rounded-xl shadow-lg hover:shadow-xl transform hover:scale-[1.02] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
+              className="moj-btn moj-btn-primary w-full !h-auto py-3.5"
             >
               {isLoading ? (
                 <>

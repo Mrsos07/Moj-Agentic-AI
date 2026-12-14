@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import authHeaders from '../authHeaders'
+import { Puzzle } from 'lucide-react'
 
 /**
  * أدوات الوكيل على مستويين:
@@ -8,7 +9,7 @@ import authHeaders from '../authHeaders'
  * 2) **أدوات هذا الوكيل الخاصة**: خوادم MCP يضيفها المالك لوكيله وحده (HTTP عام فقط —
  *    stdio والحزم تشغّل كوداً على الجهاز فهي أدوات نظام للمطوّر).
  */
-const inputCls = 'moj-glass-input w-full text-xs px-2.5 py-1.5 rounded-xl text-text-primary-light dark:text-text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60'
+const inputCls = 'moj-field w-full text-xs px-3 py-2'
 const parseKV = (text) => Object.fromEntries(
   (text || '').split('\n').map(l => l.trim()).filter(l => l.includes('='))
     .map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
@@ -30,7 +31,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
         name: form.name.trim(), url: form.url.trim(), headers: parseKV(form.headers),
         description: form.description.trim(), research_tool: form.research_tool.trim(),
       }, { headers: authHeaders(), timeout: 90000 })
-      onNotify?.(`🔌 أُضيفت أداة «${res.data.server.label}» (${res.data.server.tools.length} أداة) لهذا الوكيل فقط.`)
+      onNotify?.(`أُضيفت أداة «${res.data.server.label}» (${res.data.server.tools.length} أداة) لهذا الوكيل فقط.`)
       setForm(null)
       await load()
     } catch (e) { setError(e?.response?.data?.detail || 'تعذّر الاتصال بالخادم') }
@@ -47,7 +48,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
       const res = await axios.post(`/api/aeos/employees/${employeeId}/tools/private/upload`, fd,
         { headers: authHeaders(), timeout: 120000 })
       const bad = res.data.errors.map(e => `${e.name}: ${e.error}`).join('؛ ')
-      onNotify?.(`🔌 أُضيف ${res.data.saved.length} خادم لهذا الوكيل${bad ? ` — تعذّر: ${bad}` : ''}`)
+      onNotify?.(`أُضيف ${res.data.saved.length} خادم لهذا الوكيل${bad ? ` — تعذّر: ${bad}` : ''}`)
       fileRef.current.value = ''
       await load()
     } catch (e) { setError(e?.response?.data?.detail || 'فشل الرفع') }
@@ -86,7 +87,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
     const t = trial[server] || {}
     let args = {}
     try { args = t.args ? JSON.parse(t.args) : {} } catch {
-      setTrial(p => ({ ...p, [server]: { ...t, out: '❌ الوسائط يجب أن تكون JSON صالحاً' } })); return
+      setTrial(p => ({ ...p, [server]: { ...t, out: 'الوسائط يجب أن تكون JSON صالحاً' } })); return
     }
     setBusy(`call:${server}`)
     try {
@@ -95,13 +96,13 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
       const r = res.data?.result || {}
       setTrial(p => ({ ...p, [server]: { ...t, out: r.text || JSON.stringify(r.results || r, null, 2) } }))
     } catch (e) {
-      setTrial(p => ({ ...p, [server]: { ...t, out: `❌ ${e?.response?.data?.detail || 'فشل'}` } }))
+      setTrial(p => ({ ...p, [server]: { ...t, out: `${e?.response?.data?.detail || 'فشل'}` } }))
     }
     setBusy('')
   }
 
   if (!employeeId) return null
-  const chip = (on) => `text-xs px-2.5 py-1 rounded-full border transition-colors disabled:opacity-50 ${on ? 'bg-primary text-white border-primary' : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark'}`
+  const chip = () => 'moj-chip'
 
   return (
     <div className="space-y-2">
@@ -111,7 +112,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
           <div className="flex flex-wrap gap-1.5">
             {data.builtin.map(b => (
               <button key={b.name} type="button" disabled={!b.available || busy === b.name}
-                onClick={() => attach(b.name, !b.attached)} className={chip(b.attached)}
+                onClick={() => attach(b.name, !b.attached)} className={chip(b.attached)} aria-pressed={b.attached}
                 title={b.available ? '' : 'أضف TAVILY_API_KEY في .env'}>
                 {b.label}{!b.available ? ' — غير مُهيّأ' : ''}
               </button>
@@ -123,7 +124,7 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
             </p>
           )}
 
-          <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-1">🧩 أدوات النظام</div>
+          <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-1"><Puzzle size={12} className="inline text-primary dark:text-text-primary-dark" /> أدوات النظام</div>
           {data.external.length === 0 && (
             <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark">
               لا توجد خوادم نظام متاحة للوكلاء بعد. يثبّتها المطوّر من لوحة التحكم.
@@ -134,14 +135,14 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
             {s._private && !all[i - 1]?._private && (
               <div className="text-[11px] font-semibold text-text-primary-light dark:text-text-primary-dark pt-2 pb-1">أدوات هذا الوكيل الخاصة</div>
             )}
-            <div key={s.name} className="rounded-lg border border-border-light dark:border-border-dark p-2 space-y-1.5">
+            <div key={s.name} className="moj-subcard p-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-medium text-text-primary-light dark:text-text-primary-dark">
-                  🔌 {s.label} <span className="text-text-secondary-light dark:text-text-secondary-dark">({s.transport} · {s.tools.length} أداة{s.research_tool ? ` · بحث: ${s.research_tool}` : ''})</span>
+                  {s.label} <span className="text-text-secondary-light dark:text-text-secondary-dark">({s.transport} · {s.tools.length} أداة{s.research_tool ? ` · بحث: ${s.research_tool}` : ''})</span>
                   {s.description && <div className="text-[10px] font-normal text-text-secondary-light dark:text-text-secondary-dark">{s.description}</div>}
                 </div>
                 <div className="flex gap-1.5 shrink-0">
-                  <button type="button" disabled={busy === s.name} onClick={() => attach(s.name, !s.attached)} className={chip(s.attached)}>
+                  <button type="button" disabled={busy === s.name} onClick={() => attach(s.name, !s.attached)} className={chip(s.attached)} aria-pressed={s.attached}>
                     {s.attached ? 'مربوط' : 'غير مربوط'}
                   </button>
                   {s._private && (
@@ -156,17 +157,17 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
               {s.attached && (
                 <div className="flex flex-wrap gap-1.5 items-start">
                   <select value={trial[s.name]?.tool || ''} onChange={(e) => setTrial(p => ({ ...p, [s.name]: { ...p[s.name], tool: e.target.value } }))}
-                    className="text-xs px-2 py-1 rounded-lg border border-border-light dark:border-border-dark bg-transparent text-text-primary-light dark:text-text-primary-dark">
+                    className="moj-field moj-select text-xs px-2 py-1">
                     <option value="">جرّب أداة…</option>
                     {s.tools.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
                   </select>
                   <input placeholder='{"query": "..."}' value={trial[s.name]?.args || ''}
                     onChange={(e) => setTrial(p => ({ ...p, [s.name]: { ...p[s.name], args: e.target.value } }))}
-                    className="flex-1 min-w-[140px] text-xs px-2 py-1 rounded-lg border border-border-light dark:border-border-dark bg-transparent text-text-primary-light dark:text-text-primary-dark" dir="ltr" />
+                    className="moj-field flex-1 min-w-[140px] text-xs px-2 py-1" dir="ltr" />
                   <button type="button" disabled={!trial[s.name]?.tool || busy === `call:${s.name}`} onClick={() => runTrial(s.name)}
-                    className="text-xs px-2.5 py-1 rounded-lg bg-indigo-600 text-white disabled:opacity-50">تشغيل</button>
+                    className="moj-btn moj-btn-primary moj-btn-sm">تشغيل</button>
                   {trial[s.name]?.out && (
-                    <pre className="w-full text-[10px] whitespace-pre-wrap max-h-40 overflow-auto rounded bg-gray-50 dark:bg-gray-800 p-1.5 text-text-secondary-light dark:text-text-secondary-dark" dir="auto">{trial[s.name].out}</pre>
+                    <pre className="moj-subcard w-full text-[10px] whitespace-pre-wrap max-h-40 overflow-auto p-1.5 text-text-secondary-light dark:text-text-secondary-dark" dir="auto">{trial[s.name].out}</pre>
                   )}
                 </div>
               )}
@@ -181,8 +182,8 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => setForm({ ...emptyForm })}
                 className="text-xs px-3 py-1.5 rounded-lg border border-dashed border-primary/50 text-primary">إضافة أداة MCP لهذا الوكيل</button>
-              <label className="text-xs px-3 py-1.5 rounded-lg border border-dashed border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark cursor-pointer">
-                {busy === 'upload' ? 'جارٍ الاتصال…' : '📄 رفع ملف إعداد JSON'}
+              <label className="moj-btn moj-btn-secondary moj-btn-sm border-dashed cursor-pointer">
+                {busy === 'upload' ? 'جارٍ الاتصال…' : 'رفع ملف إعداد JSON'}
                 <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={uploadPrivate} />
               </label>
             </div>
@@ -201,11 +202,11 @@ const ToolsPanel = ({ employeeId, onNotify }) => {
               </p>
               <div className="flex gap-2">
                 <button type="button" onClick={addPrivate} disabled={busy === 'add' || !form.name || !form.url}
-                  className="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-medium disabled:opacity-50">
+                  className="moj-btn moj-btn-primary moj-btn-sm">
                   {busy === 'add' ? 'جارٍ الاتصال…' : 'اتصال وحفظ'}
                 </button>
                 <button type="button" onClick={() => setForm(null)}
-                  className="px-3 py-1.5 rounded-lg border border-border-light dark:border-border-dark text-xs text-text-secondary-light dark:text-text-secondary-dark">إلغاء</button>
+                  className="moj-btn moj-btn-ghost moj-btn-sm">إلغاء</button>
               </div>
             </div>
           )}

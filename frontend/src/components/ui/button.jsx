@@ -12,13 +12,13 @@ export const Button = ({
 
   const variants = {
     default:
-      'bg-primary text-white hover:opacity-95',
+      'moj-primary moj-hover text-white',
     ghost:
-      'bg-transparent text-text-primary-light hover:bg-accent-light dark:text-text-primary-dark dark:hover:bg-card-dark',
+      'moj-btn-ghost',
     hero:
-      'bg-primary text-white hover:opacity-95 shadow-sm',
+      'moj-primary moj-hover text-white',
     'hero-outline':
-      'border border-border-light bg-transparent text-text-primary-light hover:bg-accent-light dark:border-border-dark dark:text-text-primary-dark dark:hover:bg-card-dark',
+      'moj-pill moj-hover text-text-primary-light dark:text-text-primary-dark',
   }
 
   const sizes = {

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Mic } from 'lucide-react'
 
 /** عرض «بصمة الصوت» المستنسخة: القياسات، الصوت، دليل الردود، الأمثلة، واختبار المطابقة. */
 const pct = (v) => `${Math.round((v || 0) * 100)}%`
@@ -22,10 +23,10 @@ const VoiceProfileView = ({ profile, pending, fidelity }) => {
   const s = profile.sample || {}
 
   return (
-    <div className="rounded-lg border border-purple-300/60 dark:border-purple-500/30 bg-white/60 dark:bg-black/10 p-2 space-y-1.5">
-      <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between text-[11px] font-semibold text-purple-700 dark:text-purple-300">
+    <div className="rounded-lg border border-white/60 dark:border-white/10 bg-white/60 dark:bg-black/10 p-2 space-y-1.5">
+      <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between text-[11px] font-semibold text-primary dark:text-text-primary-dark">
         <span>
-          🎙️ بصمة الصوت {profile.source_handle ? `(من ${profile.source_handle})` : ''}
+          <Mic size={12} className="inline text-primary dark:text-text-primary-dark" /> بصمة الصوت {profile.source_handle ? `(من ${profile.source_handle})` : ''}
           {pending && <span className="mr-1 text-amber-600"> — غير محفوظة بعد</span>}
           {fidelity?.score != null && <span className="mr-1"> · مطابقة {fidelity.score}%</span>}
           {fidelity?.nawah_score != null && <span className="mr-1"> · نواه {fidelity.nawah_score}/100</span>}
@@ -41,12 +42,12 @@ const VoiceProfileView = ({ profile, pending, fidelity }) => {
         <div className="space-y-2 pt-1">
           {a.voice_summary && <p className="text-[11px] leading-relaxed text-text-primary-light dark:text-text-primary-dark">{a.voice_summary}</p>}
           {profile.nawah_error && (
-            <div className="text-[10px] text-amber-600">⚠️ نواه لم تعمل فبُنيت البصمة بالمحلّل القديم: {profile.nawah_error}</div>
+            <div className="text-[10px] text-amber-600">نواه لم تعمل فبُنيت البصمة بالمحلّل القديم: {profile.nawah_error}</div>
           )}
           {(a.style_guide?.length > 0 || profile.nawah) && (
-            <div className="rounded border border-purple-300/50 dark:border-purple-500/30 p-1.5 space-y-0.5">
+            <div className="rounded border border-white/60 dark:border-white/10 p-1.5 space-y-0.5">
               <div className="text-[11px] font-semibold">
-                🧬 بصمة نواه{a.dialect_family ? ` · ${a.dialect_family}` : ''}{profile.nawah?.model ? ` · ${profile.nawah.model}` : ''}
+                بصمة نواه{a.dialect_family ? ` · ${a.dialect_family}` : ''}{profile.nawah?.model ? ` · ${profile.nawah.model}` : ''}
                 {profile.nawah?.source_count ? ` · ${profile.nawah.source_count} نصاً` : ''}
               </div>
               {(a.style_guide || []).map((g, i) => (
@@ -97,14 +98,14 @@ const VoiceProfileView = ({ profile, pending, fidelity }) => {
             </div>
           )}
           {fidelity?.samples && (
-            <div className="rounded border border-dashed border-purple-400/50 p-1.5 space-y-1">
+            <div className="rounded border border-dashed border-primary/30 p-1.5 space-y-1">
               <div className="text-[11px] font-semibold">اختبار: هكذا سيكتب الوكيل بالهوية الجديدة</div>
               {(fidelity.samples.posts || []).map((p, i) => (
-                <div key={i} className="text-[11px] whitespace-pre-wrap text-text-primary-light dark:text-text-primary-dark">📝 {p}</div>
+                <div key={i} className="text-[11px] whitespace-pre-wrap text-text-primary-light dark:text-text-primary-dark">{p}</div>
               ))}
               {fidelity.samples.reply?.text && (
                 <div className="text-[11px] text-text-primary-light dark:text-text-primary-dark">
-                  💬 على «{(fidelity.samples.reply.to || '').slice(0, 80)}»: <b>{fidelity.samples.reply.text}</b>
+                  على «{(fidelity.samples.reply.to || '').slice(0, 80)}»: <b>{fidelity.samples.reply.text}</b>
                 </div>
               )}
               <div className="flex flex-wrap gap-1">

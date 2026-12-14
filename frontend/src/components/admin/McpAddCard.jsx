@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import axios from 'axios'
 import authHeaders from '../../authHeaders'
+import { PlusCircle } from 'lucide-react'
 
 /**
  * إضافة خادم MCP للنظام — ثلاث طرق، وكل ما يُضاف يصير مدمجاً في النظام ككل:
@@ -11,7 +12,7 @@ import authHeaders from '../../authHeaders'
  */
 const muted = 'text-text-secondary-light dark:text-text-secondary-dark'
 const strong = 'text-text-primary-light dark:text-text-primary-dark'
-const input = 'w-full text-sm px-3 py-2 rounded-lg border border-border-light dark:border-border-dark bg-transparent ' + strong
+const input = 'moj-field w-full text-sm px-3 py-2'
 const label = `block text-xs mb-1 ${muted}`
 
 const parseKV = (text) => Object.fromEntries(
@@ -70,7 +71,7 @@ const McpAddCard = ({ notify, onAdded }) => {
       setSnipInfo({ ...res.data, index: 0 })
       applyForm(res.data.forms[0])
       const f = res.data.forms[0]
-      notify(`✅ تعرّفت على ${DETECTED[res.data.detected] || res.data.detected} — ${res.data.forms.length > 1 ? `${res.data.forms.length} خوادم، ` : ''}راجع الحقول${f.needs_key ? ' وأدخل المفتاح' : ''} ثم «اختبار الاتصال»`, 'success')
+      notify(`تعرّفت على ${DETECTED[res.data.detected] || res.data.detected} — ${res.data.forms.length > 1 ? `${res.data.forms.length} خوادم، ` : ''}راجع الحقول${f.needs_key ? ' وأدخل المفتاح' : ''} ثم «اختبار الاتصال»`, 'success')
     } catch (e) { notify(e?.response?.data?.detail || 'تعذّر قراءة المقتطف', 'error') }
     setBusy('')
   }
@@ -103,7 +104,7 @@ const McpAddCard = ({ notify, onAdded }) => {
       }
       setFound(res.data)
       setAllowed(Object.fromEntries(res.data.tools.map(t => [t.name, true])))
-      notify(`✅ الاتصال ناجح — ${res.data.tools.length} أداة${res.data.server_info?.name ? ` (${res.data.server_info.name})` : ''}`
+      notify(`الاتصال ناجح — ${res.data.tools.length} أداة${res.data.server_info?.name ? ` (${res.data.server_info.name})` : ''}`
         + (res.data.adjusted?.length ? ` — صحّحت الإعداد تلقائياً: ${res.data.adjusted.join('، ')}` : ''), 'success')
     } catch (e) { setFound(null); notify(e?.response?.data?.detail || 'فشل الاتصال', 'error') }
     setBusy('')
@@ -113,7 +114,7 @@ const McpAddCard = ({ notify, onAdded }) => {
     setBusy('save')
     try {
       const res = await axios.post('/api/admin/system/mcps', body(), { headers: authHeaders(), timeout: 90000 })
-      notify(`✅ ثُبّت «${res.data.server.label}» في النظام (${res.data.server.tools.length} أداة) — يتصل به منسّق كل مالك الآن`, 'success')
+      notify(`ثُبّت «${res.data.server.label}» في النظام (${res.data.server.tools.length} أداة) — يتصل به منسّق كل مالك الآن`, 'success')
       setQ(emptyQuick); setFound(null)
       await onAdded()
     } catch (e) { notify(e?.response?.data?.detail || 'فشل الحفظ', 'error') }
@@ -131,7 +132,7 @@ const McpAddCard = ({ notify, onAdded }) => {
       const res = await axios.post('/api/admin/system/mcps/upload', fd, { headers: authHeaders(), timeout: 120000 })
       const ok = res.data.saved.map(s => `${s.label} (${s.tools.length} أداة)`).join('، ')
       const bad = res.data.errors.map(e => `${e.name}: ${e.error}`).join('؛ ')
-      notify(`✅ ثُبّت في النظام: ${ok}${bad ? ` — ⚠️ تعذّر: ${bad}` : ''}`, bad ? 'error' : 'success')
+      notify(`ثُبّت في النظام: ${ok}${bad ? ` — تعذّر: ${bad}` : ''}`, bad ? 'error' : 'success')
       ref.current.value = ''
       setPkg({ name: '', description: '', env: '', coordinator: true, employees: true })
       await onAdded()
@@ -151,11 +152,11 @@ const McpAddCard = ({ notify, onAdded }) => {
   }
 
   const auth = AUTH[q.authMode]
-  const tabs = [['quick', '⚡ إضافة سريعة'], ['package', '🛠️ خادم داخلي أبنيه'], ['config', '📄 ملف إعداد JSON']]
+  const tabs = [['quick', 'إضافة سريعة'], ['package', 'خادم داخلي أبنيه'], ['config', 'ملف إعداد JSON']]
 
   return (
     <div className="bg-card-light dark:bg-card-dark rounded-xl p-5 shadow-sm">
-      <h3 className={`text-lg font-semibold mb-1 ${strong}`}>➕ تثبيت خادم MCP في النظام</h3>
+      <h3 className={`text-lg font-semibold mb-1 ${strong}`}><PlusCircle size={16} className="inline text-primary dark:text-text-primary-dark" /> تثبيت خادم MCP في النظام</h3>
       <p className={`text-xs mb-4 ${muted}`}>
         أي خادم يُضاف هنا يصير <b>مدمجاً في النظام ككل</b> (<code dir="ltr">system/mcps/</code>): يتصل به منسّق كل مالك تلقائياً،
         ويُتاح للموظفين إن فعّلت ذلك. المفاتيح تُحفظ خارج المستودع ولا تُعرض مرة أخرى.
@@ -163,7 +164,7 @@ const McpAddCard = ({ notify, onAdded }) => {
       <div className="flex flex-wrap gap-2 mb-4">
         {tabs.map(([id, text]) => (
           <button key={id} type="button" onClick={() => setMode(id)}
-            className={`text-xs px-3 py-1.5 rounded-full border ${mode === id ? 'bg-primary text-white border-primary' : `border-border-light dark:border-border-dark ${muted}`}`}>
+            className="moj-chip" aria-pressed={mode === id}>
             {text}
           </button>
         ))}
@@ -172,30 +173,30 @@ const McpAddCard = ({ notify, onAdded }) => {
       {mode === 'quick' && (
         <div className="space-y-3">
           <div className="rounded-lg border border-dashed border-primary/40 p-3 space-y-2">
-            <p className={`text-xs ${strong}`}>📋 المزوّد يعطيك طريقة الاتصال كأمر <b>curl</b> أو كود <b>Python</b>؟ الصقه هنا وتُملأ الحقول تلقائياً</p>
+            <p className={`text-xs ${strong}`}>المزوّد يعطيك طريقة الاتصال كأمر <b>curl</b> أو كود <b>Python</b>؟ الصقه هنا وتُملأ الحقول تلقائياً</p>
             <textarea rows={4} dir="ltr" value={snippet} onChange={(e) => setSnippet(e.target.value)}
               placeholder={'curl -X POST https://mcp.example.com/mcp -H "Authorization: Bearer ..."\n— أو —\nasync with streamablehttp_client("https://...", headers={...})\n— أو —\nclaude mcp add --transport http name https://... --header "..."  |  npx -y pkg  |  {"mcpServers": {...}}'}
               className={`${input} font-mono text-xs`} />
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={importSnippet} disabled={busy === 'snippet' || !snippet.trim()}
-                className="text-xs px-3 py-1.5 rounded-lg bg-indigo-600 text-white disabled:opacity-50">
+                className="moj-btn moj-btn-primary moj-btn-sm">
                 {busy === 'snippet' ? 'جارٍ القراءة…' : 'استخراج الإعداد'}
               </button>
               <span className={`text-[11px] ${muted}`}>قراءة فقط — لا يُنفَّذ أي أمر أو كود من المقتطف.</span>
               {snipInfo?.forms?.length > 1 && (
                 <select value={snipInfo.index} onChange={(e) => { const i = Number(e.target.value); setSnipInfo({ ...snipInfo, index: i }); applyForm(snipInfo.forms[i]) }}
-                  className="text-xs px-2 py-1 rounded-lg border border-border-light dark:border-border-dark bg-transparent">
+                  className="moj-field moj-select text-xs px-2 py-1">
                   {snipInfo.forms.map((f, i) => <option key={i} value={i}>{f.name || `خادم ${i + 1}`} ({f.transport})</option>)}
                 </select>
               )}
             </div>
-            {snipInfo?.warnings?.map((w, i) => <p key={i} className="text-[11px] text-amber-600 dark:text-amber-400">⚠️ {w}</p>)}
+            {snipInfo?.warnings?.map((w, i) => <p key={i} className="text-[11px] text-amber-600 dark:text-amber-400">{w}</p>)}
           </div>
           <div className="grid md:grid-cols-2 gap-3">
             <div><span className={label}>الاسم</span>
               <input placeholder="مثال: tavily" value={q.name} onChange={(e) => set({ name: e.target.value })} className={input} /></div>
             <div><span className={label}>نوع الاتصال</span>
-              <select value={q.transport} onChange={(e) => set({ transport: e.target.value, authMode: e.target.value === 'stdio' && q.authMode === 'bearer' ? 'env' : q.authMode })} className={input}>
+              <select value={q.transport} onChange={(e) => set({ transport: e.target.value, authMode: e.target.value === 'stdio' && q.authMode === 'bearer' ? 'env' : q.authMode })} className={`${input} moj-select`}>
                 <option value="http">رابط بعيد (Remote — HTTP / SSE)</option>
                 <option value="stdio">أمر محلي (stdio — npx / python / uvx)</option>
               </select></div>
@@ -220,7 +221,7 @@ const McpAddCard = ({ notify, onAdded }) => {
 
           <div className="grid md:grid-cols-3 gap-3">
             <div><span className={label}>المفتاح يُرسل عبر</span>
-              <select value={q.authMode} onChange={(e) => set({ authMode: e.target.value })} className={input}>
+              <select value={q.authMode} onChange={(e) => set({ authMode: e.target.value })} className={`${input} moj-select`}>
                 {Object.entries(AUTH).filter(([k]) => q.transport === 'stdio' ? k !== 'bearer' && k !== 'header' && k !== 'query' : k !== 'env')
                   .map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </select></div>
@@ -264,7 +265,7 @@ const McpAddCard = ({ notify, onAdded }) => {
               </div>
               <div className="flex items-center gap-2">
                 <span className={`text-xs ${muted}`}>أداة البحث قبل الكتابة للموظفين (اختياري):</span>
-                <select value={research} onChange={(e) => setResearch(e.target.value)} className="text-xs px-2 py-1 rounded-lg border border-border-light dark:border-border-dark bg-transparent">
+                <select value={research} onChange={(e) => setResearch(e.target.value)} className="moj-field moj-select text-xs px-2 py-1">
                   <option value="">—</option>
                   {found.tools.filter(t => allowed[t.name]).map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
                 </select>
@@ -274,11 +275,11 @@ const McpAddCard = ({ notify, onAdded }) => {
 
           <div className="flex gap-2">
             <button type="button" onClick={testConn} disabled={!!busy || !q.name || !(q.url || q.command)}
-              className="px-4 py-2 rounded-lg border border-indigo-400 text-indigo-600 dark:text-indigo-400 text-sm disabled:opacity-50">
+              className="moj-btn moj-btn-secondary moj-btn-sm">
               {busy === 'test' ? 'جارٍ الاتصال…' : 'اختبار الاتصال'}
             </button>
             <button type="button" onClick={save} disabled={!!busy || !q.name || !(q.url || q.command)}
-              className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium disabled:opacity-50">
+              className="moj-btn moj-btn-primary">
               {busy === 'save' ? 'جارٍ التثبيت…' : 'تثبيت في النظام'}
             </button>
           </div>
@@ -303,7 +304,7 @@ const McpAddCard = ({ notify, onAdded }) => {
             <Toggle on={pkg.employees} onChange={(v) => setPkg({ ...pkg, employees: v })} text="متاح للربط بالموظفين الأذكياء" />
             <button type="button" disabled={busy === 'upload'}
               onClick={() => upload(pkgRef, { name: pkg.name, description: pkg.description, env: pkg.env, coordinator: pkg.coordinator, employees: pkg.employees })}
-              className="mr-auto px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium disabled:opacity-50">
+              className="moj-btn moj-btn-primary mr-auto">
               {busy === 'upload' ? 'جارٍ التشغيل والاتصال…' : 'رفع وتثبيت'}
             </button>
           </div>
@@ -318,7 +319,7 @@ const McpAddCard = ({ notify, onAdded }) => {
           <div className="flex flex-wrap items-center gap-3">
             <input ref={cfgRef} type="file" accept=".json" className={`${input} md:w-auto`} />
             <button type="button" disabled={busy === 'upload'} onClick={() => upload(cfgRef, { coordinator: true, employees: true })}
-              className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium disabled:opacity-50">
+              className="moj-btn moj-btn-primary">
               {busy === 'upload' ? 'جارٍ الاتصال…' : 'رفع وتثبيت'}
             </button>
           </div>

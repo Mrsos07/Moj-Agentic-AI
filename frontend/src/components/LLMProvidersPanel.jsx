@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import authHeaders from '../authHeaders'
+import { Cpu } from 'lucide-react'
 
 // قسم «مزوّد النماذج» في الإعدادات: ربط المزوّدين بمفاتيح المستخدم (تُحفظ مشفّرة ولا تُعاد)،
 // واختيار نموذج الشات ونموذج الموظفين بشكل منفصل. بلا اختيار ← إعداد النظام (OpenRouter).
 const card = 'bg-card-light dark:bg-card-dark rounded-xl p-6 shadow-sm'
-const input = 'w-full px-3 py-2 bg-background-light dark:bg-background-dark border border-border-light dark:border-border-dark rounded-lg text-sm text-text-primary-light dark:text-text-primary-dark focus:outline-none focus:ring-2 focus:ring-primary'
+const input = 'moj-field w-full px-3 py-2 text-sm'
 const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50'
 const muted = 'text-xs text-text-secondary-light dark:text-text-secondary-dark'
 
 const PURPOSES = [
-  ['chat', '💬 نموذج الشات', 'المنسّق العام ومحادثاتك مع الموظفين في الشات'],
+  ['chat', 'نموذج الشات', 'المنسّق العام ومحادثاتك مع الموظفين في الشات'],
   ['employee', 'نموذج الموظفين', 'دورات الموظفين الآلية: الكتابة والقرار والتقييم'],
 ]
 
@@ -56,7 +57,7 @@ export default function LLMProvidersPanel() {
       setSel({ chat: { ...res.data.chat }, employee: { ...res.data.employee } })
       setKeys((k) => ({ ...k, [provider]: '' }))
       setModels((m) => { const n = { ...m }; delete n[provider]; return n })
-      if (!remove) { await loadModels(provider); notify('✅ حُفظ المفتاح مشفّراً — اختبره ثم اختر نموذجاً') }
+      if (!remove) { await loadModels(provider); notify('حُفظ المفتاح مشفّراً — اختبره ثم اختر نموذجاً') }
       else notify('حُذف المفتاح، وأي اختيار كان يعتمد عليه رجع لإعداد النظام')
     } catch (e) { notify(errText(e), false) }
     setBusy('')
@@ -67,8 +68,8 @@ export default function LLMProvidersPanel() {
     const model = sel.chat.provider === provider ? sel.chat.model : sel.employee.provider === provider ? sel.employee.model : ''
     try {
       const res = await axios.post(`/api/llm/providers/${provider}/test`, { model }, { headers: authHeaders(), timeout: 90000 })
-      notify(`✅ يعمل — النموذج ${res.data.model} ردّ فعلاً`)
-    } catch (e) { notify(`❌ ${errText(e)}`, false) }
+      notify(`يعمل — النموذج ${res.data.model} ردّ فعلاً`)
+    } catch (e) { notify(`${errText(e)}`, false) }
     await load().catch(() => {})
     setBusy('')
   }
@@ -78,7 +79,7 @@ export default function LLMProvidersPanel() {
     try {
       const res = await axios.put(`/api/llm/selection/${purpose}`, sel[purpose], { headers: authHeaders() })
       setSel((s) => ({ ...s, [purpose]: { provider: res.data.provider, model: res.data.model } }))
-      notify(res.data.provider ? `✅ ${purpose === 'chat' ? 'الشات' : 'الموظفون'}: ${res.data.model}` : '✅ رجع لإعداد النظام (OpenRouter)')
+      notify(res.data.provider ? `${purpose === 'chat' ? 'الشات' : 'الموظفون'}: ${res.data.model}` : 'رجع لإعداد النظام (OpenRouter)')
       await load().catch(() => {})
     } catch (e) { notify(errText(e), false) }
     setBusy('')
@@ -90,7 +91,7 @@ export default function LLMProvidersPanel() {
 
   return (
     <div className={card}>
-      <h2 className="text-xl font-semibold text-text-primary-light dark:text-text-primary-dark mb-1">🧠 مزوّد النماذج</h2>
+      <h2 className="text-xl font-semibold text-text-primary-light dark:text-text-primary-dark mb-1"><Cpu size={16} className="inline text-primary dark:text-text-primary-dark" /> مزوّد النماذج</h2>
       <p className={`${muted} mb-5`}>
         اربط مزوّدك بمفتاحك (يُحفظ مشفّراً ولا يظهر مرة أخرى)، ثم اختر نموذجاً للشات ونموذجاً للموظفين.
         بلا اختيار يُستخدم إعداد النظام (OpenRouter).
@@ -111,7 +112,7 @@ export default function LLMProvidersPanel() {
             <div key={purpose} className="rounded-lg border border-border-light dark:border-border-dark p-4 space-y-2">
               <p className="font-semibold text-sm text-text-primary-light dark:text-text-primary-dark">{title}</p>
               <p className={muted}>{hint}</p>
-              <select value={s.provider} className={input}
+              <select value={s.provider} className={`${input} moj-select`}
                 onChange={(e) => { const p = e.target.value; setSel((x) => ({ ...x, [purpose]: { provider: p, model: '' } })); loadModels(p) }}>
                 <option value="">إعداد النظام (OpenRouter)</option>
                 {connected.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -126,7 +127,7 @@ export default function LLMProvidersPanel() {
                 </>
               )}
               <button type="button" onClick={() => saveSelection(purpose)} disabled={busy === `sel:${purpose}` || (s.provider && !s.model)}
-                className={`${btn} bg-primary hover:bg-secondary text-white`}>
+                className="moj-btn moj-btn-primary moj-btn-sm">
                 {busy === `sel:${purpose}` ? 'جارٍ الحفظ…' : 'حفظ الاختيار'}
               </button>
             </div>
@@ -155,17 +156,17 @@ export default function LLMProvidersPanel() {
                 <input type="password" autoComplete="new-password" dir="ltr" className={input} placeholder={p.has_key ? 'مفتاح جديد لاستبدال المحفوظ' : p.key_hint || 'API key'}
                   value={keys[p.id] || ''} onChange={(e) => setKeys((k) => ({ ...k, [p.id]: e.target.value }))} data-lpignore="true" data-1p-ignore="true" />
                 <button type="button" onClick={() => saveKey(p.id)} disabled={!(keys[p.id] || '').trim() || busy === `key:${p.id}`}
-                  className={`${btn} bg-primary hover:bg-secondary text-white shrink-0`}>حفظ</button>
+                  className="moj-btn moj-btn-primary moj-btn-sm shrink-0">حفظ</button>
               </div>
             )}
             <div className="flex flex-wrap gap-2">
               {p.connected && (
                 <button type="button" onClick={() => test(p.id)} disabled={busy === `test:${p.id}`}
-                  className={`${btn} bg-indigo-600 hover:bg-indigo-700 text-white`}>{busy === `test:${p.id}` ? 'جارٍ الاختبار…' : 'اختبار الاتصال'}</button>
+                  className={`moj-btn moj-btn-primary moj-btn-sm`}>{busy === `test:${p.id}` ? 'جارٍ الاختبار…' : 'اختبار الاتصال'}</button>
               )}
               {p.has_key && (
                 <button type="button" onClick={() => saveKey(p.id, true)} disabled={busy === `key:${p.id}`}
-                  className={`${btn} bg-red-600 hover:bg-red-700 text-white`}>حذف المفتاح</button>
+                  className="moj-btn moj-btn-danger moj-btn-sm">حذف المفتاح</button>
               )}
             </div>
           </div>
