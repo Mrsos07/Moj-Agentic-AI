@@ -5,7 +5,8 @@ digest, decision history from the audit chain, owner isolation; campaign task st
 retry; non-admin usage response exposes limits and own budget only.
 Part B (real browser, isolated): backend on :8123 (api role, temp DB, throw-away keys) + Vite on :3123 → Chromium:
 RTL document, user menu → Approvals drawer (role=dialog, focus moved in, item shown with countdown, reject →
-gone + history «رفضت», Esc closes), Usage drawer (limits visible), execution log campaign steps with link + failure
+gone + history «رفضت», Esc closes), pending-approval gate (a sensitive request waits in a dialog: approve →
+the same request completes, reject → cancelled and not executed, approval from another screen → completes), Usage drawer (limits visible), execution log campaign steps with link + failure
 reason + retry button, and reconnect: backend stopped → composer shows the reconnect notice → backend back → gone.
 """
 from __future__ import annotations
@@ -185,6 +186,48 @@ try:
         # a role locator no longer matches a hidden dialog — read the element itself
         check("Esc closes the drawer",
               page.locator("aside[role='dialog'][aria-label='الموافقات']").get_attribute("aria-hidden") == "true")
+
+        print("B2) a sensitive UI action stays pending, then completes on approval / is cancelled on refusal")
+        convs = [c.post("/api/conversations/ensure", headers=H81, json={"session_id": f"gate-{i}"}).json()["conversation"]["id"]
+                 for i in range(3)]
+        exists = lambda cid: c.get(f"/api/conversations/{cid}", headers=H81).status_code == 200  # noqa: E731
+        start_op = """async (url) => {
+            const src = await (await fetch('/src/approvalGate.js')).text()
+            const { default: axios } = await import(src.match(/from\\s+["'](\\/node_modules\\/\\.vite\\/deps\\/axios\\.js[^"']*)["']/)[1])
+            window.__op = axios.delete(url).then((r) => ({ ok: true, status: r.status }),
+              (e) => ({ ok: false, status: e?.response?.status, rejected: !!e.approvalRejected, detail: e?.response?.data?.detail }))
+        }"""
+        gate = page.get_by_role("dialog", name="عملية معلّقة بانتظار موافقتك")
+        page.evaluate(start_op, f"/api/conversations/{convs[0]}")
+        gate.wait_for(timeout=15000)
+        gate.get_by_text("conversation.delete").wait_for(timeout=10000)
+        check("pending dialog shows the exact action and arguments",
+              str(convs[0]) in gate.locator("pre").inner_text(), gate.inner_text()[:200])
+        check("nothing executed while pending", exists(convs[0]))
+        gate.get_by_role("button", name="موافقة وتنفيذ").click()
+        r = page.evaluate("window.__op")
+        check("approve → the same operation completes (no manual retry)", r.get("ok") and r.get("status") == 200, r)
+        check("the conversation is really deleted", not exists(convs[0]))
+        check("dialog closes after the decision", gate.count() == 0)
+
+        page.evaluate(start_op, f"/api/conversations/{convs[1]}")
+        gate.get_by_role("button", name="رفض").wait_for(timeout=15000)
+        gate.locator("pre").wait_for(timeout=10000)
+        gate.get_by_role("button", name="رفض").click()
+        r = page.evaluate("window.__op")
+        check("reject → the operation is cancelled with a clear reason",
+              not r.get("ok") and r.get("rejected") and "رُفضت" in (r.get("detail") or ""), r)
+        check("rejected operation did not execute", exists(convs[1]))
+        check("no pending request left on the server",
+              c.get("/api/agent-security/approvals/pending", headers=H81).json()["items"] == [])
+
+        page.evaluate(start_op, f"/api/conversations/{convs[2]}")
+        gate.locator("pre").wait_for(timeout=15000)
+        pid = c.get("/api/agent-security/approvals/pending", headers=H81).json()["items"][0]
+        c.post(f"/api/agent-security/approvals/{pid['id']}/approve", headers=H81, json={"digest": pid["digest"]})
+        r = page.evaluate("window.__op")
+        check("approved from another screen → the pending operation completes", r.get("ok"), r)
+        check("…and really executed", not exists(convs[2]))
 
         page.evaluate("window.dispatchEvent(new CustomEvent('mwj:open_usage'))")
         usage = page.get_by_role("dialog", name="الاستخدام والتكلفة")

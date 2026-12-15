@@ -14,30 +14,6 @@ const pwOk = (p) => p.length >= 10 && /[A-Za-z\u0600-\u06FF]/.test(p) && /\d/.te
  * إنشاء حساب بدور (مستخدم/مسؤول/مطوّر — صلاحيات كل دور في تبويب «الصلاحيات»)، وتعيين كلمة مرور جديدة لمستخدم
  * (تُنهي جلساته). كلمة المرور: 10 أحرف على الأقل وتحتوي حرفاً ورقماً — نفس شرط الخادم.
  */
-// بوابة الأمان تطلب موافقة المالك على الأفعال الإدارية الحساسة (رفض افتراضي): نعرض ما سيُنفَّذ بالضبط ونوافق ببصمة
-// الطلب نفسه بعد تأكيد صريح، ثم نعيد المحاولة — لا تجاوز للبوابة.
-async function withApproval(call, headers, notify) {
-  try {
-    return await call()
-  } catch (err) {
-    const detail = err?.response?.data?.detail || ''
-    const id = (detail.match(/[a-f0-9]{32}/) || [])[0]
-    if (!id) throw err
-    const { data } = await axios.get(`/api/agent-security/approvals/${id}`, { headers })
-    const what = JSON.stringify(data.arguments ?? data, null, 2)
-    if (!window.confirm(`هذا الفعل يحتاج موافقتك:
-${data.action}
-${what}
-
-موافقة وتنفيذ؟`)) {
-      notify?.('أُلغي الفعل — لم يُنفَّذ شيء', 'error')
-      return null
-    }
-    await axios.post(`/api/agent-security/approvals/${id}/approve`, { digest: data.digest }, { headers })
-    return await call()
-  }
-}
-
 export default function CreateUserCard({ users = [], headers, onDone, notify }) {
   const [form, setForm] = useState({ email: '', name: '', password: '', role: 'user' })
   const [reset, setReset] = useState({ userId: '', password: '' })
@@ -49,8 +25,7 @@ export default function CreateUserCard({ users = [], headers, onDone, notify }) 
     if (!pwOk(form.password)) return notify?.('كلمة المرور: 10 أحرف على الأقل وتحتوي حرفاً ورقماً', 'error')
     setBusy(true)
     try {
-      const r = await withApproval(() => axios.post('/api/admin/users', form, { headers }), headers, notify)
-      if (!r) return
+      await axios.post('/api/admin/users', form, { headers })
       notify?.(`تم إنشاء الحساب ${form.email}`, 'success')
       setForm({ email: '', name: '', password: '', role: 'user' })
       onDone?.()
@@ -67,9 +42,7 @@ export default function CreateUserCard({ users = [], headers, onDone, notify }) 
     if (!pwOk(reset.password)) return notify?.('كلمة المرور: 10 أحرف على الأقل وتحتوي حرفاً ورقماً', 'error')
     setBusy(true)
     try {
-      const r = await withApproval(() => axios.post(`/api/admin/users/${reset.userId}/password`,
-        { password: reset.password }, { headers }), headers, notify)
-      if (!r) return
+      await axios.post(`/api/admin/users/${reset.userId}/password`, { password: reset.password }, { headers })
       notify?.('تم تعيين كلمة المرور وإنهاء جلسات المستخدم', 'success')
       setReset({ userId: '', password: '' })
     } catch (err) {

@@ -2063,3 +2063,14 @@ independent structural causes — none of them fixable by telling the model to
   - other tools.
   It also states the Riyadh date and time (UTC+3, no DST).
 - Verified live with the real model on the real team (dispatch stubbed, nothing on X): turn 1 «خل كل الوكلاء ينشرون عن اليوم الوطني» → `plan_campaign(dispatch=false)` + table; turn 2 «نعم قم بالنشر» from an employee chat with no history → `plan_campaign(same topic, dispatch=true)`, both employees dispatched under one campaign_id. Tests: sections 7–10 of `verify_coordinator.py`.
+
+## Pending approvals in the UI complete themselves (2026-12-15, owner request)
+- A sensitive HTTP action used to fail with «تتطلب العملية موافقة المالك…» and the owner had to approve, then redo it.
+  `frontend/src/approvalGate.js` (global axios interceptor) now holds any 403 that carries an approval id: `ApprovalGateDialog`
+  (mounted in `App.jsx` for logged-in users) shows the exact action/arguments + expiry; approve → the SAME request is re-sent
+  (same scope, consumes the single-use grant) and the caller sees success; reject → `/reject` deletes the grant and the caller
+  gets `error.approvalRejected` with «رُفضت العملية — لم يُنفَّذ شيء». The dialog polls the grant every 3 s, so approving
+  from the Approvals drawer also completes it, and expiry/refusal elsewhere cancels it. Same id on the retry = stop (no loop).
+- Do NOT add per-component approve-and-retry wrappers (CreateUserCard had one; removed). Backend semantics unchanged.
+- Not covered: chat/orchestrator and agent-cycle approvals (they still say «أرسل معاينة <id>» and run on the next attempt).
+- Test: section B2 of `verify_frontend_ops.py` (real browser: pending → approve completes, reject cancels, approve elsewhere).

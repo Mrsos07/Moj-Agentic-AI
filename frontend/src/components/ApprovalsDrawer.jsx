@@ -61,7 +61,7 @@ export default function ApprovalsDrawer({ open, onClose, onCount }) {
     try {
       if (approve) {
         await axios.post(`/api/agent-security/approvals/${item.id}/approve`, { digest: item.digest }, { headers: authHeaders() })
-        setMessage('تمت الموافقة — سيُنفَّذ الفعل في محاولته التالية.')
+        setMessage('تمت الموافقة — العملية المعلّقة تكتمل الآن.')
       } else {
         await axios.post(`/api/agent-security/approvals/${item.id}/reject`, {}, { headers: authHeaders() })
         setMessage('رُفض الطلب ولن يُنفَّذ.')

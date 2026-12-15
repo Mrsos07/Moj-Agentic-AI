@@ -7,6 +7,7 @@ import Register from './pages/Register'
 import Profile from './pages/Profile'
 import AdminDashboard from './pages/AdminDashboard'
 import LandingPage from './pages/LandingPage'
+import ApprovalGateDialog from './components/ApprovalGateDialog'
 
 function App() {
   const [darkMode, setDarkMode] = useState(false)
@@ -79,6 +80,7 @@ function App() {
   return (
     <Router>
       <div className="min-h-screen bg-background-light dark:bg-background-dark">
+        {user && <ApprovalGateDialog />}
         <Routes>
           <Route
             path="/"
