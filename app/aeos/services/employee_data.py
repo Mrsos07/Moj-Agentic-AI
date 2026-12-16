@@ -206,6 +206,136 @@ def _fetch_top_posts(mcp, cfg) -> str:
     return "\n".join(lines)
 
 
+# ─────────────────────── X Intelligence: هاشتاق / تغريدة / وسائط ───────────────────────
+INTEL_KINDS = ("hashtag", "post", "media")
+_INTEL_LABEL = {"hashtag": "تحليل الهاشتاق", "post": "تحليل التغريدة وسياقها ووسائطها",
+                "media": "التحليل المرئي (صورة/فيديو)"}
+
+
+def request_x_analysis(kind: str, target: str, cfg, user_id: Optional[int]) -> Optional[str]:
+    """تحليل X Intelligence بجلسة الموظف ونموذجه في الخلفية، والتقرير يصل للشات. قراءة فقط."""
+    if kind not in INTEL_KINDS:
+        return None
+    if not (target or "").strip():
+        raise ValueError("حدّد الهاشتاق أو رابط التغريدة/الوسائط (target)")
+    threading.Thread(target=carry(_run_x_analysis), args=(kind, target.strip(), cfg, user_id), daemon=True).start()
+    eta = "قد يستغرق دقيقة إلى دقيقتين (3 بحوث في X)" if kind == "hashtag" else (
+        "قد يستغرق دقيقة أو أكثر إن كان فيه فيديو (لقطات + تفريغ كلام)")
+    return f"🔬 جارِ {_INTEL_LABEL[kind]} «{target.strip()[:80]}» بحساب **@{cfg.account_username}**… {eta}. ⏳"
+
+
+def _intel_context(cfg):
+    from types import SimpleNamespace
+
+    from app.aeos.bootstrap import get_platform
+    from app.aeos.mcp.registry import MCPRegistry
+
+    platform = get_platform()
+    return SimpleNamespace(config=cfg, llm=platform.llm, mcp=platform.container.resolve(MCPRegistry),
+                           scratch={}, budget=None, emit_progress=lambda *a, **k: None)
+
+
+def _run_x_analysis(kind: str, target: str, cfg, user_id: Optional[int]) -> None:
+    from app.aeos.employee import interaction_intel as II
+
+    try:
+        env = II.analyze_now(_intel_context(cfg), kind, target)
+        text = format_x_analysis(kind, target, env, cfg)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("x intelligence analysis '%s' failed", kind)
+        text = f"⚠️ تعذّر {_INTEL_LABEL.get(kind, 'التحليل')}: {exc}"
+    _remember(cfg.id, text[:3000])
+    _push(user_id, text, cfg)
+
+
+def _bullets(items, key=None, n=4) -> List[str]:
+    out = []
+    for it in (items or [])[:n]:
+        v = it.get(key) if key and isinstance(it, dict) else it
+        if v:
+            out.append(f"  • {str(v)[:220]}")
+    return out
+
+
+def format_x_analysis(kind: str, target: str, env: Dict[str, Any], cfg) -> str:
+    """مغلّف الأداة ← رسالة شات مقروءة (مع الحدود والثقة دائماً)."""
+    who = f"@{getattr(cfg, 'account_username', '')}"
+    if not env or not env.get("ok"):
+        err = (env or {}).get("error") or {}
+        return f"⚠️ {who}: تعذّر {_INTEL_LABEL.get(kind, 'التحليل')} — {err.get('message') or 'خطأ غير معروف'}"
+    d = env.get("data") or {}
+    conf = (env.get("confidence") or {}).get("score")
+    lines: List[str] = []
+    if kind == "hashtag":
+        lines.append(f"🔬 **تحليل {d.get('hashtag', target)}** — بحساب {who}")
+        if d.get("status"):
+            lines.append(f"{d['status']}: {d.get('detail', '')}")
+        else:
+            lines.append(f"**القضية:** {d.get('topic_title', '')}\n{d.get('topic_description', '')}")
+            subs = [f"{t.get('title')} ({round(100 * (t.get('share_of_discussion') or 0))}%)"
+                    for t in d.get("sub_topics") or []][:4]
+            if subs:
+                lines += ["**زوايا فرعية:**"] + [f"  • {s}" for s in subs]
+            if d.get("circulating_claims"):
+                lines += ["**ادعاءات متداولة (غير متحقق منها):**"] + _bullets(d["circulating_claims"], "claim")
+            if d.get("frequent_questions"):
+                lines += ["**أسئلة متكررة:**"] + _bullets(d["frequent_questions"], "question", 3)
+            top = [f"{p.get('author', '')}: {str(p.get('text', ''))[:120]}" for p in d.get("top_posts") or []][:3]
+            if top:
+                lines += ["**منشورات ممثِّلة:**"] + [f"  • {t}" for t in top]
+            coord = d.get("coordination_signals") or {}
+            if coord.get("level"):
+                lines.append(f"**مؤشرات النشاط المتشابه:** {coord['level']} — {coord.get('caveat', '')[:160]}")
+        sample = env.get("sample") or {}
+        lines.append(f"_العينة: {sample.get('collected', 0)} منشوراً_")
+    else:
+        post = d.get("post") or {}
+        interp = d.get("interpretation") or {}
+        inter = d.get("interaction") or {}
+        if post:
+            lines.append(f"🔬 **تحليل تغريدة {post.get('author', '')}** — بحساب {who}\n«{str(post.get('text', ''))[:280]}»")
+            if interp.get("llm_used"):
+                lines.append(f"**المقصود:** {interp.get('apparent_meaning', '')}\n**نوع الكلام:** "
+                             f"{interp.get('speech_act', '')}{' — فيه سخرية' if interp.get('is_sarcastic') else ''}"
+                             f" · **النبرة:** {interp.get('tone', '')}")
+            parent = (d.get("context") or {}).get("parent_post")
+            if parent:
+                lines.append(f"**يرد على:** {parent.get('author', '')}: «{str(parent.get('text', ''))[:160]}»")
+        med = d.get("media") if isinstance(d.get("media"), dict) and "images" in d.get("media", {}) else None
+        images = (med or {}).get("images") or ([d] if "description" in d else [])
+        videos = (med or {}).get("videos") or ([d] if "scenes" in d else [])
+        for i, img in enumerate(images, 1):
+            if img.get("vision_used"):
+                lines.append(f"🖼️ **صورة {i}:** {str(img.get('description', ''))[:300]}"
+                             + (f"\n  نص في الصورة: {str(img.get('ocr_text'))[:200]}" if img.get("ocr_text") else ""))
+            elif img.get("status"):
+                lines.append(f"🖼️ صورة {i}: {img['status']}")
+        for v in videos:
+            info = v.get("video_info") or {}
+            lines.append(f"🎬 **فيديو** ({info.get('duration_seconds', '?')} ث): {str(v.get('summary', ''))[:400]}")
+            tr = v.get("transcript") or {}
+            if tr.get("text"):
+                lines.append(f"  🗣️ الكلام ({tr.get('language') or '?'}): «{str(tr['text'])[:350]}»")
+            elif tr.get("note"):
+                lines.append(f"  🗣️ {tr['note']}")
+            lines += [f"  ⏱️ {m.get('timestamp')}: {str(m.get('event', ''))[:140]}" for m in (v.get("key_moments") or [])[:4]]
+        for e in (med or {}).get("errors") or []:
+            lines.append(f"⚠️ وسائط: {e.get('error', '')}")
+        claims = d.get("claims_to_verify") or d.get("claims") or []
+        if claims:
+            lines += ["**ادعاءات تحتاج تحققاً:**"] + _bullets(claims, "claim" if isinstance(claims[0], dict) else None)
+        if inter.get("points_needing_response"):
+            lines += ["**نقاط تستحق الرد:**"] + _bullets(inter["points_needing_response"], n=3)
+        if inter.get("cautions"):
+            lines += ["**تنبيهات عند التفاعل:**"] + _bullets(inter["cautions"], n=3)
+        if inter and not inter.get("ready_for_reply") and inter.get("not_ready_reason"):
+            lines.append(f"⛔ غير جاهز للرد: {inter['not_ready_reason']}")
+    lim = [str(x) for x in (env.get("limitations") or [])][:3]
+    lines.append(f"\n_الثقة: {conf if conf is not None else '—'} · " + " · ".join(lim)[:400] + "_")
+    lines.append("💬 تقدر تقول «اكتب رداً على أساس هذا التحليل» أو «انشر عن القضية الأساسية».")
+    return "\n".join(lines)
+
+
 # ─────────────────────── cross-source analysis ───────────────────────
 def request_analysis(cfg, user_id: Optional[int]) -> str:
     """يبحث ويحلّل عبر كل المصادر (أخبار/ترند/تايم لاين/أهم بوستات) ثم يستنتج

@@ -694,10 +694,12 @@ def _generate_quality_post(brief: str, context: "ExecutionContext",
 def _research_brief(brief: str, params: Dict[str, Any], context: "ExecutionContext"):
     """مسار البحث الموحّد لكل منشور/ثريد: موجز موثّق حديث يُعاد استخدامه، وإلا بحث واحد.
     خبر بلا دليل كافٍ (``require_evidence``) ⇒ (الموجز، سبب التأجيل) بدل الكتابة بلا مصدر."""
-    from ..employee import research
+    from ..employee import interaction_intel, research
 
     query = params.get("research_query", "")
     brief = research.augment_brief(brief, query, context, evidence=params.get("research_evidence"))
+    # منشور داخل هاشتاق: تحليل X Intelligence للهاشتاق (حُلّل في مرحلة الحارس قبل التنفيذ)
+    brief += interaction_intel.hashtag_block(context, params)
     last = (context.scratch.get("research_log") or [{}])[-1]
     if query and params.get("require_evidence") and not last.get("items"):
         return brief, f"أُجّل: لا دليل كافٍ لموضوع «{str(query)[:60]}» — لن أكتب خبراً بلا مصدر"

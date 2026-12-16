@@ -350,6 +350,12 @@
      ─ خادم الهوية (5990) يعمل بمفتاح OpenRouter نفسه؛ بلا OPENROUTER_API_KEY لا يُشغَّل (رسالة في السجل:
        «لا مفتاح OpenRouter للنظام»). أضف المفتاح في .env ثم: docker compose up -d backend
 
+   ◆ تحليل الفيديو/الهاشتاق (X Intelligence) بطيء أو لا يفرّغ الكلام
+     ─ أول تحليل فيديو يُنزّل نموذج تفريغ الكلام (faster-whisper «small» ≈ 480MB) إلى data/hf_cache داخل حجم
+       moj_data — مرة واحدة فقط. التفريغ على المعالج (~1.5GB ذاكرة أثناءه)، فيديو واحد في الدورة وأول 180 ثانية.
+     ─ للتخفيف: X_INTEL_STT_MODEL=base (أسرع وأقل دقة) أو XI_STT_PROVIDER=none (لقطات بلا كلام) في .env
+       ثم docker compose up -d backend worker. الإطفاء الكامل: AEOS_INTERACTION_INTEL=0.
+
    ◆ نفاد الذاكرة / بطء
      ─ free -h  و  docker stats   — قلّل عدد الموظفين النشطين معاً أو كبّر الخادم (٨GB موصى به).
 

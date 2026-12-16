@@ -24,6 +24,7 @@ os.environ["XI_DB_PATH"] = str(TMP / "xi.db")
 os.environ["XI_MEDIA_DIR"] = str(TMP / "media")
 os.environ["XI_FILE_DATA_DIR"] = str(TMP / "import")
 os.environ.pop("AEOS_INTERACTION_INTEL", None)
+os.environ["XI_STT_PROVIDER"] = "none"      # لا تنزيل نموذج تفريغ في الاختبار المعزول (التفريغ الحي: §12)
 
 FAILED: list = []
 
@@ -314,6 +315,219 @@ check("قدرة الاقتباس ترسل الفهم داخل موجّه الت�
 src = (ROOT / "app" / "aeos" / "capabilities" / "handlers.py").read_text(encoding="utf-8")
 check("قدرة الرد تستخدم الكتلة نفسها", "interaction_intel.prompt_block(context, tweet_url)" in src.split(
     "class ReplyToUserCapability")[1].split("class RetweetCapability")[0])
+
+# ═════════════════════════ 8) read_tweet ═════════════════════════
+print("8) قارئ X: read_tweet من استجابة TweetDetail (نص كامل، أب، ردود، فيديو mp4)")
+from app.core.system_loader import mcp_module  # noqa: E402
+
+PX = mcp_module("playwright_x", "server.py")
+
+
+def gql(rid, text, handle, reply_to="", media=None, note=None, quoted=None, wrap=False):
+    r = {"rest_id": rid, "core": {"user_results": {"result": {"core": {"screen_name": handle, "name": handle.title()}}}},
+         "legacy": {"full_text": text, "favorite_count": 40, "retweet_count": 5, "reply_count": 3, "quote_count": 1,
+                    "created_at": "Wed Dec 16 08:00:00 +0000 2026", "in_reply_to_status_id_str": reply_to,
+                    "extended_entities": {"media": media or []},
+                    "entities": {"urls": [{"expanded_url": "https://example.com/r"}]}},
+         "views": {"count": "1200"}}
+    if note:
+        r["note_tweet"] = {"note_tweet_results": {"result": {"text": note}}}
+    if quoted:
+        r["quoted_status_result"] = {"result": quoted}
+    return {"__typename": "TweetWithVisibilityResults", "tweet": r} if wrap else r
+
+
+video = {"type": "video", "media_url_https": "https://pbs.twimg.com/thumb.jpg",
+         "video_info": {"duration_millis": 42000, "variants": [
+             {"content_type": "application/x-mpegURL", "url": "https://video.twimg.com/a.m3u8"},
+             {"content_type": "video/mp4", "bitrate": 256000, "url": "https://video.twimg.com/low.mp4"},
+             {"content_type": "video/mp4", "bitrate": 832000, "url": "https://video.twimg.com/mid.mp4"},
+             {"content_type": "video/mp4", "bitrate": 2176000, "url": "https://video.twimg.com/high.mp4"}]}}
+payload = {"data": {"threaded_conversation_with_injections_v2": {"instructions": [{"entries": [
+    {"content": {"itemContent": {"tweet_results": {"result": gql("100", "الأصل", "orig")}}}},
+    {"content": {"itemContent": {"tweet_results": {"result": gql(
+        "200", "مختصر", "author", reply_to="100", media=[video], note="النص الكامل الطويل للتغريدة",
+        quoted=gql("300", "مقتبس", "q"), wrap=True)}}}},
+    {"content": {"items": [{"item": {"itemContent": {"tweet_results": {"result": gql("201", "رد أول", "r1", reply_to="200")}}}}]}},
+]}]}}}
+pt = PX.parse_tweet_detail([payload], "200")
+t0 = pt["tweet"]
+check("التغريدة: النص الكامل (note_tweet) والحساب والعدّادات والروابط", t0 and t0["text"] == "النص الكامل الطويل للتغريدة"
+      and t0["handle"] == "@author" and t0["likes"] == 40 and t0["views"] == 1200 and t0["urls"] == ["https://example.com/r"], t0)
+check("الفيديو: أعلى نسخة mp4 ≤ 1Mbps (لا m3u8 ولا الأعلى جودة)", t0["media"][0]["url"].endswith("mid.mp4")
+      and t0["media"][0]["duration_ms"] == 42000, t0["media"])
+check("الأب والردود والمقتبس منفصلة", pt["parent"]["id"] == "100" and [r["id"] for r in pt["replies"]] == ["201"]
+      and t0["quoted"]["id"] == "300" and all(x["id"] != "300" for x in pt["thread"]), pt)
+check("منشور غير موجود في الاستجابة ⇒ لا شيء", PX.parse_tweet_detail([payload], "999")["tweet"] is None)
+check("read_tweet مسجّلة في القارئ وعقد وسائطها في البوابة", "read_tweet" in PX.PlaywrightXMCP._TOOLS
+      and "read_tweet" in __import__("app.aeos.security.builtin", fromlist=["FIELDS"]).FIELDS["playwright_x"])
+r_bad = PX.PlaywrightXMCP().call(__import__("app.aeos.mcp.base", fromlist=["MCPRequest"]).MCPRequest(
+    "e", "read_tweet", {"url": "https://evil.example/status/1"}, {"cookie_label": "nobody"}))
+check("رابط غير x.com ⇒ مرفوض قبل فتح أي متصفح", not r_bad.success)
+
+# ═════════════════════════ 9) القراءة الكاملة وحصة الفيديو ═════════════════════════
+print("9) مزوّد موج: قراءة كاملة عند الحاجة وفيديو واحد لكل دورة")
+reads = []
+prov2 = II.AeosProvider({}, reader=lambda url: reads.append(url) or PX.parse_tweet_detail([payload], "200"),
+                        full_ids=["200"], video_quota=1)
+p200 = asyncio.run(prov2.get_post("200"))
+conv200 = asyncio.run(prov2.get_conversation(p200))
+check("المنشور يُقرأ كاملاً مرة واحدة مع الفيديو والأب والردود", reads == ["https://x.com/i/status/200"]
+      and p200.media[0].type == "video" and p200.media[0].url.endswith("mid.mp4") and p200.kind == "quote"
+      and p200.referenced_text == "مقتبس" and {c.id for c in conv200} == {"100", "201"})
+asyncio.run(prov2.get_post("200"))
+check("القراءة الثانية لنفس المنشور من الذاكرة", len(reads) == 1)
+prov3 = II.AeosProvider({}, reader=lambda url: PX.parse_tweet_detail([payload], "200"), full_ids=["200"], video_quota=0)
+p3 = asyncio.run(prov3.get_post("200"))
+check("حصة الفيديو مستنفدة ⇒ الفيديو يبقى «وسائط غير محلَّلة» لا يُحذف", p3.media and p3.media[0].url == ""
+      and any("حصة الفيديو" in n for n in prov3.notes))
+
+# ═════════════════════════ 10) الهاشتاق ═════════════════════════
+print("10) تحليل الهاشتاق: 3 بحوث بحساب الموظف قبل النشر داخل الترند")
+from datetime import datetime as _dtm, timedelta as _td, timezone as _tz  # noqa: E402
+
+now = _dtm.now(_tz.utc)
+topics = ["أسعار الوقود ترتفع مجدداً والمواطن يدفع الثمن في محطات البنزين",
+          "قرار رفع أسعار البنزين يحتاج مراجعة عاجلة من وزارة الطاقة",
+          "محطات الوقود مزدحمة بعد إعلان الأسعار الجديدة للبنزين والديزل",
+          "الحكومة تبرر رفع أسعار الوقود بارتفاع التكلفة العالمية للنفط",
+          "تأثير أسعار الوقود على أسعار النقل والسلع الغذائية في السوق",
+          "مقارنة أسعار البنزين في دول الخليج بعد القرار الأخير",
+          "هل سيستمر ارتفاع أسعار الوقود حتى نهاية العام؟",
+          "أصحاب سيارات الأجرة يطالبون بتعويض بعد رفع أسعار الوقود"]
+searches = []
+
+
+def fake_search(q, mode, limit):
+    searches.append((q, mode))
+    base = len(searches) * 100
+    return [{"url": f"https://x.com/u{base + i}/status/{9000 + base + i}", "text": f"{t} #الوقود",
+             "handle": f"@u{base + i}", "created_at": (now - _td(hours=i + len(searches))).isoformat()}
+            for i, t in enumerate(topics)]
+
+
+prov4 = II.AeosProvider({}, searcher=fake_search)
+got = asyncio.run(prov4.search_posts("#الوقود", 120, now - _td(days=3), now))
+check("3 بحوث: الأحدث والأبرز وشريحة أقدم (until)", [m for _, m in searches] == ["live", "top", "live"]
+      and "until:" in searches[2][0] and len(got) == 24, searches)
+hl = FakeLLM()
+pub = SimpleNamespace(action=ProposedAction(capability="publish_content", params={
+    "brief": "شارك في الترند", "hashtag": "#الوقود", "trend": "#الوقود"}), to_dict=lambda: {}, explanation="")
+hc = ctx(hl, {"decisions": [pub]}, rules={"interaction_intel_vision": False})
+hc.mcp = SimpleNamespace(call=lambda req: __import__("app.aeos.mcp.base", fromlist=["MCPResponse"]).MCPResponse.ok(
+    tweets=fake_search(req.params["query"], req.params.get("mode"), req.params.get("limit"))))
+searches.clear()
+hrep = II.prepare(hc)
+hi = hc.scratch["hashtag_intel"].get("#الوقود")
+check("نشر داخل هاشتاق ⇒ تحليله قبل التنفيذ بـ 3 بحوث", hi and hrep["hashtags"] == 1 and len(searches) == 3
+      and hi["topic_title"] and hi["sample"], (hrep, hi))
+blk = II.hashtag_block(hc, pub.action.params)
+check("كتلة الهاشتاق تدخل موجّه المنشور (بيانات لا أوامر)", "القضية الأساسية في #الوقود" in blk and "<<<" in blk, blk)
+from app.aeos.capabilities.handlers import _research_brief  # noqa: E402
+
+hc.scratch["research_log"] = []
+rb, _ = _research_brief("شارك في الترند", pub.action.params, hc)
+check("مسار البحث الموحّد للمنشور يحمل تحليل الهاشتاق", "القضية الأساسية في #الوقود" in rb)
+searches.clear()
+hc2 = ctx(hl, {"decisions": [pub]}, rules={"interaction_intel_vision": False})
+hc2.mcp = hc.mcp
+check("نفس الهاشتاق لاحقاً ⇒ من الذاكرة بلا بحث", II.prepare(hc2)["cached"] == 1 and not searches)
+gctx = SimpleNamespace(scratch={"hashtag_intel": {"#حملة": {**hi, "hashtag": "#حملة", "coordination_level": "مرتفع"}}})
+pub2 = ProposedAction(capability="publish_content", params={"hashtag": "#حملة"})
+check("مؤشرات نشاط متشابه مرتفعة ⇒ الحارس يرفض الانخراط", "حملة منسّقة" in II.guard_reason(gctx, pub2))
+check("ملخص الهاشتاق يدخل تدقيق النموذج", "تحليل الهاشتاق" in II.guard_note(gctx, pub2))
+dpub = SimpleNamespace(action=ProposedAction(capability="publish_content", params={
+    "hashtag": "#الوقود", "owner_directed": True}))
+check("نشر بأمر المالك لا يُحلَّل هاشتاقه تلقائياً (أمره هو المرجع)", II._hashtag_targets([dpub]) == [])
+
+# ═════════════════════════ 11) الفيديو (PyAV) ═════════════════════════
+print("11) الفيديو: فك بـ PyAV بلا ffmpeg CLI، لقطات + مسار صوتي")
+import numpy as _np  # noqa: E402
+
+import av as _av  # noqa: E402
+
+from app.x_intelligence.analysis import media as XMD  # noqa: E402
+
+vid = TMP / "clip.mp4"
+with _av.open(str(vid), "w") as out:
+    vs = out.add_stream("mpeg4", rate=10)
+    vs.width, vs.height, vs.pix_fmt = 160, 120, "yuv420p"
+    aus = out.add_stream("aac", rate=16000)
+    aus.layout = "mono"
+    for i in range(40):
+        fr = _av.VideoFrame.from_ndarray(_np.full((120, 160, 3), i * 6, dtype=_np.uint8), format="rgb24")
+        for pkt in vs.encode(fr):
+            out.mux(pkt)
+    tone = (_np.sin(_np.arange(16000 * 4) * 2 * _np.pi * 440 / 16000) * 8000).astype(_np.int16).reshape(1, -1)
+    for k in range(0, tone.shape[1], 1024):
+        af = _av.AudioFrame.from_ndarray(tone[:, k:k + 1024], format="s16", layout="mono")
+        af.sample_rate = 16000
+        for pkt in aus.encode(af):
+            out.mux(pkt)
+    for s in (vs, aus):
+        for pkt in s.encode():
+            out.mux(pkt)
+info = XMD._av_probe(vid)
+frames = XMD._av_frames(vid, info["duration_seconds"], 4, TMP)
+audio = XMD._av_audio(vid, 2.0)
+check("PyAV: المدة والأبعاد والصوت", 3.5 <= info["duration_seconds"] <= 4.5 and info["width"] == 160 and info["has_audio"], info)
+check("PyAV: 4 لقطات JPEG موزعة زمنياً", len(frames) == 4 and all(b[:2] == b"\xff\xd8" for _, b in frames)
+      and frames[0][0] < frames[-1][0], [t for t, _ in frames])
+check("PyAV: المسار الصوتي 16kHz مقصوص على الحد الأقصى", audio is not None and len(audio) == 32000)
+
+vision_frames = []
+GW.chat = lambda ep, messages, **kw: vision_frames.append(kw.get("task")) or GW.Result(
+    text=json.dumps({"scene": "شخص يتحدث أمام لوحة أسعار الوقود", "on_screen_text": "البنزين 2.33"}, ensure_ascii=False))
+II.AeosBackend.__init__ = _with_vision
+try:
+    from app.x_intelligence.ai.llm import use_backend  # noqa: E402
+
+    vb = II.AeosBackend(ctx(FakeLLM(), {}))
+    XMD.set_transport(httpx.MockTransport(lambda req: httpx.Response(200, content=vid.read_bytes(),
+                                                                       headers={"content-type": "video/mp4"})))
+
+    async def _vid():
+        with use_backend(vb):
+            return await XMD.analyze_post_video("https://video.twimg.com/ext/clip.mp4", "منشور", max_frames=3, save=False)
+    venv = asyncio.run(_vid())
+    vd = venv["data"]
+    check("تحليل الفيديو الكامل: لقطات عبر رؤية موج + وصف المشاهد", vd["vision_used"] and len(vd["scenes"]) == 3
+          and vision_frames.count("x_intel_vision") == 3 and "لوحة أسعار" in vd["scenes"][0]["scene"], vd["scenes"][:1])
+    check("التفريغ المعطّل يُذكر في حدود التحليل (لا ادعاء كلام)", not vd["transcript"]["available"]
+          and any("لم يُفرَّغ" in u for u in vd["uncertainties"]))
+finally:
+    GW.chat, II.AeosBackend.__init__ = _orig_chat, _orig_resolve
+    XMD.set_transport(None)
+
+# ═════════════════════════ 12) الشات ═════════════════════════
+print("12) بطلب المالك من الشات: employee_data بأنواع hashtag/post/media")
+from app.aeos.services import employee_data as ED  # noqa: E402
+from app.aeos.services import orchestrator as ORC  # noqa: E402
+
+spec = next(t["function"] for t in ORC.TOOLS if t["function"]["name"] == "employee_data")
+check("أداة الشات تقبل hashtag/post/media مع target (للمنسّق والموظف)",
+      {"hashtag", "post", "media"} <= set(spec["parameters"]["properties"]["kind"]["enum"])
+      and "target" in spec["parameters"]["properties"] and "employee_data" in ORC.EMPLOYEE_TOOL_NAMES)
+check("نوع غير معروف ⇒ لا تحليل", ED.request_x_analysis("other", "x", SimpleNamespace(account_username="a"), 1) is None)
+try:
+    ED.request_x_analysis("hashtag", "  ", SimpleNamespace(account_username="a"), 1)
+    check("بلا هدف ⇒ خطأ واضح", False)
+except ValueError:
+    check("بلا هدف ⇒ خطأ واضح", True)
+cfgA = SimpleNamespace(account_username="acc")
+hmsg = ED.format_x_analysis("hashtag", "#الوقود", {"ok": True, "data": {
+    "hashtag": "#الوقود", "topic_title": "رفع أسعار الوقود", "topic_description": "نقاش حول القرار",
+    "sub_topics": [{"title": "النقل", "share_of_discussion": 0.3}], "circulating_claims": [{"claim": "ارتفاع 20%"}],
+    "frequent_questions": [{"question": "هل مؤقت؟"}], "top_posts": [{"author": "@u", "text": "نص"}],
+    "coordination_signals": {"level": "منخفض", "caveat": "لا تثبت تنسيقاً"}},
+    "sample": {"collected": 24}, "confidence": {"score": 0.6}, "limitations": ["عينة فقط"]}, cfgA)
+check("تقرير الهاشتاق في الشات: القضية والزوايا والادعاءات والأسئلة والمؤشرات والعينة والثقة والحدود",
+      all(s in hmsg for s in ("رفع أسعار الوقود", "النقل (30%)", "ارتفاع 20%", "هل مؤقت؟", "منخفض", "24 منشوراً",
+                              "0.6", "عينة فقط")), hmsg)
+vmsg = ED.format_x_analysis("media", "u", venv, cfgA)
+check("تقرير الفيديو في الشات: الملخص والمدة وسبب غياب التفريغ", "🎬" in vmsg and "ث)" in vmsg and "🗣️" in vmsg, vmsg)
+emsg = ED.format_x_analysis("post", "u", {"ok": False, "error": {"message": "المنشور غير موجود"}}, cfgA)
+check("الخطأ يصل للمالك بوضوح", "المنشور غير موجود" in emsg)
 
 print()
 if FAILED:

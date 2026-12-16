@@ -538,6 +538,88 @@ def _with_metrics(item: Dict[str, Any]) -> Dict[str, Any]:
     return t
 
 
+# ─────────────────────── read_tweet: منشور واحد بسياقه ووسائطه ───────────────────────
+# X يحمّل صفحة التغريدة من استجابة GraphQL «TweetDetail». قراءتها (لا الـDOM) تعطي النص الكامل والعدّادات
+# والمنشور الأب والردود، وروابط mp4 الفعلية للفيديو (video_info.variants) — الـDOM لا يعرض إلا blob:.
+_STATUS_ID = re.compile(r"/status(?:es)?/(\d+)")
+#: أقصى معدّل بت لنسخة الفيديو المختارة (حجم معقول للتحليل: لقطات + كلام لا جودة عرض)
+_VIDEO_MAX_BITRATE = 1_000_000
+
+
+def _tweet_results(obj):
+    """كل كائنات التغريدات (rest_id + legacy.full_text) أينما كانت في الاستجابة — يتحمّل تغيّر بنية X."""
+    if isinstance(obj, dict):
+        if obj.get("__typename") == "TweetWithVisibilityResults" and isinstance(obj.get("tweet"), dict):
+            yield from _tweet_results(obj["tweet"])
+            return
+        if obj.get("rest_id") and isinstance(obj.get("legacy"), dict) and "full_text" in obj["legacy"]:
+            yield obj
+        for v in obj.values():
+            yield from _tweet_results(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _tweet_results(v)
+
+
+def _best_video(info: Dict[str, Any]) -> str:
+    mp4 = [v for v in (info or {}).get("variants") or []
+           if v.get("content_type") == "video/mp4" and v.get("url")]
+    if not mp4:
+        return ""
+    fit = [v for v in mp4 if int(v.get("bitrate") or 0) <= _VIDEO_MAX_BITRATE]
+    pick = max(fit, key=lambda v: int(v.get("bitrate") or 0)) if fit else min(mp4, key=lambda v: int(v.get("bitrate") or 0))
+    return pick["url"]
+
+
+def tweet_from_result(r: Dict[str, Any]) -> Dict[str, Any]:
+    leg = r.get("legacy") or {}
+    user = (((r.get("core") or {}).get("user_results") or {}).get("result") or {})
+    handle = ((user.get("core") or {}).get("screen_name") or (user.get("legacy") or {}).get("screen_name") or "")
+    name = ((user.get("core") or {}).get("name") or (user.get("legacy") or {}).get("name") or "")
+    note = (((r.get("note_tweet") or {}).get("note_tweet_results") or {}).get("result") or {}).get("text")
+    media = []
+    for m in ((leg.get("extended_entities") or {}).get("media") or (leg.get("entities") or {}).get("media") or []):
+        kind = m.get("type") or "photo"
+        if kind == "photo":
+            media.append({"type": "photo", "url": m.get("media_url_https") or ""})
+        else:
+            info = m.get("video_info") or {}
+            media.append({"type": kind, "url": _best_video(info), "preview_url": m.get("media_url_https") or "",
+                          "duration_ms": info.get("duration_millis")})
+    urls = [u.get("expanded_url") for u in (leg.get("entities") or {}).get("urls") or [] if u.get("expanded_url")]
+    quoted = (r.get("quoted_status_result") or {}).get("result")
+    quoted = next(_tweet_results(quoted), None) if quoted else None
+    rid = str(r.get("rest_id"))
+    return {
+        "id": rid, "url": f"https://x.com/{handle or 'i'}/status/{rid}", "handle": f"@{handle}" if handle else "",
+        "author": name, "text": note or leg.get("full_text") or "", "created_at": leg.get("created_at") or "",
+        "likes": int(leg.get("favorite_count") or 0), "reposts": int(leg.get("retweet_count") or 0),
+        "replies": int(leg.get("reply_count") or 0), "quotes": int(leg.get("quote_count") or 0),
+        "views": int(((r.get("views") or {}).get("count")) or 0) or None, "lang": leg.get("lang") or "",
+        "media": media, "urls": urls, "in_reply_to_id": str(leg.get("in_reply_to_status_id_str") or ""),
+        "quoted": tweet_from_result(quoted) if quoted else None,
+    }
+
+
+def parse_tweet_detail(payloads: List[Any], focal_id: str, replies_limit: int = 10) -> Dict[str, Any]:
+    """الاستجابات الخام ← {tweet, parent, replies, thread}. دالة نقية (تُختبر بلا متصفح)."""
+    seen: Dict[str, Dict[str, Any]] = {}
+    for p in payloads:
+        for r in _tweet_results(p):
+            seen.setdefault(str(r["rest_id"]), r)
+    focal = seen.get(str(focal_id))
+    if not focal:
+        return {"tweet": None, "parent": None, "replies": [], "thread": []}
+    tweet = tweet_from_result(focal)
+    parent = seen.get(tweet["in_reply_to_id"]) if tweet["in_reply_to_id"] else None
+    others = [tweet_from_result(r) for k, r in seen.items() if k != str(focal_id)
+              and (not tweet["quoted"] or k != tweet["quoted"]["id"])]
+    replies = [t for t in others if t["in_reply_to_id"] == tweet["id"]]
+    thread = [t for t in others if t not in replies and (not parent or t["id"] != str(parent["rest_id"]))]
+    return {"tweet": tweet, "parent": tweet_from_result(parent) if parent else None,
+            "replies": replies[:replies_limit], "thread": thread[:10]}
+
+
 class PlaywrightXMCP(IMCPServer):
     """Authenticated (cookie-based) X timeline reader via Playwright."""
 
@@ -545,7 +627,7 @@ class PlaywrightXMCP(IMCPServer):
 
     _TOOLS = ["read_timeline", "read_trends", "search_tweets", "read_top_posts",
               "read_notifications", "read_user_profile", "read_my_posts",
-              "read_account_profile"]
+              "read_account_profile", "read_tweet"]
 
     #: Mentions tab — the replies/mentions directed at THIS account
     _MENTIONS_URL = "https://x.com/notifications/mentions"
@@ -646,6 +728,17 @@ class PlaywrightXMCP(IMCPServer):
                 )
                 return MCPResponse.ok(account=label, **profile)
 
+            if tool == "read_tweet":
+                url = (p.get("url") or "").strip()
+                m = _STATUS_ID.search(url)
+                if not m or not re.match(r"^https://(x|twitter)\.com/", url):
+                    return MCPResponse.fail("url must be an x.com status link")
+                out = self._read_tweet(str(cookie_file), url, m.group(1), headless=headless,
+                                       replies_limit=int(p.get("replies_limit", 10) or 10))
+                if not out.get("tweet"):
+                    return MCPResponse.fail("tweet not found or not visible to this account")
+                return MCPResponse.ok(account=label, **out)
+
             if tool == "search_tweets":
                 query = (p.get("query") or "").strip()
                 if not query:
@@ -714,6 +807,54 @@ class PlaywrightXMCP(IMCPServer):
                 browser.close()
 
         return list(seen.values())[:limit]
+
+    @_failover
+    def _read_tweet(self, storage_state_path: str, url: str, focal_id: str, headless: bool,
+                    replies_limit: int = 10) -> Dict[str, Any]:
+        """منشور واحد بحساب الموظف: استجابات TweetDetail (نص كامل، أب، ردود، روابط فيديو mp4)،
+        وإن لم تُلتقط فبطاقات الصفحة نفسها (بلا فيديو)."""
+        from app.x.modules.x_actions import _launch_browser
+
+        payloads: List[Any] = []
+
+        def on_response(resp):
+            if "TweetDetail" in resp.url and resp.status == 200:
+                try:
+                    payloads.append(resp.json())
+                except Exception:  # noqa: BLE001 - استجابة غير JSON: تُتجاهل
+                    pass
+
+        with _browser_guard(), _sync_playwright() as pw:
+            browser = _launch_browser(pw, headless=headless)
+            context = _new_context(browser, storage_state_path, viewport={"width": 1280, "height": 900})
+            page = context.new_page()
+            page.set_default_timeout(60_000)
+            page.on("response", on_response)
+            try:
+                _goto(page, url, wait_until="domcontentloaded")
+                _guard_captcha(page)
+                _wait_cards(page, 'article[data-testid="tweet"]', 30_000)
+                page.wait_for_timeout(1500)
+                if replies_limit:
+                    page.mouse.wheel(0, 2400)
+                    page.wait_for_timeout(1500)
+                out = parse_tweet_detail(payloads, focal_id, replies_limit)
+                if not out["tweet"]:
+                    cards = [_with_metrics(c) for c in (page.evaluate(_CELLS_JS) or []) if not c.get("sep")]
+                    idx = next((i for i, c in enumerate(cards) if _STATUS_ID.search(c.get("url") or "")
+                                and _STATUS_ID.search(c["url"]).group(1) == focal_id), None)
+                    if idx is not None:
+                        main = {k: v for k, v in cards[idx].items() if k != "reply_to"}
+                        main["media"] = [{"type": "photo", "url": main["media"]}] if main.get("media") else []
+                        main["id"] = focal_id
+                        parent = cards[idx - 1] if idx > 0 and cards[idx].get("reply_to") else None
+                        out = {"tweet": main, "parent": parent, "replies": cards[idx + 1: idx + 1 + replies_limit],
+                               "thread": [], "source": "dom"}
+                out.setdefault("source", "graphql")
+            finally:
+                context.close()
+                browser.close()
+        return out
 
     @_failover
     def _read_top_posts(self, storage_state_path: str, limit: int, headless: bool) -> List[Dict[str, Any]]:

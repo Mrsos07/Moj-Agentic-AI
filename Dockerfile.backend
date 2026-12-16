@@ -16,8 +16,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # أدوات البناء لمكتبات بايثون ذات الامتدادات + curl لفحص الصحة + tini لإنهاء العمليات الفرعية بنظافة
 # + nodejs (≥20، من مستودع Debian): خادما نواه (الاستنساخ والتوجيه الإعلامي) MCP عبر stdio يُشغَّلان بـ
 #   «node <ملف .mjs مجمّع>» — بدونه في الإنتاج: «Node.js غير مثبّت» (قيس 2026-11-16)
+# + libgomp1: OpenMP لـ ctranslate2 (تفريغ كلام الفيديو، faster-whisper) وscikit-learn (تحليل الهاشتاق).
+#   فك الفيديو نفسه بـ PyAV (مكتبات FFmpeg مضمّنة في الحزمة) — لا حاجة لـ ffmpeg من النظام.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential curl ca-certificates tini tzdata lsof fonts-noto-core fonts-noto-color-emoji nodejs \
+        libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -41,10 +44,12 @@ RUN useradd --create-home --uid 1000 moj \
     && chown -R moj:moj /app && chmod -R u+w /app
 USER moj
 
+# HF_HOME: نموذج تفريغ الكلام (faster-whisper small ~480MB) يُنزَّل أول مرة إلى حجم moj_data فيبقى بعد إعادة البناء
 ENV RELOAD=0 \
     BIND_HOST=0.0.0.0 \
     PORT=8000 \
-    NEO4J_AUTOSTART=0
+    NEO4J_AUTOSTART=0 \
+    HF_HOME=/app/data/hf_cache
 
 EXPOSE 8000
 

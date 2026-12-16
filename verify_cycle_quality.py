@@ -120,6 +120,7 @@ check("كلمة «خاص» داخل الجملة لا تُمس",
 
 print("4) ميديا المخزون: فيديو أيضاً لا صور فقط")
 import tempfile  # noqa: E402
+import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 from app.aeos.employee import stock_media as SM  # noqa: E402
@@ -229,14 +230,17 @@ SM._vision_ok = lambda text, cand: True
 SM._USED_PATH = Path(tempfile.mkdtemp()) / "used5.json"
 try:
     topic5 = "تصعيد في باب المندب"
-    pool = SM.build_pool(topic5, "الرسالة: تحركات بحرية وجوية حول باب المندب", 7, llm=_PoolLLM(), mcp=_PoolMCP())
+    # مفتاح حملة فريد لكل تشغيل: الحجوزات تُكتب في الحالة المشتركة (media_pool_taken) بمدة صلاحية، فمفتاح
+    # ثابت جعل كل إعادة تشغيل خلال المدة تجد ملفاتها «مأخوذة» من التشغيل السابق (قيس 2026-12-16)
+    _run5 = int(time.time() * 1000) % 1_000_000_000
+    pool = SM.build_pool(topic5, "الرسالة: تحركات بحرية وجوية حول باب المندب", _run5, llm=_PoolLLM(), mcp=_PoolMCP())
     kinds = {i["kind"] for i in pool["items"]}
     check("المكتبة تُبنى من الرسالة: فيديو وصور معاً، والوسوم الخيالية مُسقطة",
           kinds == {"video", "image"} and all("ufo" not in (i["tags"] or "") for i in pool["items"]), pool["items"])
     n_calls = len(calls5)
-    again = SM.build_pool(topic5, "…", 7, llm=_PoolLLM(), mcp=_PoolMCP())
+    again = SM.build_pool(topic5, "…", _run5, llm=_PoolLLM(), mcp=_PoolMCP())
     check("موظفو الحملة الآخرون يأخذون المكتبة نفسها (لا بحث ثانٍ)", again is pool and len(calls5) == n_calls)
-    key5 = SM.pool_key(7, topic5)
+    key5 = SM.pool_key(_run5, topic5)
 
     def _emp(eid, rules=None):
         return SimpleNamespace(config=SimpleNamespace(id=eid, business_rules=rules or {}), llm=_PoolLLM(),
@@ -285,10 +289,10 @@ try:
           [i["url"] for i in imgs] == ["https://cdn.news.example/fire.jpg"] and imgs[0]["source"] == "news", imgs)
     check("الافتراضي مطفأ (حقوق الناشرين)", SM.news_media_enabled(SimpleNamespace(business_rules={})) is False)
     topic6 = "حرائق الغابات في الجنوب"
-    SM._POOLS.pop(SM.pool_key(7, topic6), None)
-    pool6 = SM.build_pool(topic6, "طائرات إطفاء", 7, llm=_PoolLLM(), mcp=_PoolMCP())
+    SM._POOLS.pop(SM.pool_key(_run5, topic6), None)
+    pool6 = SM.build_pool(topic6, "طائرات إطفاء", _run5, llm=_PoolLLM(), mcp=_PoolMCP())
     pool6["items"].append(dict(imgs[0], _score=9))
-    key6 = SM.pool_key(7, topic6)
+    key6 = SM.pool_key(_run5, topic6)
     SM._POOLS[key6 + "#n"] = {**pool6, "items": [dict(imgs[0], _score=9)], "taken": {}}
     check("موظف لم يفعّلها لا يأخذ صورة مقال",
           SM.pick_from_pool(_emp("emp-n1"), "باب المندب حرائق", key6 + "#n") == "")

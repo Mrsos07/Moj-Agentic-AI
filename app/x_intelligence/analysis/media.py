@@ -294,6 +294,109 @@ async def analyze_post_image(image: str, post_text: str = "", save: bool = True)
 
 _VIDEO_FORMATS = "mov,matroska,webm,avi,mpeg,mpegts,flv,ogg,asf"
 
+# دمج موج (2026-12-16): فك الفيديو بـ PyAV (مكتبات FFmpeg مضمّنة في حزمة av، وهي أصلاً من متطلبات
+# faster-whisper) حين لا يوجد ffmpeg/ffprobe في الصورة. حدود قابلة للضبط: أقصى مدة تُحلَّل
+# (XI_MAX_VIDEO_SECONDS) ومهلة التفريغ (XI_STT_TIMEOUT). نموذج التفريغ واحد لكل عملية ويُسلسَل.
+import os  # noqa: E402
+import threading  # noqa: E402
+
+_WHISPER: dict = {}
+_WHISPER_LOCK = threading.Lock()
+
+
+def _max_video_seconds() -> float:
+    try:
+        return float(os.environ.get("XI_MAX_VIDEO_SECONDS", "180") or 180)
+    except ValueError:
+        return 180.0
+
+
+def _stt_timeout() -> float:
+    try:
+        return float(os.environ.get("XI_STT_TIMEOUT", "150") or 150)
+    except ValueError:
+        return 150.0
+
+
+def _have_av() -> bool:
+    try:
+        import av  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _av_probe(path: Path) -> dict:
+    import av
+    try:
+        with av.open(str(path)) as c:
+            v = next((s for s in c.streams if s.type == "video"), None)
+            a = next((s for s in c.streams if s.type == "audio"), None)
+            duration = float(c.duration / 1_000_000) if c.duration else (
+                float(v.duration * v.time_base) if v is not None and v.duration else 0.0)
+            fps = float(v.average_rate) if v is not None and v.average_rate else 0.0
+            return {"duration_seconds": round(duration, 2), "width": v.width if v else None,
+                    "height": v.height if v else None, "fps": round(fps, 2),
+                    "video_codec": v.codec_context.name if v else None, "has_audio": a is not None,
+                    "audio_codec": a.codec_context.name if a else None,
+                    "size_mb": round(path.stat().st_size / 1048576, 2)}
+    except av.error.FFmpegError as exc:  # type: ignore[attr-defined]
+        raise XIError("invalid_media", "تعذّرت قراءة ملف الفيديو") from exc
+
+
+def _av_frames(path: Path, duration: float, count: int, outdir: Path) -> list[tuple[float, bytes]]:
+    import av
+    frames = []
+    with av.open(str(path)) as c:
+        stream = next((s for s in c.streams if s.type == "video"), None)
+        if stream is None:
+            return []
+        for i in range(count):
+            t = duration * (i + 0.5) / count if duration > 0 else 0
+            try:
+                c.seek(int(t / float(stream.time_base)), stream=stream, any_frame=False, backward=True)
+                frame = next((f for f in c.decode(stream) if f.time is None or f.time >= t - 0.05), None)
+            except (av.error.FFmpegError, StopIteration):  # type: ignore[attr-defined]
+                frame = None
+            if frame is None:
+                continue
+            img = frame.to_image()
+            img.thumbnail((960, 960))
+            buf = io.BytesIO()
+            img.convert("RGB").save(buf, format="JPEG", quality=80)
+            frames.append((round(t, 2), buf.getvalue()))
+    return frames
+
+
+def _av_audio(path: Path, max_seconds: float):
+    """المسار الصوتي 16kHz أحادي float32 (حتى max_seconds) — أو None بلا صوت."""
+    import av
+    import numpy as np
+    with av.open(str(path)) as c:
+        stream = next((s for s in c.streams if s.type == "audio"), None)
+        if stream is None:
+            return None
+        res = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        chunks, total = [], 0
+        for frame in c.decode(stream):
+            for out in res.resample(frame):
+                arr = out.to_ndarray().reshape(-1)
+                chunks.append(arr)
+                total += arr.size
+            if total >= max_seconds * 16000:
+                break
+        if not chunks:
+            return None
+        return (np.concatenate(chunks)[: int(max_seconds * 16000)].astype(np.float32) / 32768.0)
+
+
+def _whisper(model_name: str):
+    from faster_whisper import WhisperModel  # type: ignore
+    model = _WHISPER.get(model_name)
+    if model is None:
+        model = _WHISPER[model_name] = WhisperModel(model_name, device="cpu", compute_type="int8")
+    return model
+
 
 def _run(cmd: list[str], timeout: int = 300) -> subprocess.CompletedProcess:
     try:
@@ -304,6 +407,8 @@ def _run(cmd: list[str], timeout: int = 300) -> subprocess.CompletedProcess:
 
 def _probe(path: Path) -> dict:
     if not shutil.which("ffprobe"):
+        if _have_av():
+            return _av_probe(path)
         raise XIError("ffmpeg_missing", "ffprobe غير مثبت؛ تحليل الفيديو يتطلب FFmpeg")
     r = _run(["ffprobe", "-protocol_whitelist", "file", "-format_whitelist", _VIDEO_FORMATS, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)])
     if r.returncode != 0:
@@ -325,6 +430,8 @@ def _probe(path: Path) -> dict:
 
 def _frames(path: Path, duration: float, count: int, outdir: Path) -> list[tuple[float, bytes]]:
     """لقطات رئيسية موزعة زمنياً بالتساوي."""
+    if not shutil.which("ffmpeg") and _have_av():
+        return _av_frames(path, duration, count, outdir)
     frames = []
     for i in range(count):
         t = duration * (i + 0.5) / count if duration > 0 else 0
@@ -346,6 +453,8 @@ async def _transcribe(path: Path, workdir: Path) -> dict:
     provider = s.stt_provider
     if provider == "none":
         return {"available": False, "segments": [], "text": "", "note": "تفريغ الصوت معطل في الإعدادات"}
+    if not shutil.which("ffmpeg") and _have_av() and provider in ("auto", "faster_whisper"):
+        return await _transcribe_av(path, s)
     wav = workdir / "audio.wav"
     r = await asyncio.to_thread(_run, ["ffmpeg", "-protocol_whitelist", "file", "-format_whitelist", _VIDEO_FORMATS, "-y", "-loglevel", "error", "-i", str(path), "-vn", "-ac", "1",
                                        "-ar", "16000", str(wav)], 25)
@@ -407,8 +516,42 @@ async def _transcribe(path: Path, workdir: Path) -> dict:
             "note": "لم يُضبط محرك تفريغ صوت (faster-whisper محلياً أو واجهة متوافقة عبر XI_STT_BASE_URL)"}
 
 
+async def _transcribe_av(path: Path, s) -> dict:
+    """تفريغ عبر PyAV + faster-whisper (بلا ffmpeg CLI): مسار صوتي في الذاكرة، نموذج واحد مُسلسَل."""
+    max_s = _max_video_seconds()
+    audio = await asyncio.to_thread(_av_audio, path, max_s)
+    if audio is None or not len(audio):
+        return {"available": False, "segments": [], "text": "", "note": "الفيديو بلا مسار صوتي"}
+    try:
+        import faster_whisper  # noqa: F401
+    except ImportError:
+        return {"available": False, "segments": [], "text": "",
+                "note": "مكتبة faster-whisper غير مثبتة (pip install faster-whisper)"}
+
+    def work():
+        with _WHISPER_LOCK:
+            segs, info = _whisper(s.stt_model).transcribe(audio, language=None, vad_filter=True)
+            return [{"start": round(x.start, 2), "end": round(x.end, 2), "text": x.text.strip()}
+                    for x in segs], info.language
+
+    try:
+        segments, lang = await asyncio.wait_for(asyncio.to_thread(work), timeout=_stt_timeout())
+    except TimeoutError:
+        return {"available": False, "segments": [], "text": "",
+                "note": f"انتهت مهلة تفريغ الصوت بعد {int(_stt_timeout())} ثانية"}
+    except Exception as exc:  # noqa: BLE001
+        log.warning("faster-whisper failed: %s", exc)
+        return {"available": False, "segments": [], "text": "", "note": f"فشل التفريغ المحلي (faster-whisper): {exc}"}
+    segments = [x for x in segments if x["text"]]
+    note = "" if segments else "لم يكتشف محرك التفريغ كلامًا واضحًا في المسار الصوتي"
+    if len(audio) >= max_s * 16000:
+        note = (note + "؛ " if note else "") + f"فُرّغت أول {int(max_s)} ثانية فقط"
+    return {"available": bool(segments), "engine": f"faster-whisper:{s.stt_model}", "language": lang,
+            "segments": segments, "text": " ".join(x["text"] for x in segments), "note": note}
+
+
 async def analyze_post_video(video: str, post_text: str = "", max_frames: int = 6, save: bool = True) -> dict:
-    if not shutil.which("ffmpeg"):
+    if not shutil.which("ffmpeg") and not _have_av():
         raise XIError("ffmpeg_missing", "FFmpeg غير مثبت؛ تحليل الفيديو يتطلبه")
     max_frames = max(2, min(12, max_frames))
     video = video.strip()
@@ -425,7 +568,7 @@ async def analyze_post_video(video: str, post_text: str = "", max_frames: int = 
         src = workdir / "input.mp4"
         src.write_bytes(data)
         info = await asyncio.to_thread(_probe, src)
-        duration = info["duration_seconds"]
+        duration = min(info["duration_seconds"], _max_video_seconds()) if info["duration_seconds"] else 0
         frames = await asyncio.to_thread(_frames, src, duration, max_frames, workdir)
         stt = {"available": False, "segments": [], "text": "", "note": "الفيديو بلا مسار صوتي"}
         if info["has_audio"]:

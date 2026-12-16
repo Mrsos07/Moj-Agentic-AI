@@ -27,7 +27,8 @@ FIELDS = {
                      "read_user_profile": "limit headless handle* lock_timeout tab_budget_seconds replies_limit "
                                           "replies_budget_seconds history_windows history_budget_seconds "
                                           "history_per_window include_replies",
-                     "search_tweets": "query* limit mode headless"},
+                     "search_tweets": "query* limit mode headless",
+                     "read_tweet": "url* headless replies_limit"},
     "pixabay": {"get_image_by_id": "id*", "get_video_by_id": "id*",
                 **dict.fromkeys(("search_images", "search_videos"), "q query lang video_type image_type "
                                 "orientation category min_width min_height colors editors_choice safesearch order page per_page")},

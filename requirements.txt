@@ -136,3 +136,18 @@ tzdata==2025.3
 # ══════════════════════════════════════════════════════════════════════════
 jsonschema==4.25.1
 hijridate==2.6.0  # تحويل التاريخ الميلادي إلى هجري (مهارة في مثل هذا اليوم)
+# X Intelligence (app/x_intelligence، 2026-12-16): تحليل الهاشتاق (تجميع دلالي) وتفريغ كلام الفيديو.
+# الإصدارات محلولة بـ --uploaded-prior-to 2026-12-09 مع قيود هذا الملف (click==8.3.1) ومختبرة محلياً.
+scikit-learn==1.8.0
+scipy==1.17.1
+joblib==1.5.3
+threadpoolctl==3.6.0
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+onnxruntime==1.32.0
+av==19.0.2
+tokenizers==0.23.3
+huggingface_hub==1.16.1
+hf-xet==1.8.2
+fsspec==2026.9.0
+flatbuffers==25.12.19

@@ -357,11 +357,17 @@ TOOLS: List[Dict[str, Any]] = [
     {"type": "function", "function": {
         "name": "employee_data",
         "description": ("اطلب من موظف جلب بيانات حيّة من حسابه أو تحليلها. تُجلب في الخلفية "
-                        "وتصل النتيجة للشات."),
+                        "وتصل النتيجة للشات. تحليل X Intelligence (قراءة فقط، بلا نشر): "
+                        "hashtag = تحليل هاشتاق (القضية والزوايا والادعاءات والأسئلة ومؤشرات النشاط المتشابه)، "
+                        "post = تحليل تغريدة بسياقها وصورها وفيديوها، media = تحليل مرئي لصورة أو فيديو "
+                        "(رابط تغريدة أو رابط وسائط مباشر: لقطات + تفريغ كلام). هذه الأنواع تحتاج target."),
         "parameters": {"type": "object", "properties": {
             "employee": _employee_param(),
             "kind": {"type": "string",
-                     "enum": ["news", "trends", "timeline", "top_posts", "analysis"]},
+                     "enum": ["news", "trends", "timeline", "top_posts", "analysis",
+                              "hashtag", "post", "media"]},
+            "target": {"type": "string",
+                       "description": "للأنواع hashtag/post/media: الهاشتاق أو رابط التغريدة أو رابط الصورة/الفيديو"},
         }, "required": ["employee", "kind"]},
     }},
     {"type": "function", "function": {
@@ -765,6 +771,8 @@ class _Tools:
         kind = str(args.get("kind") or "")
         if kind == "analysis":
             ack = employee_data.request_analysis(cfg, self.user_id)
+        elif kind in employee_data.INTEL_KINDS:
+            ack = employee_data.request_x_analysis(kind, str(args.get("target") or ""), cfg, self.user_id)
         elif kind in ("news", "trends", "timeline", "top_posts"):
             ack = employee_data.request_data(kind, cfg, self.user_id)
         else:

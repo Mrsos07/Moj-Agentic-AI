@@ -214,8 +214,30 @@
   - Off switches: `interaction_intel=False` for one employee, `AEOS_INTERACTION_INTEL=0` for the system, and
     `interaction_intel_vision=False` to disable images.
   - Everything is reported in `outcome.interaction_intel`.
-- Not wired into AEOS yet: hashtag, account, narrative, coordination, verification and monitor. Those need
-  sklearn/search/STT providers.
+- Hashtags, tweets and visual media (2026-12-16, owner choices: automatic when needed AND on demand from chat;
+  video = frames + speech; hashtag = 3 searches):
+  - X reader `read_tweet` (playwright_x, the employee's session). It parses the `TweetDetail` GraphQL responses
+    (`parse_tweet_detail`, a pure function): full `note_tweet` text, metrics, parent, replies, quoted post, and video
+    mp4 URLs (highest variant ≤ 1 Mbps; never m3u8). It falls back to DOM cards (no video). Its argument contract
+    is in `security/builtin.py`.
+  - Automatic, in `prepare`:
+    - Reply/quote targets that have media, or were not observed, are read in full (`interaction_intel_reads`, default 2).
+    - Images go to vision. Video gets frames + speech, at most 1 per cycle (`interaction_intel_video`). Videos beyond
+      the quota keep `url=""`, so they stay "media not analyzed" and the guard still sees them.
+    - Publish/thread with a `hashtag` (not owner-directed) runs `analyze_hashtag` once per cycle on 3 searches:
+      live, top, and live `until:<midpoint>`. The result is cached 3 h per tag.
+    - Guard: a "مرتفع" coordination level rejects the post. The guard note and `hashtag_block` reach `_research_brief`.
+  - On demand from chat: the `employee_data` kinds `hashtag|post|media` with `target` call `interaction_intel.analyze_now`
+    in the background, and `format_x_analysis` sends the report to the chat. Read-only.
+  - Video decoding uses PyAV (FFmpeg libs bundled in `av`), so the image needs no ffmpeg CLI. Speech is faster-whisper
+    (`X_INTEL_STT_MODEL`, default `small`, CPU int8): one model per process, serialized.
+    - Limits: `XI_MAX_VIDEO_SECONDS` (180), `XI_STT_TIMEOUT` (150 s), `XI_MAX_MEDIA_MB` (80).
+    - Docker: `HF_HOME=/app/data/hf_cache`, so the model downloads once into `moj_data`. `libgomp1` is installed.
+    - Verified locally: tiny model, an English clip of 6.5 s, transcribed in 8.7 s with no ffmpeg CLI.
+  - Requirements were resolved with `--uploaded-prior-to 2026-12-09` under this file's pins (click==8.3.1, which
+    rules out huggingface_hub 2.x): scikit-learn 1.8.0, faster-whisper 1.2.1, ctranslate2 4.9.2, onnxruntime 1.32.0,
+    av 19.0.2, and their deps. All have cp313/abi3 manylinux wheels.
+- Not wired into AEOS: account, narrative, coordination-only, verification (needs a search provider), and monitor.
 
 ## AEOS cycle efficiency (2026-12-16) — `verify_aeos_efficiency.py`, `docs/acceptance/aeos_efficiency/`
 - Python is `venv\Scripts\python.exe` (the `.venv` has no deps). DB-backed verifies need
