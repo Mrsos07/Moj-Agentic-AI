@@ -66,6 +66,13 @@
   - `backups/` was in neither `.gitignore` nor `.dockerignore`, so `--build` would have copied cookies and
     secrets into the image.
   - `*.sh` must be LF (`.gitattributes`). The scripts handle Git Bash path conversion (`cygpath`/`MSYS_NO_PATHCONV`).
+- Updating production: ALWAYS `cd /opt/moj && ./scripts/update.sh`, run on the server by the owner.
+  - It takes a backup, then `git pull --ff-only origin main`, then `docker compose up -d --build --remove-orphans`.
+  - It then waits until every service is healthy (`migrate` exited 0), checks `/health` and prints the migration head.
+  - It refuses to run with local edits. On failure it prints rollback commands and never runs them itself.
+  - `--check` only lists new commits. The log goes to `backups/update-*.log`.
+  - `scripts/update.ps1` is a pwsh wrapper; the server is Ubuntu, where bash is the real runner.
+  - Keep the script in sync with guide section 10 when deployment changes.
 - Backup/restore: `scripts/backup.sh [dir] [--with-neo4j]` takes an SQLite online backup, tars the
   backend volumes via `--volumes-from`, and copies `.env`. `scripts/restore.sh <dir>` asks for confirmation
   and replaces everything. Both were verified live: a user created after the backup is gone after the
