@@ -501,19 +501,26 @@ def _collect(context: "ExecutionContext", queries: List[str], kinds: List[str],
     return out
 
 
-def find(context: "ExecutionContext", text: str, topic: str = "") -> str:
-    """رابط صورة/فيديو Pixabay مناسب للمنشور، أو "" (فيُترك لتوليد صورة أصلية أو نص فقط)."""
+def find(context: "ExecutionContext", text: str, topic: str = "", kind: Optional[str] = None,
+         queries: Optional[List[str]] = None) -> str:
+    """رابط صورة/فيديو Pixabay مناسب للمنشور، أو "" (فيُترك لتوليد صورة أصلية أو نص فقط).
+
+    ``kind="video"``: فيديو فقط بلا صورة احتياطية (يستدعيه ``topic_video`` — الصور يتولاها المسار المعتاد بعده).
+    ``queries``: كلمات بحث جاهزة (من مخطّط فيديو الموضوع) بدل نداء التخطيط."""
     if not available(context) or not (text or "").strip():
         return ""
     try:
-        plan = _plan(context, text, topic)
+        plan = {"queries": queries[:2], "want": "video", "avoid": [], "kind": "video"} if queries and kind == "video" \
+            else _plan(context, text, topic)
         if not plan or not plan["queries"]:
             return ""
         used = set((_used().get(context.config.id) or {}).keys())
-        want = plan.get("want", "auto")
+        want = "video" if kind == "video" else plan.get("want", "auto")
         # auto: فيديو وصور في ترتيب واحد (كان البحث بنوع واحد يختاره المخطِّط، فلا يُرى فيديو جيد
         # بجانب الصور أبداً — قيس: كل ميديا المخزون في السجلات صور). video: فيديو ثم صورة احتياطاً.
         rounds = {"image": [["image"]], "video": [["video"], ["image"]]}.get(want, [["video", "image"]])
+        if kind == "video":
+            rounds = [["video"]]
         cands: List[Dict[str, Any]] = []
         pick = None
         trail: List[str] = []          # لسجل الدورة: لماذا اختير هذا النوع (أو لا شيء)

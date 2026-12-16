@@ -781,9 +781,12 @@ class PublishContentCapability(ICapability):
             logger.info("weak media dropped (generic/logo): %s", media_url[:120])
             media_url = ""
 
-        # صورة/فيديو من Pixabay يطابق الموضوع (مهارة stock_media)، ثم صورة مولّدة إن لم يوجد
-        media_url = _stock_media(context, text, media_url, request)
-        media_url = media_url or _maybe_generate_image(context, text, media_url)
+        # فيديو الموضوع أولاً (X منسوباً ثم مخزون مرخّص)، وإلا صورة/فيديو Pixabay ثم صورة مولّدة
+        base_text = text
+        text, media_url, tv = _topic_video_step(context, text, media_url, request)
+        if not tv:
+            media_url = _stock_media(context, text, media_url, request)
+            media_url = media_url or _maybe_generate_image(context, text, media_url)
         gate = _final_gate(context, self.name, text, "", media_url, request.params)
         if gate is not None:
             return gate
@@ -807,7 +810,20 @@ class PublishContentCapability(ICapability):
         is_timeout = ("مهلة" in err_txt) or ("timeout" in err_txt.lower())
         from ..security.x_actions import was_attempted
 
-        if not res.success and (request.params.get("media_url") or "") and media_url and not is_timeout and not was_attempted():
+        if not res.success and tv and media_url and not is_timeout and not was_attempted():
+            # فشل رفع فيديو الموضوع: تضمينه منسوباً (رابط) إن أمكن، وإلا نصاً بلا نسبة لفيديو لم يُرفق
+            retry_text = base_text + (tv.get("fallback_suffix") or "")
+            gate = _final_gate(context, self.name, retry_text, "", "", request.params)
+            if gate is not None:
+                return gate
+            logger.warning("topic video upload failed, retrying %s: %s",
+                           "embedded" if tv.get("fallback_suffix") else "text-only", res.error)
+            res = context.mcp.call(MCPRequest(
+                employee_id=context.config.id, tool="post_tweet",
+                params={"text": retry_text, "media_url": ""}, context=_x_context(context)))
+            text, media_url = retry_text, ""
+            context.scratch.setdefault("topic_video", {})["upload_failed"] = True
+        elif not res.success and (request.params.get("media_url") or "") and media_url and not is_timeout and not was_attempted():
             logger.warning(
                 "post_tweet with media failed, retrying text-only. error=%s media_url=%s",
                 res.error, (request.params.get("media_url") or "")[:120],
@@ -1571,6 +1587,24 @@ def _create_image(context: "ExecutionContext", text: str) -> str:
     return out.get("url") or ""
 
 
+def _topic_video_step(context: "ExecutionContext", text: str, media_url: str, request: CapabilityRequest,
+                      head: Optional[str] = None):
+    """بعد كتابة المحتوى: فيديو الموضوع أولاً (قرار المالك). يعيد (النص، الميديا، نتيجة الفيديو أو None).
+    ميديا المصدر الأصلية إن كانت فيديو تبقى كما هي؛ ومكتبة ميديا الحملة (التوجيه الإعلامي) لها مسارها."""
+    from ..employee import topic_video
+
+    payload = getattr(getattr(context, "event", None), "payload", None) or {}
+    if payload.get("media_pool_key") or re.search(r"\.(mp4|mov|webm)(\?|$)|video\.twimg\.com", media_url or "", re.I):
+        return text, media_url, None
+    topic = str(request.params.get("topic") or request.params.get("trend") or payload.get("directed_topic") or "")
+    tv = topic_video.find(context, text, topic, request.params, fit_text=head)
+    if not tv:
+        return text, media_url, None
+    if head is not None:                   # ثريد: النسبة/الرابط في رأسه
+        return text, tv["media_url"], tv
+    return text + tv["text_suffix"], tv["media_url"], tv
+
+
 def _stock_media(context: "ExecutionContext", text: str, media_url: str,
                  request: CapabilityRequest) -> str:
     """ميديا المنشور من Pixabay حسب سياسة الموظف: ``auto`` عند غياب ميديا المصدر، ``prefer`` دائماً."""
@@ -1730,8 +1764,13 @@ class PublishThreadCapability(ICapability):
         media_url = (request.params.get("media_url", "") or "").strip()
         if media_url and (not _is_http_url(media_url) or _is_weak_media(media_url)):
             media_url = ""
-        media_url = _stock_media(context, " ".join(parts), media_url, request)
-        media_url = media_url or _maybe_generate_image(context, parts[0], media_url)
+        _, media_url, tv = _topic_video_step(context, " ".join(parts), media_url, request, head=parts[0])
+        base_head = parts[0]
+        if tv:
+            parts[0] = parts[0] + tv["text_suffix"]
+        else:
+            media_url = _stock_media(context, " ".join(parts), media_url, request)
+            media_url = media_url or _maybe_generate_image(context, parts[0], media_url)
         gate = _final_gate(context, self.name, "\n\n".join(parts), "", media_url, request.params)
         if gate is not None:
             return gate
@@ -1747,6 +1786,11 @@ class PublishThreadCapability(ICapability):
 
         if not res.success and media_url and "مهلة" not in (res.error or "") and "timeout" not in err and not was_attempted():
             logger.warning("post_thread with media failed, retrying text-only: %s", res.error)
+            if tv:      # فيديو لم يُرفق: لا نسبة له، والتضمين المنسوب بديله إن وُجد
+                parts[0] = base_head + (tv.get("fallback_suffix") or "")
+                gate = _final_gate(context, self.name, "\n\n".join(parts), "", "", request.params)
+                if gate is not None:
+                    return gate
             res = context.mcp.call(MCPRequest(
                 employee_id=context.config.id, tool="post_thread",
                 params={"texts": parts, "media_url": ""},

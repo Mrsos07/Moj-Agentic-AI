@@ -239,6 +239,39 @@
     av 19.0.2, and their deps. All have cp313/abi3 manylinux wheels.
 - Not wired into AEOS: account, narrative, coordination-only, verification (needs a search provider), and monitor.
 
+## Topic video for posts (2026-12-16) — `app/aeos/employee/topic_video.py`, `verify_topic_video.py`
+- Owner decisions: video first whenever it matches, from 3 sources: re-upload with credit, Pixabay, and an
+  attributed X embed.
+  - It runs in `PublishContent`/`PublishThread` AFTER the text is written and BEFORE stock images and image generation
+    (`handlers._topic_video_step`).
+  - Source media that is already a video is kept. A campaign media pool (`media_pool_key`) keeps its own path.
+- Pipeline:
+  - One LLM plan call returns `filmable`, `x_query` and `stock_queries`. An opinion or analysis post means no search at all.
+  - X search in the employee's session: `<query> filter:native_video -filter:replies` (top, 12 results).
+  - The LLM ranks candidate texts (≥7). The top 3 go through `read_tweet` (mp4 URL, duration, date).
+  - Rejected candidates:
+    - The employee's own account.
+    - Older than `topic_video_max_age_days` (14).
+    - Shorter than 3 s.
+    - The same `x:<id>` within 30 days (stock_media's used file).
+    - A failed preview-frame vision check (`media_check`: match + safe, no gore or nudity).
+    - Optional `topic_video_deep_check` (default true): X Intelligence frames + speech on the mp4, then an LLM
+      `match`/`misleading` judgment.
+- Modes:
+  - `upload` (default): `media_url` = the mp4 (x app downloads ≤40 MB) plus the credit `\n🎥 @source` in the text.
+    For threads the credit goes on the head part only.
+  - `embed` (setting, or video > 140 s, or the text doesn't fit the credit): the text gets `<status>/video/1`, so X
+    shows the video "From @source" with no download.
+  - If the upload fails, publishing retries ONCE with the embed link and no media; it never keeps a credit for a video
+    that wasn't attached.
+  - Otherwise Pixabay video only (`stock_media.find(kind="video", queries=…)`). Nothing found returns `None`, and the
+    normal image path runs.
+- Settings: `topic_video` (auto|off), `topic_video_mode` (upload|embed), `topic_video_sources` (["x","pixabay"]),
+  `topic_video_deep_check`, `topic_video_max_age_days`. Reported in `outcome.topic_video` (plan, picked, trail of
+  rejections).
+- Risk noted to the owner: re-uploading another account's video carries copyright/report risk even with credit.
+  `embed` avoids that.
+
 ## AEOS cycle efficiency (2026-12-16) — `verify_aeos_efficiency.py`, `docs/acceptance/aeos_efficiency/`
 - Python is `venv\Scripts\python.exe` (the `.venv` has no deps). DB-backed verifies need
   `MOJ_TEST_DATABASE_URL` = the same server with database `postgres` (they create and drop `moj_test_*`).

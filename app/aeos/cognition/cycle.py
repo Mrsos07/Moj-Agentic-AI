@@ -195,6 +195,8 @@ class CognitiveCycle:
             "final_guard": context.scratch.get("final_guard_log") or [],
             # فهم المنشورات قبل التفاعل (X Intelligence): ما حُلّل وما خُزّن وما تُخطّي وسببه
             "interaction_intel": context.scratch.get("interaction_intel_report"),
+            # فيديو الموضوع للمنشور: المصدر والطريقة (رفع منسوب/تضمين/مخزون) ولماذا رُفض كل مرشّح
+            "topic_video": context.scratch.get("topic_video"),
             # لماذا لم تعمل مرحلة، وما كتبته كل مرحلة في الدورة (قابلية التدقيق)
             "phase_skips": phase_skips,
             "unknown_actions": context.scratch.get("unknown_actions") or [],
