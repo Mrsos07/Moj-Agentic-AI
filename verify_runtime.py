@@ -11,6 +11,7 @@ MOJ_TEST_DATABASE_URL).
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -279,8 +280,13 @@ def like(n):
                                    rationale="اختبار"), score=0.8, explanation="اختبار")
 
 
+#: حكم موافقة صالح لكل إجراء (الحارس المغلق لا يقبل «ok» نصاً كموافقة ضمنية منذ 2026-12-16 — A2)
+APPROVE_ALL = json.dumps({"verdicts": [{"id": i, "verdict": "approve", "confidence": 0.9} for i in range(20)],
+                          "verdict": "approve", "confidence": 0.9})
+
+
 class FakeLLM(ILLMProvider):
-    def __init__(self, reply="ok", fail=False):
+    def __init__(self, reply=APPROVE_ALL, fail=False):
         self.reply, self.fail, self.calls = reply, fail, 0
 
     @property
@@ -420,7 +426,8 @@ thread = Decision(ProposedAction(capability="publish_thread", params={"texts": [
 
 
 def run_publication(employee_id, action, event_type=EventType.SCHEDULER):
-    runtime, _ = build(decisions=[action], cap=publish_cap)
+    # نموذج يوافق: الفحص النهائي قبل الإرسال (A3) يرفض في الوضع المغلق إن غاب المزوّد
+    runtime, _ = build(decisions=[action], cap=publish_cap, llm=FakeLLM())
     runtime._mcp = registry
     runtime._workspaces.get = lambda eid: SimpleNamespace(employee_id=eid)
     jid, worker, lease = one(q, runtime, employee_id, etype=event_type)

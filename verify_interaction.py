@@ -472,9 +472,10 @@ def check_action_generation_context() -> None:
                   and "a human identity" in s for s in systems))
         check(f"{handler.name}: mocked calls remain employee scoped",
               all(r.employee_id == cfg.id for r in calls)
-              # writing also consults the NAWAH brief/voice servers (read-only, since 2026-10-25); no other tool
-              and all(r.tool in ("generate", "reply", "quote", "ext_nawah_brief.brief", "ext_nawah_brief.research",
-                                 "ext_nawah_clone.score") for r in calls),
+              # writing may consult read-only research tools only (search/extract roles). Since 2026-12-16 the
+              # NAWAH brief/clone tools have declared roles and never answer the general research path (M1).
+              and all(r.tool in ("generate", "reply", "quote", "ext_tavily.tavily_search",
+                                 "ext_tavily.tavily_extract") for r in calls),
               str([(r.tool, r.employee_id) for r in calls])[:300])
 
 

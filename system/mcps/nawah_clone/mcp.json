@@ -17,6 +17,14 @@
   ],
   "research_tool": "",
   "research_arg": "",
+  "tool_roles": {
+    "list_clones": "style",
+    "get_clone": "style",
+    "create_clone": "write",
+    "delete_clone": "write",
+    "write": "generate",
+    "score": "score"
+  },
   "description": "استنساخ أسلوب كاتب من منشوراته (بصمة: لهجة، سجل، دليل أسلوب، عبارات، ممنوعات) وقياس تطابق أي نص معها. يستعمله استنساخ هوية الموظف داخلياً.",
   "enabled": true,
   "scope": {

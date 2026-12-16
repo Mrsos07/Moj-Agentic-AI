@@ -41,6 +41,11 @@ class CapabilityResult:
     def fail(cls, error: str, capability: str = "") -> "CapabilityResult":
         return cls(success=False, error=error, capability=capability)
 
+    @classmethod
+    def deferred(cls, reason: str, capability: str = "") -> "CapabilityResult":
+        """لم يقع أي أثر خارجي والإجراء مؤجَّل بسبب مسجّل (دليل ناقص، ميزانية التدقيق) — ليس فشلاً."""
+        return cls(success=False, error=reason, capability=capability, output={"deferred": True})
+
 
 class ICapability(abc.ABC):
     """One business-level capability."""

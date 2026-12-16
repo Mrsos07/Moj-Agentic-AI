@@ -168,7 +168,7 @@ class DailyContentCreatorSkill(_h.ISkill):
             "media_url": topic["media_url"],
             "pillar": plan.get("pillar", ""),
             "format": plan.get("format", ""),
-            "research_query": topic["title"][:200],
+            **_h.research_params(topic),
         }
         if parts > 1:
             params["parts"] = parts

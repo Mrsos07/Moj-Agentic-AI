@@ -564,6 +564,24 @@ def _format_candidate(c: dict) -> dict:
     }
 
 
+#: مصادر يكون الموضوع فيها خبراً/ادعاءً يحتاج دليلاً قبل الكتابة
+_CLAIM_SOURCES = ("news", "trend", "specialty_trend", "x_trend", "x_hashtag")
+
+
+def research_params(topic: dict, query: str = "", evidence: "List[dict] | None" = None) -> dict:
+    """معاملات البحث الموحّدة لكل مقترح نشر/ثريد (يطبّقها مسار ``_research_brief`` في القدرة).
+
+    - ``research_query``: موضوع البحث (عنوان الموضوع افتراضياً).
+    - ``research_evidence``: أدلة موثّقة جاهزة ⇒ لا بحث مكرر.
+    - ``require_evidence``: خبر بعنوان فقط بلا خلفية ⇒ يُؤجَّل إن لم يجد البحث دليلاً."""
+    out = {"research_query": (query or str(topic.get("title") or ""))[:200]}
+    if evidence:
+        out["research_evidence"] = evidence
+    elif topic.get("source") in _CLAIM_SOURCES and not str(topic.get("summary") or "").strip():
+        out["require_evidence"] = True
+    return out
+
+
 def _grounded_topic(context: "ExecutionContext") -> "dict | None":
     """Return the BEST real grounded topic within specialty, preferring media."""
     candidates = _grounded_candidates(context)

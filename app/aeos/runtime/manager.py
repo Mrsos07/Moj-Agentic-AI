@@ -609,6 +609,11 @@ class RuntimeManager(IRuntimeManager):
                 "phase_timings_ms": report.get("phase_timings_ms"),
                 "phase_skips": report.get("phase_skips"),
                 "phase_outputs": report.get("phase_outputs"),
+                "phase_groups_ms": report.get("phase_groups_ms"),
+                "profile": report.get("profile"),
+                "route": report.get("route"),
+                "tool_call_log": report.get("tool_call_log"),
+                "final_guard": report.get("final_guard"),
                 "runtime": report.get("runtime"),
                 "error": report.get("error"),
             }

@@ -9,6 +9,13 @@
   ],
   "research_tool": "tavily_search",
   "research_arg": "query",
+  "tool_roles": {
+    "tavily_search": "search",
+    "tavily_extract": "extract",
+    "tavily_crawl": "skip",
+    "tavily_map": "skip",
+    "tavily_research": "skip"
+  },
   "description": "بحث ويب حقيقي واستخراج محتوى الصفحات عبر خادم Tavily الرسمي البعيد.",
   "enabled": true,
   "scope": {

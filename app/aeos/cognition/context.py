@@ -296,7 +296,10 @@ class ExecutionContext:
         return self.scratch.get("recent_activity_summary", "")
 
     def planning_prompt(self) -> str:
-        goals = "\n".join(f"- ({g.priority}) {g.description}" for g in self.config.goals) or "- (none)"
+        ranked = self.scratch.get("prioritized_goals")    # ترتيب PrioritizePhase إن سبق (كان يُكتب ولا يُقرأ)
+        goals = "\n".join(f"- ({g['priority']}) {g['description']}" for g in ranked) if ranked else \
+            "\n".join(f"- ({g.priority}) {g.description}" for g in self.config.goals)
+        goals = goals or "- (none)"
         recent = self.scratch.get("recent_memory_summary", "")
         activity = self.recent_activity_prompt()
         obs = self.scratch.get("observations", {})

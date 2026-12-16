@@ -141,8 +141,9 @@ def set_attached(cfg, server: str, attach: bool) -> Dict[str, Any]:
     cfg.mcp_servers = servers
     if server == "search":  # الموظفون القدامى بلا «search» محفوظ: العلَم هو المرجع
         cfg.business_rules = {**(cfg.business_rules or {}), "web_search": bool(attach)}
-    if server in {X.PREFIX + c["slug"] for c in employee_servers()}:
-        # خوادم النظام مفعّلة تلقائياً: الفصل يُسجَّل «إلغاء اشتراك» لهذا الموظف، والربط يلغيه
+    if server in {X.PREFIX + c["slug"] for c in employee_servers()} or server in OPTIONAL_BUILTIN:
+        # خوادم النظام مفعّلة تلقائياً: الفصل يُسجَّل «إلغاء اشتراك» لهذا الموظف، والربط يلغيه.
+        # المدمجة الاختيارية كذلك، وإلا أعادتها افتراضيات أول إعادة تفعيل (toggle_agent)
         opt_out = [s for s in (cfg.business_rules or {}).get("tools_opt_out") or [] if s != server]
         if not attach:
             opt_out.append(server)

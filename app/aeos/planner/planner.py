@@ -46,7 +46,11 @@ class SkillBasedPlanner(IPlanner):
 
         # 2) optional LLM ideation grounded in persona + goals + memory
         if self._llm and self._llm.available and not proposals:
-            proposals.extend(self._llm_ideate(context))
+            ideas = self._llm_ideate(context)
+            proposals.extend(ideas)
+            if ideas and context.scratch.get("think_mode") == "deterministic":
+                # v2: الخطة ومبرراتها من نداء واحد — تحل محل «التفكير» المنفصل
+                context.scratch["thought"] = " | ".join(p.rationale for p in ideas)[:400]
 
         # 3) always allow the "wait" fallback so a cycle can be a no-op
         proposals.append(ProposedAction(

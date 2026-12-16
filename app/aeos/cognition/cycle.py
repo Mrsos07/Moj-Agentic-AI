@@ -25,17 +25,59 @@ logger = logging.getLogger("aeos.cognition.cycle")
 OPTIONAL_UNDER_PRESSURE = frozenset({"emotion", "critique", "graph_memory"})
 
 
+#: المراحل الأصلية الـ18 ← 12 مجموعة تشغيلية (للتقارير والتنسيق؛ أسماء المراحل وتوقيتها وأسباب
+#: تخطيها ونقاط الاستعادة تبقى على مستوى المرحلة الفرعية كما هي، فلا يتأثر أي مستهلك قائم)
+PHASE_GROUPS = {
+    "observe": "01_event_observe", "analyze": "01_event_observe", "topic_intel": "02_topic_intel",
+    "performance": "03_performance", "emotion": "04_behavioral_context", "prioritize": "05_strategy_priorities",
+    "strategy": "05_strategy_priorities", "think": "06_planning", "plan": "06_planning", "decide": "07_decision",
+    "guard": "08_proposal_guard", "execute": "09_execution", "evaluate": "10_evaluate_learn_support",
+    "learn": "10_evaluate_learn_support", "support": "10_evaluate_learn_support", "critique": "11_critique",
+    "graph_memory": "12_memory_save", "save": "12_memory_save",
+}
+
+
+def group_timings(phase_timings: Dict[str, int]) -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for name, ms in phase_timings.items():
+        g = PHASE_GROUPS.get(name, name)
+        out[g] = out.get(g, 0) + int(ms or 0)
+    return dict(sorted(out.items()))
+
+
+def _ordered(phases: List[ICognitivePhase], v2: bool) -> List[ICognitivePhase]:
+    """v2: ترتيب الأهداف (prioritize) قبل الاستراتيجية فيصلها ويصل المخطط فعلاً."""
+    if not v2:
+        return phases
+    names = [getattr(p, "name", "") for p in phases]
+    if "prioritize" in names and "strategy" in names and names.index("prioritize") > names.index("strategy"):
+        p = phases[names.index("prioritize")]
+        rest = [x for x in phases if x is not p]
+        rest.insert([getattr(x, "name", "") for x in rest].index("strategy"), p)
+        return rest
+    return phases
+
+
 def skip_reason(phase, context: "ExecutionContext", budget) -> str:
     """سبب صريح لتخطّي مرحلة، أو "" لتشغيلها. الشروط تطابق ما كانت المراحل تفعله بلا أثر."""
     name = getattr(phase, "name", "")
     if name == "guard" and not (context.scratch.get("decisions") or []):
         return "لا قرارات لمراجعتها"
+    route = context.scratch.get("route") or {}
+    if route.get("route") == "fast" and name in _route().FAST_SKIP:
+        return f"مسار سريع: {route.get('reason', '')}"[:200]
     if budget is not None and name in OPTIONAL_UNDER_PRESSURE:
         if budget.exhausted:
             return f"ميزانية الدورة مستنفدة ({budget.exhausted})"
         if budget.under_pressure():
             return f"المهلة المتبقية {int(budget.remaining() or 0)} ث"
     return ""
+
+
+def _route():
+    from . import route
+
+    return route
 
 
 class CognitiveCycle:
@@ -58,7 +100,14 @@ class CognitiveCycle:
         stop_reason = ""
         checkpoint = getattr(context, "checkpoint", None)
         budget = getattr(context, "budget", None)
-        for phase in self._phases:
+        v2 = _route().is_v2(context)
+        if v2:
+            try:
+                context.scratch["route"] = _route().choose(context)
+            except Exception:  # noqa: BLE001 - تعذّر الاختيار ⇒ المسار الكامل لا السريع
+                logger.exception("route selection failed for %s", eid)
+                context.scratch["route"] = {"route": "normal", "reason": "تعذّر اختيار المسار"}
+        for phase in _ordered(self._phases, v2):
             # نقطة فحص تعاونية بين المراحل: إلغاء/فقدان عقد/مهلة ⇒ تتوقف المراحل الباقية (عدا الحفظ)
             if budget is not None and not stop_reason:
                 try:
@@ -71,6 +120,12 @@ class CognitiveCycle:
                     else skip_reason(phase, context, budget))
             if skip:
                 phase_skips[phase.name] = skip
+                if v2 and not stop_reason and callable(getattr(phase, "prepare", None)) \
+                        and (context.scratch.get("route") or {}).get("route") != "fast":
+                    try:   # الجزء اللازم للقرار يعمل ولو تُخطّي الاستنتاج الاختياري
+                        phase.prepare(context)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("phase '%s' prepare failed", phase.name)
                 if callable(checkpoint):
                     checkpoint("phase", name=phase.name, total=len(self._phases))
                 continue
@@ -128,10 +183,16 @@ class CognitiveCycle:
             "decision_review": context.scratch.get("decision_review"),
             "suspended_arms": context.scratch.get("suspended_arms") or [],
             "research": context.scratch.get("research_log") or [],
+            "research_decisions": context.scratch.get("research_decisions") or [],
             "images": context.scratch.get("image_log") or [],
             "tool_calls": context.scratch.get("tool_use") or [],
             "available_tools": sorted({f"{t['label']}.{t['tool']}" for t in context.scratch.get("available_tools") or []}),
             "phase_timings_ms": phase_timings,
+            "phase_groups_ms": group_timings(phase_timings),
+            "profile": "v2" if v2 else "legacy",
+            "route": context.scratch.get("route"),
+            "tool_call_log": context.scratch.get("tool_call_log") or [],
+            "final_guard": context.scratch.get("final_guard_log") or [],
             # لماذا لم تعمل مرحلة، وما كتبته كل مرحلة في الدورة (قابلية التدقيق)
             "phase_skips": phase_skips,
             "unknown_actions": context.scratch.get("unknown_actions") or [],

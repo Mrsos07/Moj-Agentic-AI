@@ -8,6 +8,14 @@ from .base import ISkill
 
 logger = logging.getLogger("aeos.skills")
 
+#: الاسم القديم ← الاسم الحالي. قراءة الأسماء القديمة مدعومة دائماً (الترحيل لا يكسر موظفاً
+#: قديماً)، والاسمان لنفس المهارة يُنتجان استدعاءً واحداً.
+SKILL_ALIASES: Dict[str, str] = {}
+
+
+def canonical(name: str) -> str:
+    return SKILL_ALIASES.get(name, name)
+
 
 class SkillRegistry:
     def __init__(self) -> None:
@@ -18,7 +26,7 @@ class SkillRegistry:
         logger.info("skill registered: %s", skill.name)
 
     def get(self, name: str) -> ISkill | None:
-        return self._skills.get(name)
+        return self._skills.get(canonical(name))
 
     def resolve(self, names: List[str]) -> List[ISkill]:
         """المهارات المثبّتة للموظف + المهارات الإلزامية (always_on).
@@ -33,8 +41,13 @@ class SkillRegistry:
         وتركُ الأولوية له يعني أن مهارةً كاملة قد لا تجد هدفاً أبداً — قِيس
         صفر اقتباس وصفر حفظ في 40 دورة لأن مهارة الإعجاب سبقتهما فحجزت كل شيء.
         """
-        picked = [self._skills[n] for n in names or [] if n in self._skills]
-        chosen = {s.name for s in picked}
+        picked: List[ISkill] = []
+        chosen: set = set()
+        for n in names or []:
+            skill = self._skills.get(canonical(n))
+            if skill is not None and skill.name not in chosen:
+                chosen.add(skill.name)
+                picked.append(skill)
         picked.extend(s for name, s in self._skills.items()
                       if getattr(s, "always_on", False) and name not in chosen)
         picked.sort(key=lambda s: getattr(s, "claim_priority", 0), reverse=True)

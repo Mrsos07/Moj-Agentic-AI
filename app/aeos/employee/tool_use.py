@@ -52,54 +52,74 @@ def _props(tool: Dict[str, Any]) -> Dict[str, Any]:
     return ((tool.get("inputSchema") or {}).get("properties") or {})
 
 
-def classify(tool: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """دور الأداة ووسيطها، أو None إن لم تكن أداة قراءة آمنة (لا يستدعي الموظف أداة كتابة)."""
+#: الأدوار التي يستدعيها الموظف تلقائياً قبل الكتابة (قراءة فقط)
+AUTO_ROLES = ("search", "news", "extract")
+_LIMIT_ARGS = ("max_results", "limit", "num_results")
+
+
+def _required(tool: Dict[str, Any]) -> set:
+    return set((tool.get("inputSchema") or {}).get("required") or [])
+
+
+def _satisfiable(tool: Dict[str, Any], arg: str) -> bool:
+    """هل يكفي وسيط الموضوع/الرابط وحده (+حد النتائج) لكل الحقول المطلوبة؟
+    ``score`` يطلب clone وtext: استدعاؤه بنص الموضوع وحده فشلٌ مضمون (قيس 2026-12-16)."""
+    return _required(tool) <= {arg, *_LIMIT_ARGS}
+
+
+def classify(tool: Dict[str, Any], explicit: str = "") -> Optional[Dict[str, str]]:
+    """دور الأداة ووسيطها، أو None إن لم تكن أداة قراءة آمنة تُستدعى تلقائياً.
+
+    ``explicit``: الدور المعلن في ``tool_roles`` (mcp.json) — يسبق التخمين بالاسم دائماً. دور غير
+    تلقائي (brief/score/style/generate/research_deep/skip) ⇒ None: لا يختاره البحث العام أبداً."""
     name = str(tool.get("name") or "")
-    hay = f"{name} {tool.get('description') or ''}"
-    if _DANGEROUS.search(name):
-        return None
     props = _props(tool)
     url_arg = next((a for a in _URL_ARGS if a in props), "")
     query_arg = next((a for a in _QUERY_ARGS if a in props), "")
+    if explicit:
+        arg = url_arg if explicit == "extract" else query_arg
+        return ({"role": explicit, "arg": arg}
+                if explicit in AUTO_ROLES and arg and _satisfiable(tool, arg) else None)
+    if _DANGEROUS.search(name):
+        return None
+    hay = f"{name} {tool.get('description') or ''}"
     for role, pat in _ROLE_PATTERNS:
         if not pat.search(hay):
             continue
-        if role == "extract" and url_arg:
+        if role == "extract" and url_arg and _satisfiable(tool, url_arg):
             return {"role": "extract", "arg": url_arg}
-        if role in ("search", "news") and query_arg:
+        if role in ("search", "news") and query_arg and _satisfiable(tool, query_arg):
             return {"role": role, "arg": query_arg}
-    if query_arg and not url_arg and len(props) <= 6:      # أداة بحث باسم غير معتاد
+    # أداة بحث باسم غير معتاد: فقط إن كان وسيط النص هو الحقل المطلوب الوحيد (لا تخمين أوسع)
+    if query_arg and not url_arg and len(props) <= 6 and _required(tool) == {query_arg}:
         return {"role": "search", "arg": query_arg}
     return None
 
 
+def _role_of(c: Dict[str, Any], tool: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    name = tool.get("name") or ""
+    explicit = (c.get("tool_roles") or {}).get(name, "")
+    if not explicit and name and name == (c.get("research_tool") or ""):   # عيّنها المطوّر/المالك
+        role = classify(tool, "search")
+        arg = c.get("research_arg") or (role or {}).get("arg") or "query"
+        return {"role": "search", "arg": arg} if _satisfiable(tool, arg) else None
+    return classify(tool, explicit)
+
+
 def available(cfg) -> List[Dict[str, Any]]:
     """كل أدوات القراءة المتاحة لهذا الموظف الآن: [{server, label, tool, role, arg, private}]."""
-    from ..mcp import employee_mcp as EM
     from ..mcp.servers import external_mcp as X
 
-    rules = cfg.business_rules or {}
-    opt_out = set(rules.get("tools_opt_out") or [])
-    attached = set(cfg.mcp_servers or [])
-    configs = []
-    for c in X.list_configs(enabled_only=True):
-        name = X.PREFIX + c["slug"]
-        if (c.get("scope") or {}).get("employees", True) and name not in opt_out:
-            configs.append((c, False))
-    for c in EM.list_for(cfg.id):
-        if X.PREFIX + c["slug"] in attached:
-            configs.append((c, True))
     out = []
-    for c, private in configs:
+    for c, private in _servers(cfg):
         srv = X.ExternalMCPServer(c)
         allowed = set(srv.allowed)
-        explicit = c.get("research_tool") or ""
+        if not srv.health():                       # بلا أدوات مسموحة ⇒ غير جاهز: لا يُعرض ولا يُطلب
+            continue
         for tool in c.get("tools") or []:
             if tool.get("name") not in allowed:
                 continue
-            role = classify(tool)
-            if tool.get("name") == explicit:       # عيّنها المطوّر/المالك صراحةً
-                role = {"role": "search", "arg": c.get("research_arg") or (role or {}).get("arg") or "query"}
+            role = _role_of(c, tool)
             if role:
                 out.append({"server": srv.name, "label": c.get("label") or c["slug"], "tool": tool["name"],
                             "private": private, "host": (urlsplit(c.get("url") or "").hostname or ""), **role,
@@ -122,62 +142,131 @@ def briefing(cfg) -> str:
 
 
 # ─────────────────────────── calling ───────────────────────────
-def _cached(key: tuple):
-    with _cache_lock:
-        hit = _cache.get(key)
-        if hit and time.time() - hit[0] < _CACHE_TTL:
-            return hit[1]
-    return None
+#: تراجع قصير بعد فشل المزوّد (لكل خادم×أداة): دقيقة ثم 5 ثم 15، ويُمسح عند أول نجاح.
+#: الفشل لا يُخزَّن أبداً كنتيجة: كان «نص فارغ لست ساعات» يحجب المزوّد بعد تعافيه.
+_BACKOFF_STEPS = (60, 300, 900)
+_EMPTY_TTL = 15 * 60
+_backoff: Dict[tuple, tuple] = {}
+_now = time.time
 
 
-def _store(key: tuple, value) -> None:
+def _store(key: tuple, value: str, ttl: int) -> None:
     with _cache_lock:
         if len(_cache) > 500:
             _cache.clear()
-        _cache[key] = (time.time(), value)
+        _cache[key] = (_now(), value, ttl)
 
 
-def _call(context: "ExecutionContext", entry: Dict[str, Any], value: str) -> str:
+def _cache_get(key: tuple, ttl: int) -> Optional[str]:
+    with _cache_lock:
+        hit = _cache.get(key)
+    if hit and _now() - hit[0] < min(ttl, hit[2] if len(hit) > 2 else ttl):
+        return hit[1]
+    return None
+
+
+def _spec(context: "ExecutionContext", entry: Dict[str, Any]) -> Dict[str, Any]:
+    srv = context.mcp.get(entry["server"]) if context.mcp.has(entry["server"]) else None
+    cfg = getattr(srv, "cfg", None)
+    tools = cfg.get("tools") if isinstance(cfg, dict) else None
+    return next((t for t in (tools if isinstance(tools, list) else [])
+                 if isinstance(t, dict) and t.get("name") == entry["tool"]), {})
+
+
+_JSON_TYPES = {"string": str, "array": list, "object": dict, "boolean": bool,
+               "integer": int, "number": (int, float)}
+
+
+def valid_args(spec: Dict[str, Any], params: Dict[str, Any]) -> str:
+    """"" إن كانت المعاملات تكفي المخطط (الحقول المطلوبة + الأنواع)، وإلا السبب — قبل أي طلب."""
+    schema = spec.get("inputSchema") or {}
+    missing = sorted(set(schema.get("required") or []) - {k for k, v in params.items() if v not in (None, "", [])})
+    if missing:
+        return "حقول مطلوبة ناقصة: " + ", ".join(missing)
+    props = schema.get("properties") or {}
+    for k, v in params.items():
+        t = (props.get(k) or {}).get("type")
+        py = _JSON_TYPES.get(t) if isinstance(t, str) else None
+        if py and not isinstance(v, py) or (t in ("integer", "number") and isinstance(v, bool)):
+            return f"نوع غير صالح للحقل {k}"
+    return ""
+
+
+def _log_call(context, entry, status: str, started: float, chars: int = 0, reason: str = "") -> None:
+    """قياس لكل استدعاء: السبب والزمن وحالة الذاكرة وحجم الناتج — بلا معاملات ولا محتوى."""
+    context.scratch.setdefault("tool_call_log", []).append({
+        "tool": f"{entry.get('label') or entry['server']}.{entry['tool']}", "role": entry.get("role") or entry.get("phase") or "",
+        "cache": status, "ms": int((_now() - started) * 1000), "chars": chars, **({"reason": reason} if reason else {})})
+
+
+def _cached_call(context: "ExecutionContext", entry: Dict[str, Any], params: Dict[str, Any],
+                 ttl: int = _CACHE_TTL, size: int = _SNIPPET) -> str:
+    """الطريق الوحيد لاستدعاء أداة قراءة: ذاكرة موحّدة، تحقّق المخطط قبل الطلب، وتراجع لا يخزّن الفشل."""
     from ..mcp.base import MCPRequest
 
-    key = (context.config.id, entry["server"], entry["tool"], value)
-    hit = _cached(key)
+    started = _now()
+    srv_cfg = getattr(context.mcp.get(entry["server"]), "cfg", None) if context.mcp.has(entry["server"]) else None
+    # المالك + الموظف + المزوّد الفعلي وإصدار إعداده + الأداة + المعاملات المطبّعة: لا تسرّب بين الحسابات،
+    # وتغيّر الإعداد/القائمة البيضاء يبطل النتائج القديمة. (للقراءة فقط — أدوات الكتابة لا تمر من هنا.)
+    key = (getattr(context.config, "user_id", None), context.config.id, entry["server"],
+           config_version(srv_cfg) if isinstance(srv_cfg, dict) else "", entry["tool"],
+           json.dumps(params, ensure_ascii=False, sort_keys=True))
+    hit = _cache_get(key, ttl)
     if hit is not None:
+        _log_call(context, entry, "hit", started, len(hit))
         return hit
-    params: Dict[str, Any] = {entry["arg"]: [value] if entry["arg"] == "urls" else value}
-    props = {}
-    srv = context.mcp.get(entry["server"]) if context.mcp.has(entry["server"]) else None
-    if srv is not None:
-        cfg = getattr(srv, "cfg", None)
-        tools = cfg.get("tools") if isinstance(cfg, dict) else None
-        spec = next((t for t in (tools if isinstance(tools, list) else [])
-                     if isinstance(t, dict) and t.get("name") == entry["tool"]), {})
-        props = _props(spec)
-    for k, v in (("max_results", 4), ("limit", 4), ("num_results", 4)):
-        if k in props:
-            params[k] = v
-            break
+    bkey = (entry["server"], entry["tool"])
+    with _cache_lock:
+        b = _backoff.get(bkey)
+    if b and _now() < b[0]:
+        _log_call(context, entry, "backoff", started)
+        return ""
+    spec = _spec(context, entry)
+    why = valid_args(spec, params) if spec else ""
+    if why:
+        logger.info("tool %s.%s not called: %s", entry["server"], entry["tool"], why)
+        _log_call(context, entry, "invalid", started, reason=why)
+        return ""
     r = context.mcp.call(MCPRequest(employee_id=context.config.id, tool=f"{entry['server']}.{entry['tool']}",
                                     params=params, context={"server": entry["server"]}))
-    text = (r.data.get("text") or "") if r.success else ""
-    if not r.success:
-        logger.info("tool %s.%s failed: %s", entry["server"], entry["tool"], r.error)
-    text = re.sub(r"\s+", " ", _compact(text)).strip()[:_SNIPPET]
-    _store(key, text)
+    text = re.sub(r"\s+", " ", _compact((r.data.get("text") or "") if r.success else "")).strip()[:size]
+    quota = bool(re.search(r"(?i)plan.?limit|rate.?limit|quota", text)) and len(text) < 300
+    if not r.success or quota:
+        logger.info("tool %s.%s failed: %s", entry["server"], entry["tool"], r.error or "quota")
+        with _cache_lock:
+            n = (b[1] + 1) if b else 0
+            _backoff[bkey] = (_now() + _BACKOFF_STEPS[min(n, len(_BACKOFF_STEPS) - 1)], n)
+        _log_call(context, entry, "error", started)
+        return ""
+    with _cache_lock:
+        _backoff.pop(bkey, None)
+    _store(key, text, ttl if text else min(ttl, _EMPTY_TTL))   # لوحة فارغة نجاحٌ حقيقي: ذاكرة أقصر
+    _log_call(context, entry, "miss", started, len(text))
     return text
 
 
+def _call(context: "ExecutionContext", entry: Dict[str, Any], value: str) -> str:
+    params: Dict[str, Any] = {entry["arg"]: [value] if entry["arg"] == "urls" else value}
+    props = _props(_spec(context, entry))
+    for k in _LIMIT_ARGS:
+        if k in props:
+            params[k] = 4
+            break
+    return _cached_call(context, entry, params)
+
+
 def gather(context: "ExecutionContext", query: str, material: str = "",
-           skip_search_hosts: tuple = ()) -> List[Dict[str, Any]]:
+           skip_search_hosts: tuple = (), search: bool = True) -> List[Dict[str, Any]]:
     """استدعِ أدوات الموظف المتاحة: البحث بنص الموضوع، وقراءة أول رابط خارجي في مادته.
-    ``skip_search_hosts``: مزوّد بحث استُدعي للتوّ (البحث المدمج بـTavily) — لا نكرّره عبر MCP."""
+    ``skip_search_hosts``: مزوّد بحث استُدعي للتوّ (البحث المدمج بـTavily) — لا نكرّره عبر MCP.
+    ``search=False``: الأدلة كافية مسبقاً — قراءة الرابط المرفق فقط، بلا بحث ثانٍ لنفس الغرض."""
     query = re.sub(r"\s+", " ", query or "").strip()[:200]
     tools = available(context.config)
     if not tools or not query:
         return []
     items: List[Dict[str, Any]] = []
     used: List[str] = []
-    for role in ("search", "news"):
+    for role in (("search", "news") if search else ()):
         servers_done = set()
         for t in [x for x in tools if x["role"] == role
                   and not any(h and h in x["host"] for h in skip_search_hosts)]:
@@ -197,7 +286,7 @@ def gather(context: "ExecutionContext", query: str, material: str = "",
             if text:
                 items.append({"source": t["label"], "title": "", "url": url, "snippet": text})
                 used.append(f"{t['label']}.{t['tool']}")
-    for t in planned(context.config, "research"):            # خطة الاستخدام: بحث بموضوع المنشور
+    for t in (planned(context.config, "research") if search else []):   # خطة الاستخدام: بحث بموضوع المنشور
         if f"{t['label']}.{t['tool']}" in used:              # استُدعيت للتوّ بالتصنيف التلقائي
             continue
         text = _call_planned(context, t, query)
@@ -378,16 +467,38 @@ def usage_plan(c: Dict[str, Any], rebuild: bool = False) -> List[Dict[str, Any]]
     return plan
 
 
+#: لقطة الخوادم المتاحة للموظف داخل الدورة: كان كل من briefing/available/planned/sources_for يعيد قراءة
+#: الكتالوج كاملاً (كل mcp.json + ملف الأسرار) عدة مرات في الدورة الواحدة. اللقطة محفوظة على كائن
+#: إعداد الدورة نفسه (يُحمَّل من القاعدة لكل دورة) ببصمة النطاق والفصل، ولمدة قصيرة. فحص الصلاحية
+#: الفعلي يبقى عند الاستدعاء (security/gateway يقرأ صف الموظف الحالي)، فسحب الإذن بعد التخطيط نافذ.
+_SNAPSHOT_TTL = 60
+
+
 def _servers(cfg) -> List[tuple]:
     from ..mcp import employee_mcp as EM
     from ..mcp.servers import external_mcp as X
 
     opt_out = set((cfg.business_rules or {}).get("tools_opt_out") or [])
     attached = set(cfg.mcp_servers or [])
+    sig = (getattr(cfg, "id", ""), tuple(sorted(attached)), tuple(sorted(opt_out)), id(X.list_configs), id(EM.list_for))
+    memo = getattr(cfg, "__dict__", {}).get("_tool_snapshot")
+    if memo and memo[0] == sig and _now() - memo[1] < _SNAPSHOT_TTL:
+        return memo[2]
     out = [(c, False) for c in X.list_configs(enabled_only=True)
            if (c.get("scope") or {}).get("employees", True) and X.PREFIX + c["slug"] not in opt_out]
     out += [(c, True) for c in EM.list_for(cfg.id) if X.PREFIX + c["slug"] in attached]
+    try:
+        cfg.__dict__["_tool_snapshot"] = (sig, _now(), out)
+    except (AttributeError, TypeError):
+        pass
     return out
+
+
+def config_version(c: Dict[str, Any]) -> str:
+    """إصدار إعداد الخادم الذي يحدّد معنى النتيجة: العنوان، الأدوات المسموحة، الأدوار (بلا أسرار)."""
+    return hashlib.sha1(json.dumps([c.get("slug"), c.get("url") or c.get("command"), sorted(c.get("allowed_tools") or []),
+                                    c.get("tool_roles") or {}, bool(c.get("private"))], ensure_ascii=False,
+                                   default=str).encode()).hexdigest()[:12]
 
 
 def planned(cfg, phase: str) -> List[Dict[str, Any]]:
@@ -397,9 +508,11 @@ def planned(cfg, phase: str) -> List[Dict[str, Any]]:
     out = []
     for c, private in _servers(cfg):
         srv = X.ExternalMCPServer(c)
-        # ما يصنّفه ``classify`` (بحث/قراءة/أخبار) له طريقه في gather؛ الخطة لما سواه فقط
-        auto = {t.get("name") for t in c.get("tools") or [] if classify(t)} | {c.get("research_tool") or ""}
-        allowed = set(srv.allowed) - auto
+        # ما يصنّفه ``classify`` (بحث/قراءة/أخبار) له طريقه في gather، وما له دور معلن (موجز/أسلوب/
+        # توليد…) له مساره المصرّح به: الخطة التلقائية لما سواهما فقط
+        declared = set((c.get("tool_roles") or {}).keys())
+        auto = {t.get("name") for t in c.get("tools") or [] if _role_of(c, t)} | {c.get("research_tool") or ""}
+        allowed = set(srv.allowed) - auto - declared
         if not allowed:
             continue
         try:
@@ -419,21 +532,7 @@ def _call_planned(context: "ExecutionContext", entry: Dict[str, Any], topic: str
     params = dict(entry.get("args") or {})
     if entry.get("topic_arg"):
         params[entry["topic_arg"]] = topic
-    key = (context.config.id, entry["server"], entry["tool"], json.dumps(params, ensure_ascii=False, sort_keys=True))
-    with _cache_lock:
-        hit = _cache.get(key)
-        if hit and time.time() - hit[0] < ttl:
-            return hit[1]
-    r = context.mcp.call(MCPRequest(employee_id=context.config.id, tool=f"{entry['server']}.{entry['tool']}",
-                                    params=params, context={"server": entry["server"]}))
-    text = re.sub(r"\s+", " ", _compact((r.data.get("text") or "") if r.success else "")).strip()[:size]
-    if not r.success:
-        logger.info("planned tool %s.%s failed: %s", entry["server"], entry["tool"], r.error)
-    if re.search(r"(?i)plan.?limit|rate.?limit|quota", text) and len(text) < 300:
-        text = ""                                            # رسالة حصة لا بيانات
-    if r.success and text:
-        _store(key, text)        # الفشل (مفتاح ناقص/حصة) لا يُخزَّن: يعمل فور إصلاحه
-    return text
+    return _cached_call(context, entry, params, ttl=ttl, size=size)
 
 
 def observe(context: "ExecutionContext") -> List[Dict[str, Any]]:
@@ -513,6 +612,23 @@ def specialty_trends(context: "ExecutionContext") -> List[Dict[str, Any]]:
     x_trends = [str(t.get("name") or t.get("title") or "") for t in context.scratch.get("x_trends") or []][:15]
     if not (headlines or words or x_trends):
         return []
+    from ..cognition.route import is_v2
+
+    reuse_key = ""
+    if is_v2(context):
+        # نفس التخصص والعناوين والإشارات واللغة ⇒ نفس الاختيار: لا نداء نموذج جديد. القراءة لا تمدّد
+        # الصلاحية (``at`` يبقى وقت الاختيار الأصلي)، وforce_fresh يتجاوز الذاكرة.
+        reuse_key = hashlib.sha1(json.dumps([profile, getattr(persona, "language", ""), headlines[:12],
+                                             words, x_trends], ensure_ascii=False).encode()).hexdigest()
+        hit = cfg.runtime_state.flags.get("specialty_trends_cache") or {}
+        ttl = int((cfg.business_rules or {}).get("trends_ttl_minutes", 60)) * 60
+        if (hit.get("key") == reuse_key and time.time() - float(hit.get("at", 0)) < ttl
+                and not (context.event.payload or {}).get("force_fresh")):
+            topics = list(hit.get("topics") or [])
+            context.scratch["specialty_trends"] = topics
+            context.scratch["trend_x_queries"] = [t["x_query"] for t in topics]
+            context.scratch["specialty_trends_cache"] = "hit"
+            return topics
     prompt = (profile + "\n\nعناوين حديثة في مجاله (مرقّمة):\n"
               + ("\n".join(f"{i + 1}. {h}" for i, h in enumerate(headlines[:12])) or "—") +
               f"\n\nلوحات الترند (السعودية): {'، '.join(words) or '—'}\nترندات X: {'، '.join(x_trends) or '—'}\n\n"
@@ -540,6 +656,8 @@ def specialty_trends(context: "ExecutionContext") -> List[Dict[str, Any]]:
                            "headlines": related})
     context.scratch["specialty_trends"] = topics
     context.scratch["trend_x_queries"] = [t["x_query"] for t in topics]
+    if reuse_key and topics:     # اختيار فاشل/فارغ لا يُحفظ كحالة صالحة
+        cfg.runtime_state.flags["specialty_trends_cache"] = {"key": reuse_key, "at": time.time(), "topics": topics}
     return topics
 
 

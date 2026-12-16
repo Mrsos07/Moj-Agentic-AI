@@ -40,6 +40,10 @@ logger = logging.getLogger("aeos.mcp.external")
 
 PROTOCOL_VERSION = "2025-06-18"
 PREFIX = "ext_"
+#: أدوار الأدوات الصريحة (``tool_roles`` في mcp.json). search/news/extract فقط تُستدعى تلقائياً قبل
+#: الكتابة؛ البقية لمسارها المصرّح به (موجز تحريري، تحليل أسلوب، توليد) ولا يختارها البحث العام.
+TOOL_ROLES = ("search", "news", "extract", "research_deep", "brief", "style", "score", "generate",
+              "write", "skip")
 _DEFAULT_TIMEOUT = 30.0
 _MAX_RESULT_CHARS = 6000
 _ROOT = Path(__file__).resolve().parents[4]
@@ -502,7 +506,8 @@ class ExternalMCPServer(IMCPServer):
         return [f"{self.name}.{n}" for n in self.allowed]
 
     def health(self) -> bool:
-        return bool(self.cfg.get("tools"))
+        """جاهز = أدوات مكتشفة وقائمة بيضاء غير فارغة. خادم بلا أدوات مسموحة لا يُختار ولا يُطلب."""
+        return bool(self.cfg.get("tools")) and bool(self.allowed)
 
     def call(self, request: MCPRequest) -> MCPResponse:
         tool = request.tool.split(".", 1)[1] if request.tool.startswith(self.name + ".") else request.tool
@@ -697,6 +702,8 @@ def normalize_config(raw: Dict[str, Any]) -> Dict[str, Any]:
     cfg["allowed_tools"] = None if allowed is None else [str(t) for t in allowed]
     cfg["research_tool"] = str(raw.get("research_tool") or "").strip()
     cfg["research_arg"] = str(raw.get("research_arg") or "").strip()
+    roles = raw.get("tool_roles") if isinstance(raw.get("tool_roles"), dict) else {}
+    cfg["tool_roles"] = {str(k)[:160]: str(v) for k, v in roles.items() if str(v) in TOOL_ROLES}
     cfg["description"] = str(raw.get("description") or "")[:300]
     cfg["enabled"] = bool(raw.get("enabled", True))
     scope = raw.get("scope") if isinstance(raw.get("scope"), dict) else {}
@@ -777,7 +784,7 @@ def update(name: str, patch: Dict[str, Any], registry=None, rediscover: bool = F
     if cur is None:
         raise KeyError(name)
     cfg = dict(cur)
-    for k in ("label", "description", "enabled", "allowed_tools", "research_tool", "research_arg"):
+    for k in ("label", "description", "enabled", "allowed_tools", "research_tool", "research_arg", "tool_roles"):
         if k in patch:
             cfg[k] = patch[k]
     if isinstance(patch.get("scope"), dict):

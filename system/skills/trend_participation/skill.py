@@ -111,7 +111,7 @@ class TrendParticipationSkill(_h.ISkill):
         return _h.ProposedAction(
             capability="publish_content",
             params={"brief": brief, "hashtag": tag, "trend": best["name"],
-                    "research_query": trend_intel.readable(best["name"]),
+                    **_h.research_params({"title": best["name"]}, trend_intel.readable(best["name"])),
                     "media_url": media, "pillar": plan.get("pillar", ""),
                     "format": plan.get("format", "")},
             rationale=f"join trend {best['name']} with an original post ({best.get('why', '')[:80]})",

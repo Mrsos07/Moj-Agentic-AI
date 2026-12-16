@@ -30,7 +30,11 @@ SNAPSHOT_SCRATCH_KEYS = (
     "timeline", "x_trends", "trend_tweets", "trend_hashtags",
     "matched_hashtag", "hashtag_tweets", "top_posts",
     "specialty_news", "news", "mentions", "trends", "interest_tweets",
+    # تحليل الترندات يُخزَّن مع لقطته (كان يضيع عند الاستعادة فلا تصل المشاركة في الترند للمهارة
+    # في دورات الذاكرة). يُستعاد في ملف v2 فقط، وصلاحيته صلاحية اللقطة نفسها.
+    "trend_intel",
 )
+V2_ONLY_KEYS = ("trend_intel",)
 
 # حقول الملاحظات الخاصة بالمصادر (تُستعاد مع اللقطة؛ أخطاء المسح لا تُخزَّن)
 _OBS_PREFIXES = (
@@ -77,9 +81,11 @@ def save_snapshot(workspace: "Workspace", scratch: Dict[str, Any],
 
 
 def restore_snapshot(snap: Dict[str, Any], scratch: Dict[str, Any],
-                     observations: Dict[str, Any]) -> None:
+                     observations: Dict[str, Any], skip: tuple = ()) -> None:
     """استعد اللقطة إلى scratch/observations الدورة الحالية."""
     for k, v in (snap.get("scratch") or {}).items():
+        if k in skip:
+            continue
         scratch[k] = v
     observations.update(snap.get("observations") or {})
 

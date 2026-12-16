@@ -691,6 +691,44 @@ def _generate_quality_post(brief: str, context: "ExecutionContext",
     return text, issues
 
 
+def _research_brief(brief: str, params: Dict[str, Any], context: "ExecutionContext"):
+    """مسار البحث الموحّد لكل منشور/ثريد: موجز موثّق حديث يُعاد استخدامه، وإلا بحث واحد.
+    خبر بلا دليل كافٍ (``require_evidence``) ⇒ (الموجز، سبب التأجيل) بدل الكتابة بلا مصدر."""
+    from ..employee import research
+
+    query = params.get("research_query", "")
+    brief = research.augment_brief(brief, query, context, evidence=params.get("research_evidence"))
+    last = (context.scratch.get("research_log") or [{}])[-1]
+    if query and params.get("require_evidence") and not last.get("items"):
+        return brief, f"أُجّل: لا دليل كافٍ لموضوع «{str(query)[:60]}» — لن أكتب خبراً بلا مصدر"
+    need = research.min_sources(context)
+    if query and need > 1 and not params.get("research_evidence"):
+        found = research.independent_sources((context.scratch.get("research") or {}).get("items") or [])
+        if found < need:
+            if params.get("require_evidence"):
+                return brief, f"أُجّل: الادعاء يحتاج {need} مصدرين مستقلين ووُجد {found}"
+            # المسار المعمّق بلا تأكيد كافٍ: الادعاء غير المؤكد يُحذف من المسودة لا يُخترع
+            brief += ("\n\n⚠️ التحقق غير مكتمل (مصادر مستقلة: %d من %d): لا تذكر أي رقم أو نسبة أو ادعاء "
+                      "لا يرد حرفياً في الأدلة أعلاه، ولا روابط من عندك. اكتب الموقف والتحليل دون تأكيد الوقائع غير المؤكدة."
+                      % (found, need))
+            context.scratch.setdefault("research_decisions", []).append(
+                {"query": str(query)[:120], "decision": "claims_removed", "reason": f"{found}/{need} مصادر مستقلة"})
+    return brief, ""
+
+
+def _final_gate(context: "ExecutionContext", capability: str, text: str, target: str = "",
+                media: str = "", params: Optional[Dict[str, Any]] = None) -> Optional[CapabilityResult]:
+    """آخر فحص قبل أداة الكتابة: النص والوجهة والوسائط النهائية. None = أرسِل."""
+    from ..cognition import final_guard
+
+    verdict, reason = final_guard.check(context, capability, text, target, media, params)
+    if verdict == final_guard.DEFER:
+        return CapabilityResult.deferred(reason, capability)
+    if verdict == final_guard.REJECT:
+        return CapabilityResult.fail(reason, capability)
+    return None
+
+
 class PublishContentCapability(ICapability):
     name = "publish_content"
     required_mcp = ["x"]
@@ -707,9 +745,9 @@ class PublishContentCapability(ICapability):
                 # رسالة إعلامية من المنسّق (بحث عميق مسبق): يكتب منها، فلا بحث سطحي إضافي
                 brief = f"{brief}\n\n{media_brief}"
             else:
-                from ..employee import research
-
-                brief = research.augment_brief(brief, request.params.get("research_query", ""), context)
+                brief, why = _research_brief(brief, request.params, context)
+                if why:
+                    return CapabilityResult.deferred(why, self.name)
             text, issues = _generate_quality_post(brief, context, echo_ref=instructions)
         if not text:
             return CapabilityResult.fail("no content to publish", self.name)
@@ -744,6 +782,9 @@ class PublishContentCapability(ICapability):
         # صورة/فيديو من Pixabay يطابق الموضوع (مهارة stock_media)، ثم صورة مولّدة إن لم يوجد
         media_url = _stock_media(context, text, media_url, request)
         media_url = media_url or _maybe_generate_image(context, text, media_url)
+        gate = _final_gate(context, self.name, text, "", media_url, request.params)
+        if gate is not None:
+            return gate
 
         # Important:
         # app/x will download media_url ONLY if it is a valid URL.
@@ -943,6 +984,9 @@ class ReplyToUserCapability(ICapability):
         # حد X بالطول الفعلي (وأقصر في وضع الاختصار الشديد): نص أطول يعطّل زر «ردّ» فلا يُرسل أبداً.
         # هامش 10: عدّنا للرد الفاشل 288 بينما أظهر X ‎-13 (293) — لا نراهن على تطابق العدّ حرفياً
         reply_text = fit(reply_text, 150 if brief else 270)
+        gate = _final_gate(context, self.name, reply_text, tweet_url, "", request.params)
+        if gate is not None:
+            return gate
 
         res = context.mcp.call(MCPRequest(
             employee_id=context.config.id, tool="reply",
@@ -1624,9 +1668,10 @@ class PublishThreadCapability(ICapability):
         brief = request.params.get("brief") or "اكتب ثريداً مفيداً في مجال تخصصك."
         if not (context.llm and context.llm.available):
             return []
-        from ..employee import research
-
-        brief = research.augment_brief(brief, request.params.get("research_query", ""), context)
+        brief, why = _research_brief(brief, request.params, context)
+        if why:
+            context.scratch["_thread_deferred"] = why
+            return []
         data = context.llm.complete_json(
             system=(
                 "أنت صانع محتوى محترف على X يكتب ثريدات عربية عالية الجودة. "
@@ -1669,6 +1714,9 @@ class PublishThreadCapability(ICapability):
                     lambda hint: "\n\n".join(self._generate_parts(request, context, hint)),
                     context.config, accept=lambda t: len([p for p in t.split("\n\n") if p.strip()]) >= 2)
                 parts = [p for p in joined.split("\n\n") if p.strip()]
+        deferred = context.scratch.pop("_thread_deferred", "")
+        if deferred:
+            return CapabilityResult.deferred(deferred, self.name)
         if len(parts) < 2:
             return CapabilityResult.fail(
                 "could not generate a thread (need at least 2 parts)", self.name)
@@ -1678,6 +1726,9 @@ class PublishThreadCapability(ICapability):
             media_url = ""
         media_url = _stock_media(context, " ".join(parts), media_url, request)
         media_url = media_url or _maybe_generate_image(context, parts[0], media_url)
+        gate = _final_gate(context, self.name, "\n\n".join(parts), "", media_url, request.params)
+        if gate is not None:
+            return gate
 
         res = context.mcp.call(MCPRequest(
             employee_id=context.config.id, tool="post_thread",
@@ -1777,6 +1828,9 @@ class QuotePostCapability(ICapability):
             from ..employee.trend_intel import ensure_hashtag
 
             text = ensure_hashtag(text, request.params["hashtag"])
+        gate = _final_gate(context, self.name, text, tweet_url, "", request.params)
+        if gate is not None:
+            return gate
 
         res = context.mcp.call(MCPRequest(
             employee_id=context.config.id, tool="quote",
@@ -1860,6 +1914,9 @@ class SchedulePostCapability(ICapability):
         if media_url and not _is_http_url(media_url):
             media_url = ""
         run_at = self._run_at(request, context)
+        gate = _final_gate(context, self.name, text, run_at, media_url, request.params)
+        if gate is not None:
+            return gate
         event_id = f"aeos-{context.config.id[:8]}-{uuid.uuid4().hex[:10]}"
 
         res = context.mcp.call(MCPRequest(

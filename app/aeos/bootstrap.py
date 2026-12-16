@@ -44,6 +44,62 @@ from .workspace.manager import WorkspaceManager
 
 logger = logging.getLogger("aeos.bootstrap")
 
+#: المهارات والخوادم الافتراضية: تُطبَّق عند الإنشاء، وتُضاف للموظف القديم ما لم يعطّلها المالك صراحةً
+BASELINE_SKILLS = (
+    "on_this_day", "daily_content_creator", "community_engager",
+    "timeline_engager", "viral_content_creator",
+    "content_quoter", "swipe_file", "directed_engager",
+    "directed_mission",
+)
+#: x وplaywright_x وcontent وmemory أساسية (لا تُفصل)؛ browser/news/image اختيارية
+BASELINE_SERVERS = ("x", "playwright_x", "content", "memory", "browser", "news", "image")
+
+
+def apply_baseline(cfg, installed_skills=None, mcp_servers=None, newly_created: bool = False) -> None:
+    """المهارات/الخوادم بعد تفعيل أو تعديل — آمن عند التكرار.
+
+    كان كل تفعيل يضيف القائمة الافتراضية كاملة فوق ما اختاره المالك، فتعطيل مهارة اختيارية أو
+    فصل أداة لا يصمد أمام أول إعادة تفعيل. الآن:
+    - ``None`` = لم تُحدَّد (أبقِ الحالي)؛ ``[]`` = فارغة عمداً (كل الاختياري معطّل).
+    - ما أزاله المالك يُسجَّل في ``skills_opt_out``/``tools_opt_out`` فلا تعيده الافتراضيات.
+    - الافتراضي الجديد يُضاف للموظف القديم فقط إن لم يعطّله المالك (لا توسيع لما رفضه).
+    """
+    from .services.tools_service import CORE_SERVERS
+    from .skills.registry import canonical
+
+    rules = cfg.business_rules
+    skills_out = set(rules.get("skills_opt_out") or [])
+    tools_out = set(rules.get("tools_opt_out") or [])
+    if installed_skills is not None:
+        new = [canonical(s) for s in dict.fromkeys(installed_skills)]
+        prev = set(BASELINE_SKILLS) | (set() if newly_created else {canonical(s) for s in cfg.installed_skills or []})
+        skills_out = (skills_out | (prev - set(new))) - set(new)
+        cfg.installed_skills = new
+    if mcp_servers is not None:
+        new = list(dict.fromkeys(list(mcp_servers) + ["x"]))     # خادم x إلزامي للتنفيذ على المنصة
+        prev = set(BASELINE_SERVERS) | (set() if newly_created else set(cfg.mcp_servers or []))
+        tools_out = (tools_out | ((prev - set(new)) - set(CORE_SERVERS))) - set(new)
+        cfg.mcp_servers = new
+    # ضمان القدرات الأساسية (إضافةً لا استبدالاً)، ما عدا ما فصله/عطّله المالك صراحةً.
+    # news = متابعة أخبار قوقل حسب تخصص الموظف (Google News RSS، بلا مفتاح).
+    cfg.mcp_servers = list(dict.fromkeys(
+        list(cfg.mcp_servers or []) + list(CORE_SERVERS)
+        + [s for s in BASELINE_SERVERS if s not in tools_out]))
+    # البحث: يُربط تلقائياً متى وُجد مفتاح مزوّد، إلا إن فصله المالك
+    from .mcp.servers.core_mcp import search_provider
+
+    if search_provider()[0] and "search" not in tools_out and rules.get("web_search", True):
+        if "search" not in cfg.mcp_servers:
+            cfg.mcp_servers.append("search")
+    elif not search_provider()[0]:
+        cfg.mcp_servers = [s for s in cfg.mcp_servers if s != "search"]
+    cfg.installed_skills = list(dict.fromkeys(
+        [canonical(s) for s in cfg.installed_skills or []]
+        + [s for s in BASELINE_SKILLS if s not in skills_out]))
+    for key, value in (("skills_opt_out", skills_out), ("tools_opt_out", tools_out)):
+        if value or key in rules:
+            rules[key] = sorted(value)
+
 
 class AEOSPlatform:
     """The assembled AI Employee Operating System."""
@@ -443,16 +499,8 @@ class AEOSPlatform:
                 cookie_label=cookie_label or account_username,
                 persona=Persona.from_dict(persona) if persona else Persona(
                     display_name=account_username),
-                installed_skills=[
-                    "on_this_day", "daily_content_creator", "community_engager",
-                    "timeline_engager", "viral_content_creator",
-                    "content_quoter", "swipe_file", "directed_engager",
-                    "directed_mission",
-                ],
-                mcp_servers=[
-                    "x", "playwright_x", "content", "memory", "browser", "news",
-                    "image",
-                ],
+                installed_skills=list(BASELINE_SKILLS),
+                mcp_servers=list(BASELINE_SERVERS),
                 business_rules=business_rules or {
                     "daily_post_target": 1,
                     "max_posts_per_day": 3,
@@ -485,34 +533,7 @@ class AEOSPlatform:
             ]
         if business_rules:
             cfg.business_rules.update(business_rules)
-        if installed_skills is not None:
-            cfg.installed_skills = list(installed_skills)
-        if mcp_servers is not None:
-            # خادم x إلزامي للتنفيذ على المنصة
-            servers = list(dict.fromkeys(list(mcp_servers) + ["x"]))
-            cfg.mcp_servers = servers
-
-        # ضمان القدرات الأساسية (إضافةً لا استبدالاً): مصدر أخبار حقيقي + مهارات
-        # المحتوى والتفاعل، حتى تعمل الموظفون القدامى فور إعادة تفعيلهم.
-        # news = متابعة أخبار قوقل حسب تخصص الموظف (Google News RSS، بلا مفتاح).
-        _baseline_servers = ["x", "playwright_x", "content", "memory", "browser",
-                             "news", "image"]
-        cfg.mcp_servers = list(dict.fromkeys(list(cfg.mcp_servers or []) + _baseline_servers))
-        # البحث: يُربط تلقائياً متى وُجد مفتاح مزوّد (كان stub فكان يُنزع دائماً).
-        from .mcp.servers.core_mcp import search_provider
-
-        if search_provider()[0]:
-            if "search" not in cfg.mcp_servers:
-                cfg.mcp_servers.append("search")
-        else:
-            cfg.mcp_servers = [s for s in cfg.mcp_servers if s != "search"]
-        _baseline_skills = [
-            "on_this_day", "daily_content_creator", "community_engager",
-            "timeline_engager", "viral_content_creator",
-            "content_quoter", "swipe_file", "directed_engager",
-            "directed_mission",
-        ]
-        cfg.installed_skills = list(dict.fromkeys(list(cfg.installed_skills or []) + _baseline_skills))
+        apply_baseline(cfg, installed_skills, mcp_servers, newly_created=newly_created)
         cfg.business_rules.setdefault("max_posts_per_cycle", 1)
         cfg.business_rules.setdefault("enforce_dialect", True)
         cfg.business_rules.setdefault("enforce_interest_scope", True)

@@ -156,12 +156,17 @@ class ObservePhase(ICognitivePhase):
         if cache_ttl > 0 and not force_fresh:
             snap, age_min = load_snapshot(context.workspace)
             if snap and age_min < cache_ttl and snapshot_has_signals(snap):
-                restore_snapshot(snap, context.scratch, observations)
+                from .route import is_v2
+                from .signal_cache import V2_ONLY_KEYS
+
+                v2 = is_v2(context)
+                restore_snapshot(snap, context.scratch, observations, skip=() if v2 else V2_ONLY_KEYS)
                 observations["signals_cache_age_min"] = round(age_min, 1)
-                try:                       # ترندات التخصص كل دورة حتى مع ذاكرة الرصد
+                fast = (context.scratch.get("route") or {}).get("route") == "fast"
+                try:                       # ترندات التخصص كل دورة حتى مع ذاكرة الرصد (عدا المسار السريع)
                     from ..employee import tool_use
 
-                    st = tool_use.specialty_trends(context)
+                    st = [] if fast else tool_use.specialty_trends(context)
                     if st:
                         observations["specialty_trends"] = [t["topic"] for t in st]
                 except Exception as exc:  # noqa: BLE001
@@ -650,6 +655,18 @@ class ThinkPhase(ICognitivePhase):
         if not (context.llm and context.llm.available):
             context.scratch["thought"] = "heuristic mode (no LLM)"
             return
+        from .route import is_v2
+
+        if is_v2(context):
+            # v2: «التفكير» لم يدخل أي قرار (يُعرض ويُحفظ فقط) وكلّف نداءً كل دورة (p50 3 ث على 226 دورة).
+            # الخطة ومبرراتها تأتي من مقترحات المهارات، وعند قصورها من نداء التخطيط الواحد (planner).
+            goals = context.scratch.get("prioritized_goals") or []
+            plan = context.scratch.get("content_plan") or {}
+            context.scratch["thought"] = (
+                f"تركيز الدورة: {goals[0]['description'] if goals else context.top_goal_description() or '—'}"
+                + (f" | خطة المحتوى: {plan.get('pillar', '')}/{plan.get('format', '')}" if plan else ""))
+            context.scratch["think_mode"] = "deterministic"
+            return
         thought = context.llm.complete(
             system=context.persona_prompt(),
             prompt=(
@@ -673,7 +690,8 @@ class PrioritizePhase(ICognitivePhase):
     name = "prioritize"
 
     def run(self, context: "ExecutionContext") -> None:
-        goals = sorted(context.config.goals, key=lambda g: (g.priority, -g.progress))
+        goals = sorted((g for g in context.config.goals if g.status.value in ("pending", "in_progress")),
+                       key=lambda g: (g.priority, -g.progress))
         context.scratch["prioritized_goals"] = [g.to_dict() for g in goals]
 
 
@@ -871,6 +889,9 @@ class PersonaGuardPhase(ICognitivePhase):
         llm_reject: set = set()
         if llm_candidates and context.llm and context.llm.available:
             llm_reject = self._llm_audit(context, decisions, llm_candidates, reasons)
+        elif llm_candidates and getattr(context, "fail_closed", False):
+            # غياب المزوّد في الوضع المغلق = تعذّر تدقيق، لا موافقة ضمنية
+            llm_reject = self._closed(llm_candidates, reasons, "لا يوجد مزوّد نموذج للتدقيق")
 
         reject = hard_reject | llm_reject
         if not reject:
@@ -912,8 +933,10 @@ class PersonaGuardPhase(ICognitivePhase):
                 attempts += 1
                 cand_reasons: dict = {}
                 if self._deterministic_screen(context, [cand], [0], cand_reasons) or (
-                        context.llm and context.llm.available
-                        and self._llm_audit(context, [cand], [0], cand_reasons)):
+                        self._llm_audit(context, [cand], [0], cand_reasons)
+                        if context.llm and context.llm.available
+                        else getattr(context, "fail_closed", False)
+                        and self._closed([0], cand_reasons, "لا يوجد مزوّد نموذج للتدقيق")):
                     rejected_sigs.add(sig)
                     alt_rejected.append({"arm": learning.arm_of(cand.action),
                                          "reason": str(cand_reasons.get(0, ""))})
@@ -1038,8 +1061,8 @@ class PersonaGuardPhase(ICognitivePhase):
             # المزوّد يبتلع أخطاءه ويعيد نصاً فارغاً: بلا حكم ⇒ لا تمرير في الوضع المغلق
             return self._closed(candidates, reasons, "لم يُعِد النموذج حكماً")
 
-        return self._parse_verdicts(raw, valid=set(candidates),
-                                    min_conf=min_conf, reasons=reasons)
+        return self._parse_verdicts(raw, valid=set(candidates), min_conf=min_conf, reasons=reasons,
+                                    fail_closed=bool(getattr(context, "fail_closed", False)))
 
     @staticmethod
     def _closed(candidates, reasons: dict, why: str) -> set:
@@ -1051,19 +1074,32 @@ class PersonaGuardPhase(ICognitivePhase):
 
     @staticmethod
     def _parse_verdicts(raw: str, valid: set, min_conf: float,
-                        reasons: dict) -> set:
-        """Parse per-action verdicts; supports legacy {"reject": [...]} too."""
-        m = re.search(r"\{.*\}", raw, re.DOTALL)
-        if not m:
-            return set()
-        try:
-            data = json.loads(m.group(0))
-        except Exception:  # noqa: BLE001 - unparseable => fail-open
-            return set()
-        if not isinstance(data, dict):
+                        reasons: dict, fail_closed: bool = False) -> set:
+        """Parse per-action verdicts; supports legacy {"reject": [...]} too.
+
+        ``fail_closed``: لا يمرّ إجراء بلا حكم صالح واحد له. النص التالف و``{}`` والحكم الجزئي
+        والمعرّف المكرر بحكمين متناقضين والثقة خارج [0,1] والحكم غير المعروف = تعذّر تدقيق للإجراء
+        المتأثر وحده (كان كل ذلك موافقة ضمنية). الوضع القديم (fail-open) كما كان تماماً."""
+        def unverified(ids, why: str) -> set:
+            ids = set(ids)
+            if fail_closed and ids:
+                PersonaGuardPhase._closed(sorted(ids), reasons, why)
+                return ids
             return set()
 
+        m = re.search(r"\{.*\}", raw, re.DOTALL)
+        if not m:
+            return unverified(valid, "رد التدقيق ليس JSON")
+        try:
+            data = json.loads(m.group(0))
+        except Exception:  # noqa: BLE001 - unparseable => fail-open (legacy) / closed
+            return unverified(valid, "رد التدقيق JSON تالف")
+        if not isinstance(data, dict):
+            return unverified(valid, "رد التدقيق بلا بنية")
+
         rejected: set = set()
+        seen: Dict[int, str] = {}
+        bad: set = set()
         for v in data.get("verdicts", []) or []:
             if not isinstance(v, dict):
                 continue
@@ -1074,10 +1110,26 @@ class PersonaGuardPhase(ICognitivePhase):
                 continue
             if idx not in valid:
                 continue
-            if str(v.get("verdict", "")).strip().lower() == "reject" and conf >= min_conf:
+            verdict = str(v.get("verdict", "")).strip().lower()
+            if fail_closed and (verdict not in ("approve", "reject") or not 0.0 <= conf <= 1.0
+                                or seen.get(idx, verdict) != verdict):
+                bad.add(idx)
+                continue
+            seen[idx] = verdict
+            if verdict == "reject" and conf >= min_conf:
                 rejected.add(idx)
                 reason = str(v.get("reason", "") or "").strip()[:200]
                 reasons[idx] = f"تدقيق LLM (ثقة {conf:.2f}): {reason}"
+        if fail_closed:
+            legacy = set()
+            for i in data.get("reject", []) or []:
+                try:
+                    legacy.add(int(i))
+                except (TypeError, ValueError):
+                    continue
+            missing = valid - set(seen) - legacy - rejected
+            rejected |= unverified(bad - rejected, "حكم متناقض أو غير صالح")
+            rejected |= unverified(missing - bad, "لا حكم صالح لهذا الإجراء")
 
         # توافق رجعي مع الصيغة القديمة {"reject": [أرقام], "reasons": {...}}
         legacy_reasons = data.get("reasons", {}) if isinstance(data.get("reasons"), dict) else {}
@@ -1268,9 +1320,11 @@ class ExecutePhase(ICognitivePhase):
                     raise
                 _journal_finish(context, "SUCCEEDED" if result.success else "FAILED",
                                 output=result.output, error=result.error or "")
+                deferred = not result.success and bool((result.output or {}).get("deferred"))
                 results.append({
                     **outcome,
-                    "status": "succeeded" if result.success else "failed",
+                    "status": "succeeded" if result.success else ("skipped" if deferred else "failed"),
+                    **({"deferred": True} if deferred else {}),
                     "success": result.success,
                     "output": result.output,
                     "error": result.error,
@@ -1325,15 +1379,22 @@ class EvaluatePhase(ICognitivePhase):
         successes = sum(1 for r in results if r.get("success"))
         skipped = sum(1 for r in results if r.get("status") == "skipped")
         failures = len(results) - successes - skipped
+        from ..employee import goal_progress
+
+        # تقدّم الأهداف من القياس الفعلي فقط: نجاح التنفيذ يُسجَّل «بانتظار القياس» لا تقدّماً
+        goal_progress.record_executions(context.config, results)
+        impact = goal_progress.apply_measurements(context.config)
+        quality = [r for r in results if r.get("success") and isinstance(r.get("output"), dict)
+                   and "quality_issues" in r["output"]]
         context.scratch["evaluation"] = {
             "actions": len(results), "successes": successes, "failures": failures,
             "skipped": skipped,
+            # ثلاثة أبعاد منفصلة: التنفيذ، جودة النص، والأثر المقيس
+            "execution": {"succeeded": successes, "failed": failures, "skipped": skipped},
+            "quality": {"checked": len(quality),
+                        "with_issues": sum(1 for r in quality if r["output"].get("quality_issues"))},
+            "impact": impact,
         }
-        # naive goal progress bump on success
-        if successes:
-            for g in context.config.goals:
-                if g.status.value in ("pending", "in_progress"):
-                    g.progress = min(1.0, g.progress + 0.02 * successes)
 
 
 class LearnPhase(ICognitivePhase):
@@ -1583,6 +1644,8 @@ class EmotionPhase(ICognitivePhase):
 
     #: نسبة تشابه تعني «هذا السطر إعادة صياغة لتعليمة ثابتة» فيُرفض
     _ECHO_THRESHOLD = 0.7
+    #: إصدار تعليمات الاستنتاج: تغييره يبطل الحالات المحفوظة (v2)
+    _PROMPT_VERSION = "emotion-2026-12-16"
 
     def __init__(self, graph_store=None) -> None:
         self._graph = graph_store
@@ -1665,6 +1728,13 @@ class EmotionPhase(ICognitivePhase):
             logger.info("graph memory: recalled facts about %d target handles",
                         len(known))
 
+    def prepare(self, context: "ExecutionContext") -> None:
+        """حقائق العلاقات اللازمة للقرار والحارس فقط (بلا استنتاج الحالة الاختياري ولا نموذج).
+        v2 يستدعيها حين تُتخطّى المرحلة لضغط الميزانية، فلا يفقد القرار تاريخه مع الحساب."""
+        context.scratch.setdefault("graph_handle_facts", {})
+        if self._graph is not None and getattr(self._graph, "available", False):
+            self._load_handle_facts(context)
+
     def run(self, context: "ExecutionContext") -> None:
         context.scratch["emotion_state"] = None
         context.scratch["graph_facts"] = []
@@ -1686,10 +1756,24 @@ class EmotionPhase(ICognitivePhase):
         facts_block = "\n".join(numbered)
         # نفس الحقائق ⇒ نفس الحالة: أعِد استخدام آخر استنتاج بدل نداء LLM جديد
         cache_key = hashlib.sha1(facts_block.encode("utf-8", "ignore")).hexdigest()
-        cached = self._cache.get(context.config.id)
-        if cached and cached.get("key") == cache_key:
+        from .route import is_v2
+
+        v2 = is_v2(context)
+        if v2:
+            # ذاكرة النسخة لا تعيش: المصنع ينشئ المراحل لكل دورة (manager.run_cycle). v2 يحفظ الحالة
+            # في حالة الموظف (محدودة) بمفتاح الحقائق + بصمة الشخصية + إصدار التعليمات
+            persona = context.config.persona.to_dict() if context.config.persona else {}
+            cache_key = hashlib.sha1(json.dumps(
+                [facts_block, persona, self._PROMPT_VERSION], ensure_ascii=False, sort_keys=True,
+                default=str).encode("utf-8", "ignore")).hexdigest()
+            cached = context.config.runtime_state.flags.get("emotion_cache") or {}
+        else:
+            cached = self._cache.get(context.config.id)
+        if cached and cached.get("key") == cache_key and cached.get("state"):
             context.scratch["emotion_state"] = cached["state"]
+            context.scratch["emotion_cache"] = "hit"
             return
+        context.scratch["emotion_cache"] = "miss"
 
         state: Dict[str, Any] = {}
         if context.llm and context.llm.available:
@@ -1761,6 +1845,9 @@ class EmotionPhase(ICognitivePhase):
 
         context.scratch["emotion_state"] = cleaned
         self._cache[context.config.id] = {"key": cache_key, "state": cleaned}
+        if v2:   # الفشل/الحالة الفارغة عادت قبل هنا: لا يُحفظ إلا استنتاج صالح
+            context.config.runtime_state.flags["emotion_cache"] = {
+                "key": cache_key, "state": cleaned, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         if cleaned.get("mood"):
             line = (f"🧭 الحالة العاطفية لهذه الدورة: {cleaned['mood']}"
                     + (f" — {cleaned['tone_adjustment']}" if cleaned.get("tone_adjustment") else ""))

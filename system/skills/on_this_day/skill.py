@@ -89,7 +89,11 @@ class OnThisDaySkill(_h.ISkill):
         return [_h.ProposedAction(
             capability="publish_content",
             params={"brief": brief, "media_url": "",
-                    "pillar": "في مثل هذا اليوم", "format": "insight"},
+                    "pillar": "في مثل هذا اليوم", "format": "insight",
+                    # الأحداث الموثّقة نفسها هي الدليل: لا بحث ويب مكرر عن حدث تاريخي
+                    **_h.research_params({"title": "في مثل هذا اليوم"}, f"في مثل هذا اليوم {_h._today_dates_arabic()}",
+                                         evidence=[{"source": "wikipedia", "title": str(e["year"]),
+                                                    "snippet": e["text"][:220]} for e in batch])},
             rationale=(f"on-this-day documentation post from {len(events)} real "
                        f"Wikipedia events (posts_today={posts_today}<{target})"),
             expected_impact=0.9, urgency=0.85, risk=0.1,

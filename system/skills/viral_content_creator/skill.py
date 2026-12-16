@@ -87,6 +87,8 @@ class ViralContentCreatorSkill(_h.ISkill):
         params = {
             "brief": brief, "media_url": topic["media_url"],
             "pillar": plan.get("pillar", ""), "format": plan.get("format", ""),
+            # الموضوع الانتشاري يمرّ بمسار البحث نفسه (كان بلا research_query فيُكتب بلا أي مصدر)
+            **_h.research_params(topic),
         }
         if parts > 1:
             params["parts"] = parts

@@ -295,6 +295,32 @@ def _rule_based_issues(f: Dict[str, Any]) -> List[Dict[str, str]]:
 
 
 # ─────────────────────────── نقد LLM ───────────────────────────
+def llm_gate(context: "ExecutionContext", findings: Dict[str, Any]) -> str:
+    """v2: سبب الاكتفاء بالقواعد، أو "" لاستدعاء النموذج. القواعد أولاً؛ النموذج للمشكلة الجديدة أو
+    المتكررة، أو ناتج مهم (منشور/رد علني)، أو عينة دورية (``critique_sample_every``). الملف القديم: دائماً ""."""
+    from .route import is_v2
+
+    if not is_v2(context):
+        return ""
+    keys = {i["key"] for i in findings.get("issues") or []}
+    seen = set((context.config.runtime_state.flags.get(_RECURRING_KEY) or {}).keys())
+    if keys - seen:
+        return ""
+    if _recurring_issues(context.config):
+        return ""
+    if findings.get("published_count") or any(
+            r.get("success") and r.get("capability") in ("reply_to_user", "quote_post")
+            for r in context.scratch.get("execution_results") or []):
+        return ""
+    try:
+        every = max(1, int((context.config.business_rules or {}).get("critique_sample_every", 5)))
+    except (TypeError, ValueError):
+        every = 5
+    if int(context.config.runtime_state.cycles_completed) % every == 0:
+        return ""
+    return "لا مشكلة جديدة أو متكررة ولا ناتج علني مهم — القواعد تكفي (عينة دورية كل %d دورات)" % every
+
+
 def build_critique(context: "ExecutionContext") -> Dict[str, Any]:
     """قيّم الدورة وأنتج توجيهات الدورة القادمة (يعمل بلا LLM أيضاً)."""
     findings = deterministic_findings(context)
@@ -317,12 +343,15 @@ def build_critique(context: "ExecutionContext") -> Dict[str, Any]:
     }
 
     llm = getattr(context, "llm", None)
-    if llm is None or not llm.available:
+    gate = llm_gate(context, findings) if llm is not None and llm.available else ""
+    if llm is None or not llm.available or gate:
         critique["verdict"] = (
             "تقييم حتمي بلا نموذج لغوي: "
             + ("لا مشكلات مكتشفة." if not issues
                else "؛ ".join(i["problem"] for i in issues[:3]))
         )
+        if gate:
+            critique["llm_skipped"] = gate
         return critique
 
     facts_lines = [
