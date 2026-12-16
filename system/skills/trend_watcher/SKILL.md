@@ -1,7 +1,8 @@
 ---
 name: trend_watcher
 description: "Proposes researching a source URL provided via a news event."
-kind: employee
+kind: channel
+parent: source_research
 entry: skill.py
 class: TrendWatcherSkill
 order: 50

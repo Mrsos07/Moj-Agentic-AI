@@ -1,7 +1,8 @@
 ---
 name: timeline_engager
 description: "Interest-aware engagement with the authenticated home timeline."
-kind: employee
+kind: channel
+parent: engagement
 entry: skill.py
 class: TimelineEngagerSkill
 order: 80

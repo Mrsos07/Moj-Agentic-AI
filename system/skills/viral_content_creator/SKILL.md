@@ -1,7 +1,8 @@
 ---
 name: viral_content_creator
 description: "Creates original, timely 'viral' content about trending topics the employee saw on its timeline within its field of interest."
-kind: employee
+kind: channel
+parent: content_creator
 entry: skill.py
 class: ViralContentCreatorSkill
 order: 90

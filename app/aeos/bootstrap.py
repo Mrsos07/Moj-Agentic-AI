@@ -46,10 +46,7 @@ logger = logging.getLogger("aeos.bootstrap")
 
 #: المهارات والخوادم الافتراضية: تُطبَّق عند الإنشاء، وتُضاف للموظف القديم ما لم يعطّلها المالك صراحةً
 BASELINE_SKILLS = (
-    "on_this_day", "daily_content_creator", "community_engager",
-    "timeline_engager", "viral_content_creator",
-    "content_quoter", "swipe_file", "directed_engager",
-    "directed_mission",
+    "on_this_day", "content_creator", "engagement", "content_quoter", "swipe_file", "directed_actions",
 )
 #: x وplaywright_x وcontent وmemory أساسية (لا تُفصل)؛ browser/news/image اختيارية
 BASELINE_SERVERS = ("x", "playwright_x", "content", "memory", "browser", "news", "image")
@@ -65,14 +62,17 @@ def apply_baseline(cfg, installed_skills=None, mcp_servers=None, newly_created: 
     - الافتراضي الجديد يُضاف للموظف القديم فقط إن لم يعطّله المالك (لا توسيع لما رفضه).
     """
     from .services.tools_service import CORE_SERVERS
-    from .skills.registry import canonical
+    from .skills.system_skills import composite_map
 
+    composites = composite_map()
     rules = cfg.business_rules
     skills_out = set(rules.get("skills_opt_out") or [])
     tools_out = set(rules.get("tools_opt_out") or [])
     if installed_skills is not None:
-        new = [canonical(s) for s in dict.fromkeys(installed_skills)]
-        prev = set(BASELINE_SKILLS) | (set() if newly_created else {canonical(s) for s in cfg.installed_skills or []})
+        # الأسماء تُحفظ كما اختارها المالك (مركّبة أو قناة بعينها) — التحويل يحدث عند الحل لا عند الحفظ،
+        # وإلا ضاع اختيار «قناة واحدة من مهارتين» (الترحيل لا يوسّع الصلاحيات)
+        new = list(dict.fromkeys(installed_skills))
+        prev = set(BASELINE_SKILLS) | (set() if newly_created else set(cfg.installed_skills or []))
         skills_out = (skills_out | (prev - set(new))) - set(new)
         cfg.installed_skills = new
     if mcp_servers is not None:
@@ -93,9 +93,15 @@ def apply_baseline(cfg, installed_skills=None, mcp_servers=None, newly_created: 
             cfg.mcp_servers.append("search")
     elif not search_provider()[0]:
         cfg.mcp_servers = [s for s in cfg.mcp_servers if s != "search"]
-    cfg.installed_skills = list(dict.fromkeys(
-        [canonical(s) for s in cfg.installed_skills or []]
-        + [s for s in BASELINE_SKILLS if s not in skills_out]))
+    current = list(cfg.installed_skills or [])
+
+    def wanted(name: str) -> bool:
+        # مهارة مركّبة لموظف عنده إعداد على مستوى القناة (قناة مثبّتة أو معطّلة) لا تُضاف فوقه:
+        # إضافتها كانت ستفعّل القناة التي أوقفها
+        chans = composites.get(name, [])
+        return name not in skills_out and not any(c in current or c in skills_out for c in chans)
+
+    cfg.installed_skills = list(dict.fromkeys(current + [s for s in BASELINE_SKILLS if wanted(s)]))
     for key, value in (("skills_opt_out", skills_out), ("tools_opt_out", tools_out)):
         if value or key in rules:
             rules[key] = sorted(value)

@@ -1,7 +1,8 @@
 ---
 name: directed_mission
 description: "Execute a free-form owner mission where the EMPLOYEE picks the target."
-kind: employee
+kind: channel
+parent: directed_actions
 entry: skill.py
 class: DirectedMissionSkill
 order: 110

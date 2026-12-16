@@ -50,8 +50,10 @@ class ObservePhase(ICognitivePhase):
     name = "observe"
 
     def run(self, context: "ExecutionContext") -> None:
+        from ..employee import tool_use as _tools
         from ..memory.context_builder import Section, build, default_budget
 
+        _tools.refresh_context(context)    # الأدوات المتاحة وإشعار تغيّرها (كان مهارة system_tools)
         recall = context.memory.recall_all(context.config.id, limit=5)
         layers = Section("layers", "", default_budget("layers", 350))
         for rank, (layer, records) in enumerate(recall.items()):

@@ -391,7 +391,9 @@ try:
     legacy = make_cfg(id="old", installed_skills=["daily_content_creator"], mcp_servers=["x"])
     plat._repo.cfg = legacy
     plat.toggle_agent(platform="x", account_username="old", enabled=False, user_id=1)
-    check("موظف قديم بلا تعطيل صريح يحصل على الافتراضيات", set(BS.BASELINE_SKILLS) <= set(legacy.installed_skills))
+    check("موظف قديم بلا تعطيل صريح يحصل على الافتراضيات (عدا مركّبة اختار منها قناة بعينها)",
+          set(BS.BASELINE_SKILLS) - {"content_creator"} <= set(legacy.installed_skills)
+          and "content_creator" not in legacy.installed_skills, legacy.installed_skills)
     snap = (list(legacy.installed_skills), list(legacy.mcp_servers), dict(legacy.business_rules))
     plat.toggle_agent(platform="x", account_username="old", enabled=False, user_id=1)
     check("تفعيل مرتين ⇒ نفس الإعدادات (آمن عند التكرار)",
@@ -722,6 +724,94 @@ try:
     check("معمّق + خبر يتطلب دليلاً ⇒ تأجيل (لا اختلاق)", "مصدرين مستقلين" in why, why)
 finally:
     TU3.gather, R3.sources_for = _o_tg, _o_src
+
+# ═════════════════════════ B4 ═════════════════════════
+print("B4) دمج المهارات: 8 مهارات وظيفية، القنوات تحفظ أسماءها وأولوياتها، والترحيل لا يوسّع الصلاحيات")
+from app.aeos.skills import builtin as B4, system_skills as SS4  # noqa: E402
+from app.aeos.skills.registry import SkillRegistry as SR4  # noqa: E402
+from app.aeos.planner.planner import SkillBasedPlanner  # noqa: E402
+
+loaded = [s.name for s in B4.default_skills()]
+employee8 = [n for n in loaded if n != "custom_skills"]
+check("8 مهارات وظيفية بالضبط (+ مشغّل المخصّصة خارج العدّ)", len(employee8) == 8 and set(employee8) == {
+    "content_creator", "engagement", "directed_actions", "source_research", "content_quoter", "swipe_file",
+    "on_this_day", "trend_participation"}, employee8)
+reg4 = SR4()
+for s in B4.default_skills():
+    reg4.register(s)
+OLD_BASELINE = ["on_this_day", "daily_content_creator", "community_engager", "timeline_engager",
+                "viral_content_creator", "content_quoter", "swipe_file", "directed_engager", "directed_mission"]
+old_order = ["directed_engager", "directed_mission", "community_engager", "custom_skills", "trend_participation",
+             "content_quoter", "swipe_file", "on_this_day", "daily_content_creator", "viral_content_creator",
+             "timeline_engager"]
+got_old = [s.name for s in reg4.resolve(OLD_BASELINE)]
+check("موظف قديم بالأسماء القديمة ⇒ نفس القنوات ونفس ترتيب الحجز (بلا الأغلفة الثلاثة)", got_old == old_order, got_old)
+got_new = [s.name for s in reg4.resolve(list(__import__("app.aeos.bootstrap", fromlist=["x"]).BASELINE_SKILLS))]
+check("الأسماء الجديدة ⇒ القنوات نفسها بالترتيب نفسه", got_new == old_order, got_new)
+check("اسم قديم + جديد لنفس المهارة ⇒ قناة واحدة لكل اسم",
+      [s.name for s in reg4.resolve(["content_creator", "daily_content_creator", "daily_content_creator"])].count(
+          "daily_content_creator") == 1)
+only_daily = [s.name for s in reg4.resolve(["content_creator"], ["viral_content_creator"])]
+check("تعطيل قناة من مهارة مثبّتة يبقى نافذاً", "daily_content_creator" in only_daily
+      and "viral_content_creator" not in only_daily, only_daily)
+one = [s.name for s in reg4.resolve(["timeline_engager"])]
+check("تثبيت قناة واحدة بالاسم القديم ⇒ تلك القناة وحدها (لا توسيع)", "timeline_engager" in one
+      and "community_engager" not in one, one)
+check("القنوات تحمل أسماءها القديمة ⇒ سجل التعلّم (فعل|مصدر) لا يختلط",
+      {"daily_content_creator", "community_engager"} <= set(got_old))
+
+from app.aeos.bootstrap import apply_baseline  # noqa: E402
+
+leg = make_cfg(installed_skills=["daily_content_creator", "community_engager"], mcp_servers=["x"])
+apply_baseline(leg)
+check("الترحيل/التفعيل لا يضيف المهارة المركّبة فوق اختيار القناة (القناة المتوقفة تبقى متوقفة)",
+      "content_creator" not in leg.installed_skills and "engagement" not in leg.installed_skills
+      and "viral_content_creator" not in leg.installed_skills, leg.installed_skills)
+fresh4 = make_cfg()
+apply_baseline(fresh4, newly_created=True)
+check("موظف جديد ⇒ الأسماء الجديدة", {"content_creator", "engagement", "directed_actions"} <= set(fresh4.installed_skills))
+
+sys.path.insert(0, str(ROOT / "scripts"))
+from migrate_skills import plan_one  # noqa: E402
+
+comp = SS4.composite_map()
+new1, _ = plan_one(OLD_BASELINE, [], comp)
+check("الترحيل: كل قنوات المهارة مثبّتة ⇒ اسمها الجديد", {"content_creator", "engagement", "directed_actions"} <= set(new1)
+      and not any(c in new1 for c in ("daily_content_creator", "community_engager")), new1)
+new2, _ = plan_one(new1, [], comp)
+check("الترحيل مرتين ⇒ نفس النتيجة (آمن عند التكرار)", new2 == new1)
+part, _ = plan_one(["daily_content_creator", "swipe_file"], [], comp)
+check("قناة واحدة مثبّتة ⇒ تبقى باسمها القديم (لا تُفعَّل الأخرى)", part == ["daily_content_creator", "swipe_file"], part)
+opt, conf = plan_one(["daily_content_creator", "viral_content_creator"], ["viral_content_creator"], comp)
+check("قناة معطّلة صراحةً تمنع الدمج", "content_creator" not in opt, opt)
+_, conf = plan_one(["content_creator", "daily_content_creator"], [], comp)
+check("التعارضات تُسجَّل في التقرير التجريبي", conf, conf)
+
+# ── v2: موضوع واحد لكل فرصة ومنع تكرار المقترح دلالياً ──
+from app.aeos.skills.base import ProposedAction as PA4  # noqa: E402
+
+VC = SS4.channel_class("viral_content_creator")
+vc_ctx = v2_ctx({"posts_today": 0})
+vc_ctx.scratch["content_topic_claimed"] = "قرار أوبك"
+check("v2: الانتشارية لا تقترح منشوراً ثانياً بعد اختيار القناة اليومية موضوع الفرصة", VC().propose(vc_ctx) == [])
+
+
+def pub(q, impact, **extra):
+    return PA4(capability="publish_content", params={"brief": f"صياغة {impact}", "research_query": q, **extra},
+               expected_impact=impact)
+
+
+dd_ctx = v2_ctx({"posts_today": 0})
+props4 = [pub("قرار أوبك بلس", 0.7), pub("أوبك بلس قرار", 0.8), pub("التضخم في السعودية", 0.6),
+          pub("قرار أوبك بلس", 0.9, owner_directed=True)]
+kept = SkillBasedPlanner._semantic_dedupe(props4, dd_ctx)
+check("نفس الموضوع بصياغتين ⇒ مقترح واحد (الأعلى أثراً)", sum(1 for p in kept if not p.params.get("owner_directed")
+      and "أوبك" in p.params["research_query"]) == 1 and any(p.expected_impact == 0.8 for p in kept), kept)
+check("موضوعان مختلفان لا يُدمجان، وأمر المالك لا يُمس", any("التضخم" in p.params["research_query"] for p in kept)
+      and any(p.params.get("owner_directed") for p in kept))
+k2 = SkillBasedPlanner._semantic_dedupe([pub("أوبك", 0.5, run_at="2026-12-17 09:00"),
+                                         pub("أوبك", 0.6, run_at="2026-12-17 18:00")], dd_ctx)
+check("موعدان صريحان مختلفان لا يُدمجان", len(k2) == 2)
 
 print()
 if FAILED:

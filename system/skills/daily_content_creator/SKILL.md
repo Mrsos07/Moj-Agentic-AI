@@ -1,7 +1,8 @@
 ---
 name: daily_content_creator
 description: "Proposes an original post ONLY when there is a real, grounded topic."
-kind: employee
+kind: channel
+parent: content_creator
 entry: skill.py
 class: DailyContentCreatorSkill
 order: 30

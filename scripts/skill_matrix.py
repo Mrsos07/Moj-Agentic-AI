@@ -68,17 +68,24 @@ def main() -> int:
     lines = ["# مصفوفة المهارات والأدوات (من الكتالوج الفعلي)", "",
              f"عدّ الموظفين: {why or counts.get('employees')}", "",
              "## المهارات (kind: employee)", "",
-             "| المهارة | مفعّلة | always_on | claim_priority | القدرات المقترحة | الخادم | مسموحة لـ | أفعال قدراتها في خط الأساس (مشتركة بين المهارات، غير منسوبة) |",
+             "| المهارة | مفعّلة | always_on | claim_priority | القدرات المقترحة | الخادم | تثبيتات (المهارة + قنواتها بأسمائها القديمة) | أفعال قدراتها في خط الأساس (مشتركة بين المهارات، غير منسوبة) |",
              "|---|---|---|---|---|---|---|---|"]
     for s in SS._employee_specs():
-        cls = SS.employee_skill_class(s["cls"])
-        caps = list(getattr(cls, "uses_capabilities", []) or s.get("uses_capabilities") or [])
+        inst = SS.employee_skill_class(s["cls"])()
+        caps = list(getattr(inst, "uses_capabilities", []) or s.get("uses_capabilities") or [])
         servers = sorted({CAP_SERVER.get(c, "?") for c in caps}) or ["— (لا يقترح أفعالاً)"]
-        allowed = (counts or {}).get("skills", {}).get(s["slug"], "—") if counts else "—"
+        names = [s["slug"], *getattr(inst, "channels", ())]
+        allowed = sum((counts or {}).get("skills", {}).get(n, 0) for n in names) if counts else "—"
         executed = sum(used_actions.get(c, 0) for c in caps) if used_actions else "—"
-        lines.append(f"| {s['slug']} | {'نعم' if s.get('enabled', True) else 'لا'} | "
-                     f"{'نعم' if getattr(cls, 'always_on', False) else ''} | {getattr(cls, 'claim_priority', 0)} | "
+        chans = getattr(inst, "channels", ())
+        label = s["slug"] + (f" (قنوات: {', '.join(f'{c}[{ch.claim_priority}]' for c, ch in zip(chans, inst.channel_instances()))})"
+                             if chans else "")
+        lines.append(f"| {label} | {'نعم' if s.get('enabled', True) else 'لا'} | "
+                     f"{'نعم' if getattr(inst, 'always_on', False) else ''} | {getattr(inst, 'claim_priority', 0)} | "
                      f"{', '.join(caps) or '—'} | {'؛ '.join(servers)} | {allowed} | {executed} |")
+    lines += ["", "خصائص (kind: feature — لا تقترح أفعالاً، تُطفأ من اللوحة): "
+              + "، ".join(f"{s['slug']} ({'مفعّلة' if s.get('enabled', True) else 'مطفأة'})"
+                         for s in SS.list_skills() if s.get("kind") == "feature")]
     lines += ["", f"المرحلة: المقترح في {PHASE['propose']}، والأثر في {PHASE['execute']}.", "",
               "## خوادم MCP الخارجية وأدوارها", "",
               "| الخادم | مفعّل | جاهز (أدوات مسموحة) | الأداة | مسموحة | الدور المعلن | الدور الفعلي في البحث العام | مستدعاة (خط الأساس) |",

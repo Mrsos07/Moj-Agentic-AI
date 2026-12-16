@@ -127,6 +127,33 @@ def available(cfg) -> List[Dict[str, Any]]:
     return out
 
 
+def refresh_context(context: "ExecutionContext") -> List[Dict[str, Any]]:
+    """تهيئة سياق الدورة بأدوات القراءة المتاحة (كانت مهارة system_tools «تقترح» لا شيء لتفعل هذا).
+
+    يملأ ``available_tools`` و``tool_briefing`` من لقطة الدورة الواحدة، ويُعلم المالك مرة عند تغيّر
+    مجموعة الأدوات. الخاصية تُطفأ من اللوحة كما كانت (system_tools: kind feature)."""
+    from ..skills import system_skills
+
+    try:
+        tools = available(context.config)
+    except Exception:  # noqa: BLE001 - الأدوات تحسين لا شرط للدورة
+        return []
+    context.scratch["available_tools"] = tools
+    context.scratch["tool_briefing"] = briefing(context.config) if tools else ""
+    if not system_skills.is_enabled("system_tools"):
+        return tools
+    signature = sorted({f"{t['label']}:{t['role']}" for t in tools})
+    flags = context.config.runtime_state.flags
+    if signature and flags.get("tools_signature") != signature:
+        flags["tools_signature"] = signature
+        context.emit_progress(
+            "🧰 أدوات صرت أستخدمها تلقائياً قبل الكتابة: "
+            + "، ".join(dict.fromkeys(t["label"] for t in tools)), intent="aeos_cycle_thinking")
+    elif not signature:
+        flags.pop("tools_signature", None)
+    return tools
+
+
 def briefing(cfg) -> str:
     """سطر للموظف: ما الأدوات المتاحة له وكيف تُستخدم (يُحقن في تعليماته)."""
     tools = available(cfg)
@@ -480,7 +507,8 @@ def _servers(cfg) -> List[tuple]:
 
     opt_out = set((cfg.business_rules or {}).get("tools_opt_out") or [])
     attached = set(cfg.mcp_servers or [])
-    sig = (getattr(cfg, "id", ""), tuple(sorted(attached)), tuple(sorted(opt_out)), id(X.list_configs), id(EM.list_for))
+    sig = (getattr(cfg, "id", ""), tuple(sorted(attached)), tuple(sorted(opt_out)), id(X.list_configs), id(EM.list_for),
+           X.CATALOG_VERSION[0], getattr(EM, "CATALOG_VERSION", [0])[0])
     memo = getattr(cfg, "__dict__", {}).get("_tool_snapshot")
     if memo and memo[0] == sig and _now() - memo[1] < _SNAPSHOT_TTL:
         return memo[2]

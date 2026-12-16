@@ -1,25 +1,21 @@
 # مصفوفة المهارات والأدوات (من الكتالوج الفعلي)
 
-عدّ الموظفين: لم يُطلب
+عدّ الموظفين: 2
 
 ## المهارات (kind: employee)
 
-| المهارة | مفعّلة | always_on | claim_priority | القدرات المقترحة | الخادم | مسموحة لـ | أفعالها المنفّذة (خط الأساس) |
+| المهارة | مفعّلة | always_on | claim_priority | القدرات المقترحة | الخادم | تثبيتات (المهارة + قنواتها بأسمائها القديمة) | أفعال قدراتها في خط الأساس (مشتركة بين المهارات، غير منسوبة) |
 |---|---|---|---|---|---|---|---|
-| system_tools | نعم | نعم | -100 | — | — (لا يقترح أفعالاً) | — | 0 |
-| unslop_guard | نعم | نعم | -100 | — | — (لا يقترح أفعالاً) | — | 0 |
-| stock_media | نعم | نعم | -100 | — | — (لا يقترح أفعالاً) | — | 0 |
-| trend_participation | نعم | نعم | 75 | publish_content, quote_post, reply_to_user | x (+content)؛ x (+content، research)؛ x (+content، search/ext research، image/pixabay) | — | 160 |
-| on_this_day | نعم |  | 45 | publish_content | x (+content، search/ext research، image/pixabay) | — | 73 |
-| daily_content_creator | نعم |  | 40 | publish_content | x (+content، search/ext research، image/pixabay) | — | 73 |
-| community_engager | نعم |  | 90 | reply_to_user, like_post, read_notifications | playwright_x؛ x؛ x (+content) | — | 98 |
-| trend_watcher | نعم |  | 5 | research_topic, store_knowledge | memory؛ search | — | 0 |
-| content_quoter | نعم |  | 60 | quote_post | x (+content، research) | — | 7 |
-| swipe_file | نعم |  | 50 | bookmark_post | x | — | 4 |
-| timeline_engager | نعم |  | 10 | browse_timeline, like_post, retweet_post, reply_to_user, follow_user | playwright_x؛ x؛ x (+content) | — | 147 |
-| viral_content_creator | نعم |  | 35 | publish_content | x (+content، search/ext research، image/pixabay) | — | 73 |
-| directed_engager | نعم | نعم | 100 | reply_to_user, like_post, retweet_post | x؛ x (+content) | — | 124 |
-| directed_mission | نعم | نعم | 100 | reply_to_user, like_post, retweet_post, quote_post, follow_user | x؛ x (+content)؛ x (+content، research) | — | 154 |
+| trend_participation | نعم | نعم | 75 | publish_content, quote_post, reply_to_user | x (+content)؛ x (+content، research)؛ x (+content، search/ext research، image/pixabay) | 0 | 30 |
+| on_this_day | نعم |  | 45 | publish_content | x (+content، search/ext research، image/pixabay) | 2 | 23 |
+| content_creator (قنوات: daily_content_creator[40], viral_content_creator[35]) | نعم |  | 40 | publish_content | x (+content، search/ext research، image/pixabay) | 4 | 23 |
+| engagement (قنوات: community_engager[90], timeline_engager[10]) | نعم |  | 90 | reply_to_user, like_post, read_notifications, browse_timeline, retweet_post, follow_user | playwright_x؛ x؛ x (+content) | 4 | 7 |
+| source_research (قنوات: trend_watcher[5]) | نعم |  | 5 | research_topic, store_knowledge | memory؛ search | 1 | 0 |
+| content_quoter | نعم |  | 60 | quote_post | x (+content، research) | 2 | 3 |
+| swipe_file | نعم |  | 50 | bookmark_post | x | 2 | 0 |
+| directed_actions (قنوات: directed_engager[100], directed_mission[100]) | نعم | نعم | 100 | reply_to_user, like_post, retweet_post, quote_post, follow_user | x؛ x (+content)؛ x (+content، research) | 4 | 10 |
+
+خصائص (kind: feature — لا تقترح أفعالاً، تُطفأ من اللوحة): stock_media (مفعّلة)، system_tools (مفعّلة)، unslop_guard (مفعّلة)
 
 المرحلة: المقترح في plan (PlanPhase ← SkillBasedPlanner)، والأثر في execute (ExecutePhase ← capabilities).
 

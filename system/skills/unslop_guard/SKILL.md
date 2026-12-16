@@ -1,7 +1,7 @@
 ---
 name: unslop_guard
 description: "مهارة تلقائية لكل موظف: تطبّق مهارة unslop على كل ما يكتبه (منشور، رد، اقتباس، ثريد، منشور مجدول) — تكشف علامات الكتابة الآلية بالعربية والإنجليزية وتعيد الكتابة مرة واحدة بتصحيح محدد قبل النشر."
-kind: employee
+kind: feature
 entry: skill.py
 class: UnslopGuardSkill
 order: 6

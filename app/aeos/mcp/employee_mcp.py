@@ -98,7 +98,12 @@ def _read(employee_id: str) -> List[Dict[str, Any]]:
     return [c for c in sealed.read(path, []) if c.get("employee_id") == employee_id]
 
 
+#: يزيد مع كل كتابة — يبطل لقطة أدوات الدورة (tool_use._servers) فوراً
+CATALOG_VERSION = [0]
+
+
 def _write(employee_id: str, items: List[Dict[str, Any]]) -> None:
+    CATALOG_VERSION[0] += 1
     path = _path(employee_id)
     X._atomic_write(path, sealed.envelope(items))
     # Old short IDs could collide. Remove only records matching the complete owner ID.

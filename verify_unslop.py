@@ -198,11 +198,16 @@ def check_wiring() -> None:
     from app.aeos.skills import builtin as BI
     from app.aeos.skills.registry import SkillRegistry
 
+    from app.aeos.employee import unslop as U
+    from app.aeos.skills import system_skills as SS
+
     reg = SkillRegistry()
     for s in BI.default_skills():
         reg.register(s)
-    check("unslop_guard تعمل لكل موظف دون تثبيت (always_on)",
-          "unslop_guard" in [s.name for s in reg.resolve([])])
+    # 2026-12-16: unslop_guard خاصية داخل مسار الكتابة (kind: feature) لا «مهارة» لا تقترح شيئاً
+    check("unslop تعمل لكل موظف دون تثبيت (خاصية مسار الكتابة، تُطفأ من اللوحة)",
+          "unslop_guard" not in [s.name for s in reg.resolve([])] and U.enabled(ctx_with([]).config)
+          and (SS.get("unslop_guard") or {}).get("kind") == "feature")
 
     ctx = ctx_with([])
     check("بوابة الجودة تعلّم ai_slop", "ai_slop" in H._quality_issues(SLOP_AR, ctx))

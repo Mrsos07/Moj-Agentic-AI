@@ -334,7 +334,27 @@ def _is_weak_topic(title: str, summary: str) -> bool:
     return False
 
 
+_CANDIDATE_KEYS = ("top_posts", "matched_hashtag", "hashtag_tweets", "specialty_trends", "specialty_news",
+                   "x_trends", "trend_tweets", "trends", "news", "timeline", "trend_owned")
+
+
 def _grounded_candidates(context: "ExecutionContext") -> List[dict]:
+    """مجموعة الموضوعات تُحسب مرة واحدة في الدورة (v2): القناتان اليومية والانتشارية كانتا تحسبانها كلٌّ
+    على حدة. البصمة = هوية مدخلات الرصد نفسها، فأي تغيّر فيها يعيد الحساب."""
+    from ..cognition.route import is_v2
+
+    if not is_v2(context):
+        return _compute_grounded_candidates(context)
+    sig = tuple((k, id(context.scratch.get(k)), len(context.scratch.get(k) or ())) for k in _CANDIDATE_KEYS)
+    hit = context.scratch.get("_grounded_candidates")
+    if hit and hit[0] == sig:
+        return [dict(c) for c in hit[1]]
+    out = _compute_grounded_candidates(context)
+    context.scratch["_grounded_candidates"] = (sig, [dict(c) for c in out])
+    return out
+
+
+def _compute_grounded_candidates(context: "ExecutionContext") -> List[dict]:
     """ALL real grounded topic candidates within specialty, best first.
 
     الفصل بين «جمع المرشّحين» و«الاختيار» مقصود: الترتيب الحتمي هنا مجرد

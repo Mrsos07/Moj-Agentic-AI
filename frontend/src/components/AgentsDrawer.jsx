@@ -44,6 +44,13 @@ function IdentityPreviewImage({ src, alt, className }) {
 }
 
 const SKILL_LABELS = {
+  content_creator: 'صناعة المحتوى (يومي + ترند)',
+  engagement: 'التفاعل (المنشنات + التايم لاين)',
+  directed_actions: 'تنفيذ أوامرك المباشرة',
+  source_research: 'بحث المصدر ومتابعة الموضوع',
+  trend_participation: 'المشاركة في الترند',
+  custom_skills: 'المهارات المخصّصة',
+  directed_mission: 'مهمة حرّة من الشات',
   on_this_day: 'أحداث في مثل هذا اليوم (توثيق تاريخي)',
   daily_content_creator: 'إنشاء محتوى يومي',
   community_engager: 'التفاعل مع المجتمع',
@@ -128,7 +135,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
   const [expanded, setExpanded] = useState({})  // label -> bool (persona editor)
   const [pForm, setPForm] = useState({})        // label -> persona/goals form
   const [savingP, setSavingP] = useState({})    // label -> bool
-  const [catalog, setCatalog] = useState({ skills: [], mcp_servers: [] })
+  const [catalog, setCatalog] = useState({ skills: [], mcp_servers: [], skill_channels: {} })
   const [personaMeta, setPersonaMeta] = useState({ interests: [], templates: {} })
   const [genBusy, setGenBusy] = useState({})   // label -> bool (AI generate)
   const [cloneBusy, setCloneBusy] = useState({}) // label -> bool (استنساخ حساب)
@@ -179,8 +186,9 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
       const accounts = accRes.data?.accounts || []
       const agents = agentsRes.data?.agents || []
       setCatalog({
-        skills: catRes.data?.skills || [],
+        skills: (catRes.data?.skills || []).filter(s => s !== 'custom_skills'),
         mcp_servers: (catRes.data?.mcp_servers || []).map(m => (typeof m === 'string' ? m : m.name)),
+        skill_channels: catRes.data?.skill_channels || {},
       })
       const tplMap = {}
       ;(tplRes.data?.templates || []).forEach(t => { tplMap[t.interest] = t })
@@ -355,7 +363,7 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
             voice_pending: null,
             brief: '',
             goals: (agent?.goals || []).map(g => g.description).join('\n'),
-            skills: agent?.installed_skills || ['daily_content_creator', 'community_engager'],
+            skills: agent?.installed_skills || ['content_creator', 'engagement'],
             mcps: agent?.mcp_servers || ['x', 'content', 'memory'],
             // ── سقوف الدورة الواحدة ──
             max_actions_per_cycle: br.max_actions_per_cycle ?? 5,
@@ -456,6 +464,33 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
   )
 
   const splitLines = (s) => (s || '').split('\n').map(x => x.trim()).filter(Boolean)
+
+  // مهارة مركّبة: مفعّلة باسمها (كل القنوات) أو بقنوات بعينها بأسمائها القديمة. إيقاف قناة من مهارة
+  // مثبّتة باسمها يحوّلها إلى قائمة قنواتها الباقية (الخادم يسجّل المحذوف في skills_opt_out).
+  const skillChannelsOn = (label, sk) => {
+    const cur = pForm[label]?.skills || []
+    const chans = catalog.skill_channels?.[sk] || []
+    return chans.filter(ch => cur.includes(sk) || cur.includes(ch))
+  }
+  const toggleSkill = (label, sk, channel) => {
+    setPForm(pf => {
+      const chans = catalog.skill_channels?.[sk] || []
+      let cur = new Set((pf[label]?.skills) || [])
+      if (!channel) {
+        const on = cur.has(sk) || chans.some(ch => cur.has(ch))
+        chans.forEach(ch => cur.delete(ch))
+        on ? cur.delete(sk) : cur.add(sk)
+      } else {
+        const active = chans.filter(ch => cur.has(sk) || cur.has(ch))
+        const next = active.includes(channel) ? active.filter(ch => ch !== channel) : [...active, channel]
+        cur.delete(sk)
+        chans.forEach(ch => cur.delete(ch))
+        if (next.length === chans.length) cur.add(sk)
+        else next.forEach(ch => cur.add(ch))
+      }
+      return { ...pf, [label]: { ...(pf[label] || {}), skills: Array.from(cur) } }
+    })
+  }
 
   const toggleInList = (label, field, value) => {
     setPForm(pf => {
@@ -2058,13 +2093,24 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {(catalog.skills.length ? catalog.skills : ['daily_content_creator','community_engager','trend_watcher']).map(sk => {
-                            const on = (pForm[label]?.skills || []).includes(sk)
+                          {(catalog.skills.length ? catalog.skills : ['content_creator','engagement','source_research']).map(sk => {
+                            const chans = catalog.skill_channels?.[sk] || []
+                            const activeChans = skillChannelsOn(label, sk)
+                            const on = (pForm[label]?.skills || []).includes(sk) || activeChans.length > 0
                             return (
-                              <button key={sk} type="button" aria-pressed={on} onClick={() => toggleInList(label, 'skills', sk)}
-                                className="moj-chip">
-                                {SKILL_LABELS[sk] || sk}
-                              </button>
+                              <span key={sk} className="inline-flex flex-wrap items-center gap-1">
+                                <button type="button" aria-pressed={on} onClick={() => toggleSkill(label, sk)}
+                                  className="moj-chip">
+                                  {SKILL_LABELS[sk] || sk}
+                                </button>
+                                {on && chans.length > 1 && chans.map(ch => (
+                                  <button key={ch} type="button" aria-pressed={activeChans.includes(ch)}
+                                    aria-label={`قناة ${SKILL_LABELS[ch] || ch} ضمن ${SKILL_LABELS[sk] || sk}`}
+                                    onClick={() => toggleSkill(label, sk, ch)} className="moj-chip text-[10px]">
+                                    {SKILL_LABELS[ch] || ch}
+                                  </button>
+                                ))}
+                              </span>
                             )
                           })}
                         </div>

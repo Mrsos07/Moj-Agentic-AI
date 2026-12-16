@@ -589,8 +589,13 @@ def _read() -> List[Dict[str, Any]]:
     return out
 
 
+#: يزيد مع كل كتابة في الكتالوج داخل العملية — لقطة أدوات الدورة (tool_use) تُبطَل به فوراً
+CATALOG_VERSION = [0]
+
+
 def _write_items(items: List[Dict[str, Any]]) -> None:
     """اكتب manifest كل خادم (أسماء المفاتيح فقط) والقيم إلى ملف الأسرار."""
+    CATALOG_VERSION[0] += 1
     secrets = sealed.read(_SECRETS_PATH, {}) or {}
     for cfg in items:
         manifest = {k: v for k, v in cfg.items() if k not in SECRET_FIELDS}
@@ -607,6 +612,7 @@ def _write_items(items: List[Dict[str, Any]]) -> None:
 
 def _write(items: List[Dict[str, Any]]) -> None:
     """استبدل الكتالوج بالقائمة: ما ليس فيها يُحذف manifest-ه (ومجلده إن كان حزمة)."""
+    CATALOG_VERSION[0] += 1
     keep = {c["slug"] for c in items}
     for manifest in _CATALOG_DIR.glob(f"*/{MANIFEST}"):
         if manifest.parent.name not in keep and not is_builtin(manifest.parent.name):

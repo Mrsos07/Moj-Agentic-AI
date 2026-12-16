@@ -36,7 +36,8 @@ class SkillBasedPlanner(IPlanner):
         proposals: List[ProposedAction] = []
 
         # 1) skill-driven proposals
-        for skill in self._skills.resolve(context.config.installed_skills):
+        rules = getattr(context.config, "business_rules", None) or {}
+        for skill in self._skills.resolve(context.config.installed_skills, rules.get("skills_opt_out") or ()):
             try:
                 for p in skill.propose(context) or []:
                     p.source = p.source or skill.name
@@ -58,7 +59,54 @@ class SkillBasedPlanner(IPlanner):
             rationale="fallback", expected_impact=0.05, urgency=0.05, risk=0.0,
         ))
 
-        return self._limit_per_target(self._dedupe(proposals), context)
+        from ..cognition.route import is_v2
+
+        unique = self._dedupe(proposals)
+        if is_v2(context):
+            unique = self._semantic_dedupe(unique, context)
+        return self._limit_per_target(unique, context)
+
+    _PUBLISH_FAMILY = ("publish_content", "publish_thread", "schedule_post")
+
+    @staticmethod
+    def _norm_topic(text: str) -> str:
+        import re
+
+        words = re.findall(r"\d+|\w{3,}", str(text or "").lower().replace("#", " ").replace("_", " "))
+        return " ".join(sorted(set(words))[:10])
+
+    @classmethod
+    def _semantic_key(cls, p: ProposedAction, context: "ExecutionContext"):
+        """(الموظف، الهدف، نوع الإجراء، الموضوع أو الرابط المطبّع، نافذة النشر) — اختلاف الصياغة وحده لا يبرر
+        إجراءين. لا مفتاح (لا دمج) لما ليس له موضوع أو رابط معروف، ولا لموعدين صريحين مختلفين."""
+        params = p.params or {}
+        family = "publish" if p.capability in cls._PUBLISH_FAMILY else p.capability
+        if family == "publish":
+            topic = cls._norm_topic(params.get("research_query") or params.get("trend") or params.get("hashtag") or "")
+            if not topic:
+                return None
+            window = str(params.get("run_at") or "")[:13] or ("hours_ahead:" + str(params.get("hours_ahead") or ""))
+            return (context.config.id, "publish", topic, window)
+        url = str(params.get("tweet_url") or params.get("profile_url") or "").strip().rstrip("/").lower()
+        return (context.config.id, family, url, "") if url else None
+
+    @classmethod
+    def _semantic_dedupe(cls, proposals: List[ProposedAction], context: "ExecutionContext") -> List[ProposedAction]:
+        best: dict = {}
+        for p in proposals:
+            if (p.params or {}).get("owner_directed"):
+                continue
+            key = cls._semantic_key(p, context)
+            if key is not None and (key not in best or p.expected_impact > best[key].expected_impact):
+                best[key] = p
+        keep_ids = {id(p) for p in best.values()}
+        dropped = [p for p in proposals if not (p.params or {}).get("owner_directed")
+                   and cls._semantic_key(p, context) is not None and id(p) not in keep_ids]
+        if dropped:
+            context.scratch.setdefault("dedupe_log", []).extend(
+                {"capability": p.capability, "source": p.source, "reason": "نفس الهدف/الموضوع بصياغة أخرى"}
+                for p in dropped)
+        return [p for p in proposals if id(p) not in {id(d) for d in dropped}]
 
     def _llm_ideate(self, context: "ExecutionContext") -> List[ProposedAction]:
         prompt = context.planning_prompt()

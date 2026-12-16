@@ -81,10 +81,7 @@ class EmployeeIn(BaseModel):
     persona: Optional[PersonaIn] = None
     goals: List[GoalIn] = []
     knowledge: List[str] = []
-    installed_skills: List[str] = [
-        "daily_content_creator", "community_engager",
-        "timeline_engager", "viral_content_creator",
-    ]
+    installed_skills: List[str] = ["content_creator", "engagement"]
     mcp_servers: List[str] = [
         "x", "playwright_x", "content", "memory", "news", "browser",
     ]
@@ -697,8 +694,12 @@ def toggle_agent(body: AgentToggleIn, current_user: User = Depends(get_current_u
         raise HTTPException(404, "agent not found for this account")
     from ..services.tools_service import CORE_SERVERS, OPTIONAL_BUILTIN
 
-    _authorize_employee_permissions(body, existing, EmployeeIn.model_fields["installed_skills"].default,
-                                    (*CORE_SERVERS, *OPTIONAL_BUILTIN))
+    from ..bootstrap import BASELINE_SKILLS
+    from ..skills.system_skills import composite_map
+
+    # ما يمنحه النظام نفسه عند الإنشاء (المهارات الافتراضية وقنواتها بأسمائها القديمة) ليس توسيعاً للصلاحيات
+    granted = {*BASELINE_SKILLS, *(c for s in BASELINE_SKILLS for c in composite_map().get(s, []))}
+    _authorize_employee_permissions(body, existing, sorted(granted), (*CORE_SERVERS, *OPTIONAL_BUILTIN))
     view = platform.toggle_agent(
         platform=body.platform,
         account_username=body.account_username,
@@ -721,9 +722,13 @@ def toggle_agent(body: AgentToggleIn, current_user: User = Depends(get_current_u
 def catalog(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """Available skills and MCP servers an employee can be equipped with."""
     s = get_platform().stats()
+    from ..skills.system_skills import composite_map
+
     return {
         "ok": True,
         "skills": s.get("skills", []),
+        # المهارة المركّبة ← قنواتها بأسمائها القديمة (الواجهة تعرض المهارة وتتيح إيقاف قناة بعينها)
+        "skill_channels": composite_map(),
         "mcp_servers": s.get("mcp_servers", []),
         "capabilities": s.get("capabilities", []),
     }

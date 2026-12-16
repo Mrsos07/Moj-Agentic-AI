@@ -29,6 +29,11 @@ class ViralContentCreatorSkill(_h.ISkill):
     uses_capabilities = ["publish_content"]
 
     def propose(self, context: "ExecutionContext") -> List[_h.ProposedAction]:
+        from app.aeos.cognition.route import is_v2
+
+        # v2: موضوع واحد لكل فرصة — القناة اليومية (أولوية أعلى) اقترحت منشوراً هذه الدورة
+        if is_v2(context) and context.scratch.get("content_topic_claimed"):
+            return []
         counters = context.config.runtime_state.counters
         posts_today = counters.get("posts_today", 0)
         target = int(context.config.business_rules.get("daily_post_target", 1))

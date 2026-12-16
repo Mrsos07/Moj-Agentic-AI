@@ -1,7 +1,8 @@
 ---
 name: directed_engager
 description: "Engage with a SPECIFIC post the account owner pasted in chat."
-kind: employee
+kind: channel
+parent: directed_actions
 entry: skill.py
 class: DirectedEngagementSkill
 order: 100

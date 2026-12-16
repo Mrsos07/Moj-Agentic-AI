@@ -341,7 +341,7 @@ check("مصفوفة الصلاحيات تُعرض", {r["id"] for r in perms["rol
       and any(p["id"] == "system.mcp.manage" and p["min_role"] == "developer" for p in perms["permissions"]))
 ov = client.get("/api/admin/system/overview", headers=HA).json()
 check("نظرة عامة: المستخدمون حسب الدور والقدرات", ov["users"]["total"] == 3
-      and ov["skills"]["coordinator"] == 4 and ov["skills"]["employee"] == 14, ov.get("skills"))
+      and ov["skills"]["coordinator"] == 4 and ov["skills"]["employee"] == 8, ov.get("skills"))   # 14 ← 8 (2026-12-16)
 
 print("9) المجلد الرئيسي الموحّد: كل الخوادم والمهارات في system/")
 check("الخوادم المدمجة التسعة تُحمَّل من system/mcps (لا تسجيل يدوي)",
@@ -381,11 +381,22 @@ check("الخادم المدمج الأصلي لا يُعدَّل ولا يُح�
 from app.aeos.skills import builtin as BI  # noqa: E402
 
 skills_loaded = [s.name for s in BI.default_skills()]
-check("مهارات الموظفين الـ14 تُحمَّل من system/skills بترتيبها (+ مشغّل المخصّصة)",
-      len(skills_loaded) == 15 and "system_tools" in skills_loaded
-      and "unslop_guard" in skills_loaded and "stock_media" in skills_loaded, skills_loaded)
-check("الترتيب محفوظ (الاقتباس/الترند قبل الإعجاب)",
-      skills_loaded.index("trend_participation") < skills_loaded.index("timeline_engager"), skills_loaded)
+# 2026-12-16: 14 مهارة ← 8 مهارات وظيفية؛ القنوات القديمة داخل المركّبة، والأغلفة الثلاثة خصائص (kind: feature)
+check("مهارات الموظفين الـ8 تُحمَّل من system/skills بترتيبها (+ مشغّل المخصّصة)",
+      len(skills_loaded) == 9 and "system_tools" not in skills_loaded
+      and {"content_creator", "engagement", "directed_actions", "source_research"} <= set(skills_loaded), skills_loaded)
+from app.aeos.skills.registry import SkillRegistry as _SR  # noqa: E402
+
+_reg = _SR()
+for _s in BI.default_skills():
+    _reg.register(_s)
+_order = [s.name for s in _reg.resolve(["engagement", "content_quoter", "content_creator"])]
+check("الترتيب محفوظ على مستوى القنوات (الاقتباس/الترند قبل إعجاب التايم لاين)",
+      _order.index("trend_participation") < _order.index("timeline_engager")
+      and _order.index("content_quoter") < _order.index("timeline_engager"), _order)
+check("الخصائص الثلاث تبقى في اللوحة قابلة للإطفاء", {s["slug"]: s["kind"] for s in SS.list_skills()
+      if s["slug"] in ("system_tools", "stock_media", "unslop_guard")} == dict.fromkeys(
+          ("system_tools", "stock_media", "unslop_guard"), "feature"))
 from app.core.system_loader import load_module  # noqa: E402
 
 check("الاسم القديم builtin.OnThisDaySkill = الفئة من المجلد نفسه",
@@ -834,18 +845,15 @@ RS.augment_brief("اكتب", "أسعار النفط اليوم", ctx_t, material
 check("ذاكرة مؤقتة: نفس الاستعلام لا يُعاد طلبه (توفير رصيد المزوّد)", len(CALLS) == n_before, CALLS[n_before:])
 check("تعليمات الموظف تذكر الأدوات المتاحة", "🧰" in ctx_t.persona_prompt() and "autotool" in ctx_t.persona_prompt())
 
-from app.aeos.skills import builtin as BI2  # noqa: E402
-from app.aeos.skills.registry import SkillRegistry  # noqa: E402
 
-reg_s = SkillRegistry()
-for s in BI2.default_skills():
-    reg_s.register(s)
-check("المهارة التلقائية تعمل لكل موظف دون تثبيت (always_on)",
-      "system_tools" in [s.name for s in reg_s.resolve([])])
+from app.aeos.employee import tool_use as _TU  # noqa: E402
+
+# 2026-12-16: اكتشاف الأدوات انتقل من «مهارة» لا تقترح شيئاً إلى تهيئة السياق (ObservePhase)
 ctx_s = make_context(emp_t, with_signals=False)
-props = reg_s.get("system_tools").propose(ctx_s)
-check("المهارة تكتشف الأدوات ولا تقترح أفعالاً على X", props == []
-      and any(t["server"] == "ext_autotool" for t in ctx_s.scratch.get("available_tools", [])))
+tools_s = _TU.refresh_context(ctx_s)
+check("تهيئة السياق تكتشف الأدوات لكل موظف دون تثبيت", any(t["server"] == "ext_autotool" for t in tools_s)
+      and any(t["server"] == "ext_autotool" for t in ctx_s.scratch.get("available_tools", []))
+      and ctx_s.scratch.get("tool_briefing"))
 
 BOOT._platform.repository.save(emp_t)
 TS.set_attached(emp_t, "ext_autotool", False)

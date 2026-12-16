@@ -34,6 +34,8 @@ class DailyContentCreatorSkill(_h.ISkill):
         payload = context.event.payload or {}
         directed = str(payload.get("directed_topic") or "").strip()
         media_brief = str(payload.get("media_brief") or "").strip()
+        if directed:   # فرصة النشر هذه الدورة لأمر المالك (v2: لا منشور انتشاري ثانٍ بجانبه)
+            context.scratch["content_topic_claimed"] = directed[:120]
         if directed and media_brief:
             # المنسّق أعدّ رسالة إعلامية (بحث عميق): يكتب منها بزاويته، لا نشر أعمى
             lang = getattr(context.config.persona, "language", "ar") or "ar"
@@ -172,6 +174,7 @@ class DailyContentCreatorSkill(_h.ISkill):
         }
         if parts > 1:
             params["parts"] = parts
+        context.scratch["content_topic_claimed"] = topic["title"][:120]
         return [_h.ProposedAction(
             capability=capability,
             params=params,

@@ -1,0 +1,240 @@
+{
+ "generated_at": "2026-12-16T15:18:30+00:00",
+ "cycles": 43,
+ "cycle_ms_by_event": {
+  "scheduler": {
+   "n": 42,
+   "p50": 35532,
+   "p95": 216484,
+   "mean": 71626.4,
+   "stdev": 68397.3
+  },
+  "manual": {
+   "n": 1,
+   "p50": 94074,
+   "p95": 94074,
+   "mean": 94074.0,
+   "stdev": 0.0
+  }
+ },
+ "cycle_ms_all": {
+  "n": 43,
+  "p50": 42220,
+  "p95": 216484,
+  "mean": 72148.4,
+  "stdev": 67681.9
+ },
+ "queue_wait_ms": {
+  "n": 32,
+  "p50": 233,
+  "p95": 1302,
+  "mean": 11823.4,
+  "stdev": 50436.8
+ },
+ "phase_ms": {
+  "analyze": {
+   "n": 43,
+   "p50": 0,
+   "p95": 0,
+   "mean": 0.0,
+   "stdev": 0.0
+  },
+  "critique": {
+   "n": 42,
+   "p50": 5329,
+   "p95": 9320,
+   "mean": 5191.5,
+   "stdev": 2689.2
+  },
+  "decide": {
+   "n": 43,
+   "p50": 935,
+   "p95": 1321,
+   "mean": 847.5,
+   "stdev": 408.1
+  },
+  "emotion": {
+   "n": 43,
+   "p50": 7768,
+   "p95": 30710,
+   "mean": 11588.7,
+   "stdev": 15845.1
+  },
+  "evaluate": {
+   "n": 42,
+   "p50": 0,
+   "p95": 0,
+   "mean": 0.0,
+   "stdev": 0.2
+  },
+  "execute": {
+   "n": 43,
+   "p50": 5191,
+   "p95": 79047,
+   "mean": 25114.7,
+   "stdev": 35183.5
+  },
+  "graph_memory": {
+   "n": 42,
+   "p50": 12,
+   "p95": 49,
+   "mean": 20.3,
+   "stdev": 16.5
+  },
+  "guard": {
+   "n": 43,
+   "p50": 1161,
+   "p95": 1513,
+   "mean": 1220.4,
+   "stdev": 957.9
+  },
+  "learn": {
+   "n": 42,
+   "p50": 17,
+   "p95": 136,
+   "mean": 46.9,
+   "stdev": 47.4
+  },
+  "observe": {
+   "n": 43,
+   "p50": 2546,
+   "p95": 147835,
+   "mean": 21756.0,
+   "stdev": 46689.9
+  },
+  "performance": {
+   "n": 43,
+   "p50": 19,
+   "p95": 17881,
+   "mean": 2489.6,
+   "stdev": 9213.9
+  },
+  "plan": {
+   "n": 43,
+   "p50": 1605,
+   "p95": 2133,
+   "mean": 1179.9,
+   "stdev": 819.4
+  },
+  "prioritize": {
+   "n": 43,
+   "p50": 0,
+   "p95": 0,
+   "mean": 0.0,
+   "stdev": 0.0
+  },
+  "save": {
+   "n": 43,
+   "p50": 0,
+   "p95": 0,
+   "mean": 0.0,
+   "stdev": 0.2
+  },
+  "strategy": {
+   "n": 43,
+   "p50": 25,
+   "p95": 149,
+   "mean": 61.6,
+   "stdev": 51.8
+  },
+  "support": {
+   "n": 42,
+   "p50": 0,
+   "p95": 0,
+   "mean": 0.0,
+   "stdev": 0.0
+  },
+  "think": {
+   "n": 43,
+   "p50": 1473,
+   "p95": 1814,
+   "mean": 1333.0,
+   "stdev": 477.7
+  },
+  "topic_intel": {
+   "n": 43,
+   "p50": 998,
+   "p95": 2313,
+   "mean": 1109.7,
+   "stdev": 867.4
+  }
+ },
+ "phase_skips": {
+  "evaluate": 1,
+  "learn": 1,
+  "critique": 1,
+  "graph_memory": 1,
+  "support": 1
+ },
+ "phase_errors": {},
+ "llm_per_cycle": {
+  "calls": {
+   "n": 29,
+   "p50": 7,
+   "p95": 9,
+   "mean": 6.6,
+   "stdev": 2.3
+  },
+  "prompt_tokens": {
+   "n": 29,
+   "p50": 21041,
+   "p95": 28239,
+   "mean": 17802.4,
+   "stdev": 8896.9
+  },
+  "completion_tokens": {
+   "n": 29,
+   "p50": 1318,
+   "p95": 1599,
+   "mean": 1139.8,
+   "stdev": 531.7
+  },
+  "cost_usd_x1e6": {
+   "n": 29,
+   "p50": 21250,
+   "p95": 23958,
+   "mean": 17658.2,
+   "stdev": 8390.1
+  }
+ },
+ "llm_cycles_with_usage": 29,
+ "llm_tasks": {
+  "general": 187,
+  "image_review": 5
+ },
+ "mcp_tool_calls_per_cycle": {
+  "n": 43,
+  "p50": 0,
+  "p95": 1,
+  "mean": 0.1,
+  "stdev": 0.3
+ },
+ "mcp_tools": {
+  "research": 3
+ },
+ "research_per_cycle": {
+  "n": 43,
+  "p50": 1,
+  "p95": 1,
+  "mean": 0.5,
+  "stdev": 0.5
+ },
+ "research_sources": {
+  "tavily": 22,
+  "نواه — التوجيه الإعلامي (NAWAH Brief)": 3
+ },
+ "actions": {
+  "publish_content": 23,
+  "reply_to_user": 4,
+  "quote_post": 3,
+  "like_post": 2,
+  "follow_user": 1,
+  "wait": 1
+ },
+ "action_status": {
+  "failed": 25,
+  "succeeded": 9
+ },
+ "source": "DATABASE_URL (read-only)",
+ "window_days": 30
+}

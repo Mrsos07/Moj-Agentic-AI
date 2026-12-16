@@ -1,7 +1,8 @@
 ---
 name: community_engager
 description: "Reacts to mentions/replies to the account."
-kind: employee
+kind: channel
+parent: engagement
 entry: skill.py
 class: CommunityEngagerSkill
 order: 40

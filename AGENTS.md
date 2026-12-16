@@ -180,6 +180,47 @@
 - Tests: `verify_runtime.py` (68 checks, both dialects): concurrency, fencing, kill before each of the 18 phases, kill
   inside an X action, drain, A2A, breaker, and the sync path. Schema: `0005_durable_runtime`.
 
+## AEOS cycle efficiency (2026-12-16) — `verify_aeos_efficiency.py`, `docs/acceptance/aeos_efficiency/`
+- Python is `venv\Scripts\python.exe` (the `.venv` has no deps). DB-backed verifies need
+  `MOJ_TEST_DATABASE_URL` = the same server with database `postgres` (they create and drop `moj_test_*`).
+  Set `PYTHONIOENCODING=utf-8` on Windows or the Arabic output crashes cp1252.
+- OpenRouter credits ran out on 2026-12-16 (402). `verify_critique` §7 and `verify_graph_memory` make live calls and fail
+  for that reason, on the untouched tree too. `verify_cycle_quality` §5 fails identically on `212aad5b` (pre-existing).
+- Always-on safety fixes (do not gate them):
+  - Goal progress comes ONLY from measurement (`employee/goal_progress.py`). A like never moves a goal, and a re-measured
+    post replaces its contribution instead of adding to it.
+  - Fail-closed guard: a verdict that is unparsable, `{}`, partial, contradictory, or has an invalid confidence, or a missing
+    provider, means "audit unavailable" for the affected action only. Legacy fail-open is byte-for-byte unchanged.
+  - `cognition/final_guard.py`: the final text, target and media are checked right before every X write
+    (`handlers._final_gate`). The verdict is cached by sha256(text+target+media+persona policy). An exhausted budget
+    returns `CapabilityResult.deferred` (status `skipped`, no effect). Test fixtures in durable mode need an LLM that returns
+    real verdicts (`verify_runtime.APPROVE_ALL`); the old `"ok"` reply only passed because of the A2 bug.
+  - MCP roles are declared in `mcp.json` `tool_roles`. Only search/news/extract are auto-called, and NAWAH brief/clone
+    never answer the general research path. One cache (`tool_use._cached_call`): failures are never cached (1/5/15 min
+    backoff), the key includes owner and config version, and every call is logged in `tool_call_log`.
+  - Research: `_research_brief` is the single path for posts and threads. A documented, fresh brief is reused
+    (`research_cache` keeps `via`, so results from a revoked tool are not reused). A title-only news item without
+    evidence is deferred.
+  - `apply_baseline` (toggle_agent): skill names are stored as chosen. Whatever the owner removes goes to
+    `skills_opt_out`/`tools_opt_out`, and defaults never re-add it.
+- `AEOS_CYCLE_PROFILE=v2` (or `business_rules.cycle_profile`) turns on the batch 2/3 reuse. Default is `legacy`, unchanged.
+  - Local route rules (`cognition/route.py`). Fast route = budgets exhausted + valid snapshot without mentions + nothing
+    due. Deep route = an explicit source or a numeric/sensitive claim, which needs 2 independent sources or the claim is dropped.
+  - ThinkPhase without an LLM call, and critique rules-first.
+  - Caches: emotion state in `flags.emotion_cache`, `specialty_trends_cache`, and `trend_intel` restored from the snapshot.
+  - Research stops once evidence is sufficient, the topic set is computed once per cycle, and duplicate proposals are
+    removed semantically (`planner._semantic_dedupe`).
+- Skills: 8 functional skills. `content_creator`/`engagement`/`directed_actions`/`source_research` are composites
+  (`skills/composite.py`) whose channels are the OLD skill dirs (`kind: channel`).
+  - Each channel keeps its name, so learning arms do not mix, and keeps its `claim_priority`.
+  - `system_tools`/`stock_media`/`unslop_guard` are `kind: feature`: panel toggle only. Tool discovery moved to
+    `tool_use.refresh_context`, called by ObservePhase.
+  - Old names always resolve (`SKILL_ALIASES`). `scripts/migrate_skills.py` is a dry run by default; `--apply` takes a
+    backup first and `--restore` reverts it.
+  - Migration merges a composite only when ALL of its channels are installed.
+- Measure: `scripts/cycle_baseline.py` (read-only, `--sqlite` for old backups), `scripts/cycle_replay.py` (isolated A/B,
+  fake LLM/MCP, simulated X writes), `scripts/skill_matrix.py`.
+
 ## Memory provenance and lifecycle (P0-5 phase 1, 2026-11-29, schema `0007_memory_lifecycle`)
 - `app/aeos/memory/provenance.py` is the single rule book. The SOURCE decides `trust_level`, never the content:
   `owner_ui`/`owner_tool`/`owner_command` = owner; `system_event`/`agent_action` = system; `summary`/`self_critique`/`agent`/`legacy` = derived;

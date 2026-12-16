@@ -39,7 +39,12 @@ _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 #: نوعا المهارة في المجلد الواحد:
 #: coordinator — تعليمات SKILL.md للمنسّق العام (مرفوعة أو مدمجة)
 #: employee    — مهارة موظف بكود (skill.py) يقترح بها أفعاله في كل دورة
-KINDS = ("coordinator", "employee")
+#: channel     — قناة داخلية لمهارة موظف مركّبة (``parent``): كودها الأصلي يبقى، وتُفعَّل عبر المهارة الأم
+#:               أو باسمها القديم (قراءة الأسماء القديمة مدعومة دائماً). لا تُعدّ مهارة مستقلة.
+#: feature     — خاصية تعمل داخل مسار الكتابة/السياق (لا تقترح أفعالاً): تبقى في اللوحة ليطفئها المطوّر.
+KINDS = ("coordinator", "employee", "channel", "feature")
+#: مهارات جزء من كود النظام: لا يُرفع فوقها ولا تُعدَّل ولا تُحذف من اللوحة
+CODE_KINDS = ("employee", "channel", "feature")
 _MAX_BODY = 100_000
 _MAX_ZIP = 5 * 1024 * 1024
 _lock = threading.Lock()
@@ -80,7 +85,9 @@ def parse(text: str) -> Dict[str, Any]:
     out = {"name": name, "description": desc[:1024], "kind": kind,
            "allowed_tools": [str(t) for t in tools] if isinstance(tools, list) else None,
            "version": str(meta.get("version") or ""), "body": body}
-    if kind == "employee":
+    if kind == "channel":
+        out["parent"] = str(meta.get("parent") or "").strip()
+    if kind in ("employee", "channel"):
         cls = str(meta.get("class") or "").strip()
         if not re.match(r"^[A-Za-z_]\w*$", cls):
             raise ValueError("مهارة الموظف تحتاج class: اسم فئة Python في skill.py")
@@ -178,11 +185,36 @@ def _employee_specs() -> List[Dict[str, Any]]:
     return specs
 
 
-def employee_skill_class(class_name: str):
-    """فئة مهارة موظف باسمها (للأسماء القديمة في app.aeos.skills.builtin)."""
+def channel_specs() -> List[Dict[str, Any]]:
+    return [s for s in list_skills() if s.get("kind") == "channel" and not s.get("error")]
+
+
+def composite_map() -> Dict[str, List[str]]:
+    """المهارة المركّبة ← قنواتها (من ``parent`` في SKILL.md لكل قناة)."""
+    out: Dict[str, List[str]] = {}
+    for s in sorted(channel_specs(), key=lambda s: (s.get("order", 100), s["slug"])):
+        out.setdefault(s.get("parent") or "", []).append(s["slug"])
+    out.pop("", None)
+    return out
+
+
+def channel_class(slug: str):
+    """فئة قناة مهارة مركّبة باسم مجلدها (الاسم القديم للمهارة)."""
     from app.core.system_loader import load_module
 
-    for s in _employee_specs():
+    for s in channel_specs():
+        if s["slug"] == slug:
+            mod = load_module(SKILLS_DIR / s["slug"] / s["entry"],
+                              "moj_system.skills." + re.sub(r"\W", "_", s["slug"]))
+            return getattr(mod, s["cls"])
+    return None
+
+
+def employee_skill_class(class_name: str):
+    """فئة مهارة موظف أو قناة باسمها (للأسماء القديمة في app.aeos.skills.builtin)."""
+    from app.core.system_loader import load_module
+
+    for s in _employee_specs() + channel_specs():
         if s.get("cls") == class_name:
             mod = load_module(SKILLS_DIR / s["slug"] / s["entry"],
                               "moj_system.skills." + re.sub(r"\W", "_", s["slug"]))
@@ -282,7 +314,7 @@ def save_upload(filename: str, data: bytes, added_by: str = "", overwrite: bool 
 
 def _is_employee_dir(path: Path) -> bool:
     try:
-        return parse((path / FILE).read_text(encoding="utf-8")).get("kind") == "employee"
+        return parse((path / FILE).read_text(encoding="utf-8")).get("kind") in CODE_KINDS
     except (OSError, ValueError):
         return False
 
@@ -291,7 +323,14 @@ def update(slug: str, *, enabled: Optional[bool] = None, content: Optional[str] 
     sk = get(slug)
     if sk is None:
         raise KeyError(slug)
-    if sk.get("kind") == "employee":
+    if sk.get("kind") in CODE_KINDS:
+        if content is None and enabled is not None and sk.get("kind") == "feature":
+            # الخاصية المدمجة (unslop/ميديا المخزون/أدوات النظام) تُطفأ وتُشغَّل من اللوحة كما كانت
+            with _lock:
+                st = _state()
+                st.setdefault("skills", {}).setdefault(sk["slug"], {})["enabled"] = bool(enabled)
+                _save_state(st)
+            return get(sk["slug"])
         raise ValueError("مهارات الموظفين المدمجة جزء من كود النظام: تُعدَّل في system/skills/"
                          f"{sk['slug']}/skill.py لا من اللوحة")
     with _lock:
@@ -311,7 +350,7 @@ def delete(slug: str) -> bool:
     sk = get(slug)
     if sk is None:
         return False
-    if sk.get("kind") == "employee":
+    if sk.get("kind") in CODE_KINDS:
         raise ValueError("مهارات الموظفين المدمجة لا تُحذف من اللوحة")
     with _lock:
         shutil.rmtree(_dir_for(sk["slug"]), ignore_errors=True)
