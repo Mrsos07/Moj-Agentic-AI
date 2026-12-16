@@ -2,10 +2,6 @@
 name: system_tools
 description: "مهارة تلقائية لكل موظف: أي أداة MCP تُضاف للنظام (مثل Tavily) أو لموظف بعينه يكتشفها الموظف ويصنّفها ويستخدمها قبل الكتابة دون أي إعداد."
 kind: feature
-entry: skill.py
-class: SystemToolsSkill
-order: 5
-uses-capabilities: []
 ---
 # system_tools
 

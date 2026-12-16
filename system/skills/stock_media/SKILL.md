@@ -2,10 +2,6 @@
 name: stock_media
 description: "مهارة تلقائية لكل موظف: عند قرار النشر عن موضوع يبحث في Pixabay عن صورة أو فيديو يطابق الموضوع حرفياً ويرفقه بالمنشور (أو الثريد). بلا تطابق حقيقي لا يُرفق شيئاً ويُترك لتوليد صورة أصلية."
 kind: feature
-entry: skill.py
-class: StockMediaSkill
-order: 7
-uses-capabilities: []
 ---
 # stock_media
 
