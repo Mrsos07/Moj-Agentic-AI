@@ -129,3 +129,6 @@ app/x/loginx/uploads/
 
 # Prometheus bearer token for /metrics (same value as METRICS_TOKEN)
 deploy/prometheus/metrics_token
+
+# حزمة X Intelligence الأصلية: فيها coo.txt (كوكيز جلسات X) و.env — لا تُرفع أبداً (2026-12-16)
+/x_intelligence.zip

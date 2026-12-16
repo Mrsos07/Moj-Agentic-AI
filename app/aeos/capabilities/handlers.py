@@ -933,6 +933,10 @@ class ReplyToUserCapability(ICapability):
                 + x_algorithm.algo_prompt_block("reply")
             )
             prompt_base = _trend_prompt(request.params, prompt_base)
+            from ..employee import interaction_intel
+
+            # فهم المنشور قبل الرد (X Intelligence، حُلّل في مرحلة الحارس قبل التنفيذ)
+            prompt_base += interaction_intel.prompt_block(context, tweet_url)
             # أدوات الموظف (Tavily…) قبل الرد — معطّل افتراضياً: الردود كثيرة ورصيد المزوّد محدود
             if not brief and (context.config.business_rules or {}).get("research_before_replies", False):
                 prompt_base = _with_tool_research(prompt_base, original, context)
@@ -1809,6 +1813,9 @@ class QuotePostCapability(ICapability):
                 + unslop.prompt_rules(context.config) + "\n"
                 + x_algorithm.algo_prompt_block("quote")
             ))
+            from ..employee import interaction_intel
+
+            prompt += interaction_intel.prompt_block(context, tweet_url)   # فهم المنشور قبل الاقتباس
 
             def _gen_quote(hint: str = "") -> str:
                 gen = context.mcp.call(MCPRequest(

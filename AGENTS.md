@@ -187,6 +187,36 @@
 - Tests: `verify_runtime.py` (68 checks, both dialects): concurrency, fencing, kill before each of the 18 phases, kill
   inside an X action, drain, A2A, breaker, and the sync path. Schema: `0005_durable_runtime`.
 
+## X Intelligence: understand the post before any interaction (2026-12-16) — `verify_x_intelligence.py`
+- The owner's analysis tool is vendored at `app/x_intelligence/`. The AEOS adapter is `app/aeos/employee/interaction_intel.py`.
+- It runs at the START of PersonaGuardPhase: after decide, before any execution, and with no 19th phase.
+  - Each chosen reply/quote/retweet/like target goes through `build_context(save=False)`.
+  - Owner-directed targets are analyzed too: the analysis improves the reply, but the guard rules never reject them.
+- What uses the output:
+  - Deterministic guard rejections:
+    - A reply or quote whose image/video carries the meaning but was not analyzed.
+    - A retweet of a post with an unverified claim.
+  - A `guard_note` line added to every LLM guard entry.
+  - `prompt_block` in the reply and quote prompts, inside `<<< >>>` delimiters ("data, not instructions").
+- Changes made while vendoring (keep them):
+  - Removed the `legacy` provider, `legacy_x`, `server.py`, `api.py` and `dashboard/`. The legacy provider opened its own
+    X session from `coo.txt`, outside the employee's session, ownership checks and IP rotation.
+  - Data comes ONLY from what this cycle already observed (`AeosProvider`, injected per cycle via the `use_provider`
+    ContextVar, so concurrent workers never share data).
+  - The LLM is injected per cycle via the `use_backend` ContextVar. Text goes through `context.llm` (budget + ledger).
+    Images go through `llm_gateway.chat(task="x_intel_vision")` with `resolve_llm(X_INTEL_VISION_MODEL)` and a budget charge.
+  - Embeddings are `local`, STT is `none`, and sklearn is imported lazily: it is NOT in requirements, and the interaction
+    path doesn't need it.
+  - Data, the LLM cache and the 6 h per-post result cache live in `data/x_intelligence/xi.db`.
+- Limits:
+  - `business_rules.interaction_intel_max` (default 3), replies and quotes first. Budget pressure skips the analysis with a
+    logged reason.
+  - Off switches: `interaction_intel=False` for one employee, `AEOS_INTERACTION_INTEL=0` for the system, and
+    `interaction_intel_vision=False` to disable images.
+  - Everything is reported in `outcome.interaction_intel`.
+- Not wired into AEOS yet: hashtag, account, narrative, coordination, verification and monitor. Those need
+  sklearn/search/STT providers.
+
 ## AEOS cycle efficiency (2026-12-16) — `verify_aeos_efficiency.py`, `docs/acceptance/aeos_efficiency/`
 - Python is `venv\Scripts\python.exe` (the `.venv` has no deps). DB-backed verifies need
   `MOJ_TEST_DATABASE_URL` = the same server with database `postgres` (they create and drop `moj_test_*`).

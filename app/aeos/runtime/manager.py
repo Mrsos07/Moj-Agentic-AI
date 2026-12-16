@@ -614,6 +614,7 @@ class RuntimeManager(IRuntimeManager):
                 "route": report.get("route"),
                 "tool_call_log": report.get("tool_call_log"),
                 "final_guard": report.get("final_guard"),
+                "interaction_intel": report.get("interaction_intel"),
                 "runtime": report.get("runtime"),
                 "error": report.get("error"),
             }

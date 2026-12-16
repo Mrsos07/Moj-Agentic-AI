@@ -860,6 +860,12 @@ class PersonaGuardPhase(ICognitivePhase):
         if not decisions:
             return
 
+        # فهم المنشور قبل أي تفاعل (X Intelligence): يُحلَّل كل منشور مختار للرد/الاقتباس/إعادة النشر/الإعجاب
+        # — حتى أوامر المالك — فيستفيد منه الحارس هنا وموجّه الرد والاقتباس عند التنفيذ. لا يرمي أبداً.
+        from ..employee import interaction_intel
+
+        interaction_intel.prepare(context)
+
         # أمر مباشر من صاحب الحساب («انشر عن …» / «تفاعل مع …») يتجاوز الحراسة —
         # المستخدم هو المرجع الأعلى: النشر الموجّه يتجاوز حارس النشر، والتفاعل
         # الموجّه يتجاوز حارس التفاعل (رد/إعجاب/إعادة نشر/متابعة). أما الدورات
@@ -968,6 +974,7 @@ class PersonaGuardPhase(ICognitivePhase):
     def _deterministic_screen(context: "ExecutionContext", decisions,
                               guarded_idx, reasons: dict) -> set:
         """رفض قاطع للسبام/مخالفة المحظورات/تكرار موضوع سبق التفاعل معه."""
+        from ..employee import interaction_intel
         from ..skills.builtin import (
             _is_ad_or_spam_text, _topic_recently_engaged, _violates_persona_donts,
         )
@@ -980,6 +987,11 @@ class PersonaGuardPhase(ICognitivePhase):
             brief = str(p.get("brief") or "").strip() if isinstance(p.get("brief"), str) else ""
             hay = f"{text} {p.get('handle', '')}".strip()
             try:
+                intel_reason = interaction_intel.guard_reason(context, a)
+                if intel_reason:
+                    rejected.add(i)
+                    reasons[i] = f"فحص حتمي: {intel_reason}"
+                    continue
                 if hay and _is_ad_or_spam_text(hay):
                     rejected.add(i)
                     reasons[i] = "فحص حتمي: الهدف إعلان/سبام"
@@ -1020,6 +1032,9 @@ class PersonaGuardPhase(ICognitivePhase):
             known = graph_facts.get(key) or []
             if known:
                 entry += " | من ذاكرتك عنه: " + "؛ ".join(str(f)[:100] for f in known[:2])
+            from ..employee import interaction_intel
+
+            entry += interaction_intel.guard_note(context, decisions[i].action)
             lines.append(entry)
         recent = (context.scratch.get("recent_activity_summary") or "").strip()
         recent_block = (
