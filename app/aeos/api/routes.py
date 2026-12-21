@@ -933,12 +933,12 @@ def agent_status(account_username: str, platform: str = "x",
 
 @router.get("/agents")
 def agents_overview(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
-    """Overview of the CURRENT USER's agents: how many are running right now."""
+    """Overview of the CURRENT USER's agents: how many are running right now.
+
+    شخصية للجميع حتى المدير/المطوّر: كان يرى وكلاء غيره هنا، والبوابة لا تجعله مالكاً لهم فتفشل كل عملية عليها."""
     overview = get_platform().agents_overview()
-    if is_admin(current_user):
-        return {"ok": True, **overview}
     mine = {c.account_username for c in get_platform().repository.list_all()
-            if owns_employee(c, current_user)}
+            if c.user_id == current_user.id}
     agents = [a for a in overview.get("agents") or [] if a["account_username"] in mine]
     return {"ok": True, "agents": agents, "total": len(agents),
             "running": sum(1 for a in agents if a["enabled"])}

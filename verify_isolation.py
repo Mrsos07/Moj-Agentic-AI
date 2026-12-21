@@ -198,6 +198,17 @@ check("الموظف ما زال موجوداً بعد محاولة B حذفه", 
 check("قائمة موظفي B لا تحوي موظف A",
       client.get("/api/aeos/employees", headers=HB).json()["employees"] == [])
 check("نظرة الوكلاء لـB فارغة", client.get("/api/aeos/agents", headers=HB).json()["agents"] == [])
+_admin_b = DB.SessionLocal()
+_admin_b.query(M.User).filter(M.User.id == B).update({"is_admin": True})
+_admin_b.commit()
+_admin_b.close()
+check("حتى المدير/المطوّر: «وكلائي» و«حساباتي» شخصية (وكيل غيره لا يظهر فيها ثم تفشل عملياته)",
+      client.get("/api/aeos/agents", headers=HB).json()["agents"] == []
+      and all(a["label"] != "acct_a" for a in client.get("/api/x/accounts", headers=HB).json().get("accounts", [])))
+_admin_b = DB.SessionLocal()
+_admin_b.query(M.User).filter(M.User.id == B).update({"is_admin": False})
+_admin_b.commit()
+_admin_b.close()
 r = client.post("/api/aeos/agent/toggle", json={"account_username": "acct_a", "enabled": True}, headers=HB)
 check("B لا يشغّل وكيلاً على حساب A", r.status_code == 404, r.status_code)
 r = client.post("/api/aeos/employees", json={"account_username": "acct_a", "user_id": B}, headers=HB)

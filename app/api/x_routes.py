@@ -19,7 +19,7 @@ from app.x.modules.x_post import post_to_x
 from app.x.modules.x_profile import update_profile_on_x
 from app.x.modules.utils import download_to_temp, is_url, safe_label
 from app.auth.dependencies import get_current_user as _optional_user
-from app.auth.ownership import is_admin, label_or_404, require_user as get_current_user, visible_labels
+from app.auth.ownership import is_admin, label_or_404, require_user as get_current_user
 from app.db.models import User
 
 router = APIRouter(prefix="/api/x", tags=["X Platform"])
@@ -486,8 +486,12 @@ async def list_x_accounts(
         
         if COOKIES_DIR.exists():
             files = {f.stem: f for f in COOKIES_DIR.glob("*.json")}
-            # كل مستخدم يرى حساباته فقط (كانت تُعرض كل ملفات الكوكيز لأي مستخدم)
-            for label in visible_labels(files, current_user):
+            # كل مستخدم يرى حساباته فقط (كانت تُعرض كل ملفات الكوكيز لأي مستخدم) — والمطوّر/المدير أيضاً: «حساباتي»
+            # قائمة شخصية، وكان المدير يرى حسابات غيره فيها ثم تفشل كل عملية عليها لأن البوابة لا تجعله مالكاً
+            # (قيس 2026-12-16: «تعذّر حذف @Testing507: employee not found» لوكيل مستخدم آخر ظاهر في قائمته)
+            from app.auth.ownership import label_owner_ids
+
+            for label in [lb for lb in files if current_user.id in label_owner_ids(lb)]:
                 cookie_file = files[label]
                 accounts.append({
                     "label": cookie_file.stem,
