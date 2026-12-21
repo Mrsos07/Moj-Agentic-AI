@@ -6,7 +6,7 @@ import McpAddCard from './McpAddCard'
 
 /**
  * خوادم MCP العامة للنظام (system/mcps).
- * العرض للمسؤول والمطوّر؛ الرفع/التعديل/الربط/الحذف للمطوّر فقط (يُفرض في الخادم أيضاً).
+ * العرض والرفع/التعديل/التفعيل/الربط/الحذف للمسؤول والمطوّر (صلاحيات كاملة لكليهما — يُفرض في الخادم أيضاً).
  */
 const card = 'bg-card-light dark:bg-card-dark rounded-xl p-5 shadow-sm'
 const muted = 'text-text-secondary-light dark:text-text-secondary-dark'

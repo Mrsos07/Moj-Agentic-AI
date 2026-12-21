@@ -1450,7 +1450,7 @@ def add_external_tool(body: ExternalMCPIn,
                       current_user: User = Depends(require_perm("system.mcp.manage"))) -> Dict[str, Any]:
     """يتصل بالخادم فعلاً ويكتشف أدواته قبل الحفظ — لا يُحفظ خادم لا يعمل.
 
-    للمطوّر فقط: كان أي مستخدم مسجّل يضيف خادم stdio (أمر يُشغَّل على هذا الجهاز)
+    للمسؤول والمطوّر فقط: كان أي مستخدم مسجّل يضيف خادم stdio (أمر يُشغَّل على هذا الجهاز)
     للنظام كله. الواجهة المعتمدة الآن لوحة التحكم (/api/admin/system/mcps)."""
     from ..services import tools_service as TS
 

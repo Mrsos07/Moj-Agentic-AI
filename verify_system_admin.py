@@ -51,7 +51,7 @@ import app.aeos.bootstrap as BOOT  # noqa: E402
 from app.aeos.employee.models import EmployeeConfig, Persona  # noqa: E402
 from app.aeos.employee.repository import SqlEmployeeRepository  # noqa: E402
 from app.aeos.mcp.registry import MCPRegistry  # noqa: E402
-from app.auth.roles import has, set_role  # noqa: E402
+from app.auth.roles import has, permissions_of, set_role  # noqa: E402
 from app.auth.security import create_access_token  # noqa: E402
 
 FAILED = []
@@ -147,7 +147,10 @@ print("1) الأدوار والصلاحيات")
 dbs = DB.SessionLocal()
 uu, ua, ud = (dbs.query(M.User).get(i) for i in (U, A, D))
 check("المستخدم لا يفتح اللوحة", not has(uu, "admin.dashboard"))
-check("المسؤول يعرض ولا يضيف MCP", has(ua, "system.mcp.view") and not has(ua, "system.mcp.manage"))
+# قرار المالك 2026-12-21: المسؤول صلاحياته كاملة مثل المطوّر (كان يعرض ولا يضيف)
+check("المسؤول يضيف ويفعّل MCP ومهارات النظام مثل المطوّر", has(ua, "system.mcp.view") and has(ua, "system.mcp.manage")
+      and has(ua, "system.skills.manage") and set(permissions_of(ua)) == set(permissions_of(ud)))
+check("المستخدم العادي لا يدير MCP ولا المهارات", not has(uu, "system.mcp.manage") and not has(uu, "system.skills.manage"))
 check("المطوّر يضيف MCP ومهارات", has(ud, "system.mcp.manage") and has(ud, "system.skills.manage"))
 check("is_admin متزامن مع الدور", ua.is_admin and ud.is_admin and not uu.is_admin)
 dbs.close()
@@ -338,7 +341,8 @@ r = reviewed_role_change(HA, "developer")
 check("المسؤول يمنح دور المطوّر (بعد موافقة البوابة)", r.status_code == 200 and r.json()["role"] == "developer")
 perms = client.get("/api/admin/permissions", headers=HA).json()
 check("مصفوفة الصلاحيات تُعرض", {r["id"] for r in perms["roles"]} == {"user", "admin", "developer"}
-      and any(p["id"] == "system.mcp.manage" and p["min_role"] == "developer" for p in perms["permissions"]))
+      and any(p["id"] == "system.mcp.manage" and p["min_role"] == "admin" for p in perms["permissions"])
+      and all(p["min_role"] in ("user", "admin") for p in perms["permissions"]))
 ov = client.get("/api/admin/system/overview", headers=HA).json()
 check("نظرة عامة: المستخدمون حسب الدور والقدرات", ov["users"]["total"] == 3
       and ov["skills"]["coordinator"] == 4 and ov["skills"]["employee"] == 8, ov.get("skills"))   # 14 ← 8 (2026-12-16)

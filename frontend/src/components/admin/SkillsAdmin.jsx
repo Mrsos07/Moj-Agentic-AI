@@ -5,7 +5,7 @@ import { PlusCircle, Puzzle } from 'lucide-react'
 
 /**
  * مهارات النظام (system/skills — معيار SKILL.md): تظهر لمنسّق كل مستخدم تلقائياً.
- * العرض للمسؤول والمطوّر؛ الرفع/التعديل/التعطيل/الحذف للمطوّر فقط.
+ * العرض والرفع/التعديل/التفعيل/التعطيل/الحذف للمسؤول والمطوّر (صلاحيات كاملة لكليهما).
  */
 const card = 'bg-card-light dark:bg-card-dark rounded-xl p-5 shadow-sm'
 const muted = 'text-text-secondary-light dark:text-text-secondary-dark'
