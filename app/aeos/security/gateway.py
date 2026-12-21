@@ -255,6 +255,18 @@ def _take_x_call(p, agent, label, tool, params):
         return True
 
 
+#: أدوات X تعرض بيانات كل الحسابات — مرفوضة دائماً عبر MCP (لوحة التحكم لا تعدّها أدوات فعّالة)
+GLOBAL_ACCOUNT_TOOLS = frozenset({"list_cookies", "stats", "list_scheduled_posts"})
+
+
+def effective_builtin_tools(server: str, tools) -> list:
+    """أدوات خادم مدمج يمكن استدعاؤها فعلاً: لها عقد وسائط في ``builtin.FIELDS`` وليست مرفوضة دائماً."""
+    from . import builtin
+
+    contract = builtin.FIELDS.get(server, {})
+    return [t for t in tools if t in contract and not (server in {"x", "playwright_x"} and t in GLOBAL_ACCOUNT_TOOLS)]
+
+
 def mcp(server, request):
     p = current.get()
     name, tool = server.name, request.tool
@@ -292,7 +304,7 @@ def mcp(server, request):
         if (not isinstance(label, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", label) or "cookie_label" in request.params or label_owner_ids(label) != {p.user_id}
                 or (row and label != (row.cookie_label or row.account_username))):
             _deny("browser-account", action=action, agent=agent)
-        if tool in {"list_cookies", "stats", "list_scheduled_posts"}:
+        if tool in GLOBAL_ACCOUNT_TOOLS:
             _deny("global-account-data", action=action, agent=agent)
         if tool == "delete_tweet" and str(request.params.get("expected_handle") or "").casefold() != (row.account_username.casefold() if row else None):
             _deny("delete-owner", action=action, agent=agent)

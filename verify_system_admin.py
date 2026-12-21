@@ -871,6 +871,29 @@ qp = _with_tool_research("PROMPT", "@someone عاجل: ارتفاع النفط 5
 check("الاقتباس/الرد: بحث بنص التغريدة بلا منشن/هاشتاق/رابط + قراءة رابطها",
       qp.startswith("PROMPT") and ("lookup", {"query": "عاجل: ارتفاع النفط 5%"}) in CALLS
       and any(n == "fetch_page" for n, _ in CALLS), CALLS)
+print("14) لوحة التحكم تعرض الأدوات الفعّالة فقط (مطابقة لما تسمح به البوابة)")
+from app.aeos.security.gateway import GLOBAL_ACCOUNT_TOOLS, effective_builtin_tools  # noqa: E402
+from app.aeos.services import system_catalog as SCAT  # noqa: E402
+
+ov = {s["name"]: s for s in SCAT.mcp_overview()["servers"]}
+x_tools = [t["name"] for t in ov["x"]["tools"]]
+check("x: أدوات بيانات كل الحسابات (list_cookies/stats/list_scheduled_posts) ليست ضمن الفعّالة",
+      not set(x_tools) & GLOBAL_ACCOUNT_TOOLS and set(ov["x"]["inactive_tools"]) <= GLOBAL_ACCOUNT_TOOLS | set(), ov["x"])
+check("كل أداة مدمجة معروضة لها عقد وسائط في البوابة", all(
+    effective_builtin_tools(n, [t["name"] for t in s["tools"]]) == [t["name"] for t in s["tools"]]
+    for n, s in ov.items() if s["kind"] == "builtin"))
+check("أدوات المنسّق المعروضة من الفعّالة فقط", all(
+    set(s["coordinator_tools"]) <= {t["name"] for t in s["tools"]} for s in ov.values() if s["kind"] == "builtin"))
+X.update("autotool", {"allowed_tools": []}, BOOT._platform.registry)
+auto = next(s for s in SCAT.mcp_overview()["servers"] if s["name"] == "ext_autotool")
+check("خادم مرفوع قائمته البيضاء فارغة ⇒ «غير متصل» مع تنبيه، وصفر أدوات فعّالة (كان «مفعّل ومتصل»)",
+      auto["enabled"] and not auto["connected"] and auto["effective_tools"] == [] and auto["status_note"]
+      and auto["coordinator_tools"] == [], auto)
+first = auto["tools"][0]["name"]
+X.update("autotool", {"allowed_tools": [first]}, BOOT._platform.registry)
+auto = next(s for s in SCAT.mcp_overview()["servers"] if s["name"] == "ext_autotool")
+check("أداة مسموحة واحدة ⇒ الفعّالة هي هي فقط، والمكتشفة كلها تبقى للمحرّر",
+      auto["effective_tools"] == [first] and auto["connected"] and len(auto["tools"]) >= 1 and not auto["status_note"], auto)
 _srv.shutdown()
 
 print()

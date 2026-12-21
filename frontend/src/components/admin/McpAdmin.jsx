@@ -102,8 +102,20 @@ const McpAdmin = ({ canManage, notify }) => {
               <p className={`text-xs ${muted}`}>{s.description}</p>
               <p className={`text-[11px] ${muted}`}>
                 المنسّق: {s.scope?.coordinator ? `${s.coordinator_tools.join('، ') || 'عبر أدواته الخاصة'}` : '— للموظفين فقط'}
-                {' · '}الموظفون: {s.scope?.employees ? <Check size={14} className="inline text-green-600 dark:text-green-400" aria-label="نعم" /> : '—'} · {s.tools.length} أداة
+                {' · '}الموظفون: {s.scope?.employees ? <Check size={14} className="inline text-green-600 dark:text-green-400" aria-label="نعم" /> : '—'} · {s.tools.length} أداة فعّالة
               </p>
+              {s.tools.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {s.tools.map(t => (
+                    <span key={t.name} dir="ltr" className="text-[11px] px-2 py-0.5 rounded-full border border-primary/40 text-primary dark:text-text-primary-dark">{t.name}</span>
+                  ))}
+                </div>
+              )}
+              {(s.inactive_tools || []).length > 0 && (
+                <p className={`text-[11px] ${muted}`}>
+                  غير معروضة لأنها لا تعمل عبر البوابة: <span dir="ltr">{s.inactive_tools.join(', ')}</span>
+                </p>
+              )}
               {s.note && <p className={`text-[11px] ${muted}`}>ℹ️ {s.note}</p>}
             </div>
           ))}
@@ -114,10 +126,14 @@ const McpAdmin = ({ canManage, notify }) => {
                   <div className={`font-semibold ${strong}`}>
                     {s.label} <span className={`text-xs font-normal ${muted}`} dir="ltr">(system/mcps/{s.slug})</span>
                     <span className="mr-2 text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary dark:bg-white/10 dark:text-text-primary-dark">مدمج · مرفوع</span>
-                    <span className={`mr-2 text-[11px] px-2 py-0.5 rounded-full ${s.enabled ? 'bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400' : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300'}`}>
-                      {s.enabled ? (s.connected ? 'مفعّل ومتصل' : 'مفعّل') : 'معطّل'}
+                    <span className={`mr-2 text-[11px] px-2 py-0.5 rounded-full ${!s.enabled ? 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                      : s.connected ? 'bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400' : 'bg-amber-100 text-amber-700'}`}>
+                      {!s.enabled ? 'معطّل'
+                        : (s.effective_tools || []).length === 0 ? 'مفعّل — لا أدوات فعّالة'
+                          : `${s.connected ? 'مفعّل ومتصل' : 'مفعّل'} · ${(s.effective_tools || []).length} أداة فعّالة`}
                     </span>
                   </div>
+                  {s.status_note && <p className="text-[11px] mt-1 text-amber-700 dark:text-amber-400">⚠️ {s.status_note}</p>}
                   {s.description && <p className={`text-xs mt-1 ${muted}`}>{s.description}</p>}
                   <p className={`text-[11px] mt-1 ${muted}`} dir="ltr">
                     {s.source === 'package' ? `package: system/mcps/${s.slug}/${s.entry}` : s.transport === 'http' ? s.url : `${s.command} ${(s.args || []).join(' ')}`}
@@ -147,7 +163,7 @@ const McpAdmin = ({ canManage, notify }) => {
               </div>
 
               <div>
-                <p className={`text-xs mb-1 ${muted}`}>الأدوات (المؤشَّر عليها فقط مسموح):</p>
+                <p className={`text-xs mb-1 ${muted}`}>الأدوات المكتشفة — المؤشَّر عليها هي الفعّالة فقط (غيرها مرفوض):</p>
                 <div className="flex flex-wrap gap-2">
                   {s.tools.map(t => {
                     const allowed = s.allowed_tools == null || s.allowed_tools.includes(t.name)

@@ -29,27 +29,43 @@ def mcp_overview() -> Dict[str, Any]:
     """قائمة واحدة لكل خوادم المجلد الرئيسي system/mcps: المدمجة الأصلية والمرفوعة سواء."""
     from app.aeos.mcp.catalog import builtin_manifests
 
+    from app.aeos.security.gateway import effective_builtin_tools
+
     reg = TS.registry()
     usage = _employee_usage()
+    live_by_name = {s["name"]: s for s in reg.list_servers()}
     servers = []
+    # الأدوات المعروضة = الفعّالة فقط، محسوبة من مصادر البوابة نفسها (لا من قائمة ما يعلنه الخادم). قيس على الإنتاج
+    # 2026-12-21: x أظهر list_cookies/stats/list_scheduled_posts (مرفوضة دائماً)، وext_trendsmcp «مفعّل ومتصل» بست
+    # أدوات وقائمته البيضاء فارغة فلا تعمل أيٌّ منها، وext_tavily أظهر خمساً والمسموح اثنتان.
     for m in builtin_manifests():
-        live = next((s for s in reg.list_servers() if s["name"] == m["slug"]), None)
+        live = live_by_name.get(m["slug"])
+        declared = list((live or {}).get("tools", []))
+        effective = effective_builtin_tools(m["slug"], declared)
+        coord = [t["name"] for t in m.get("coordinator_tools") or []]
         servers.append({
             "name": m["slug"], "slug": m["slug"], "label": m.get("label") or m["slug"],
             "description": m.get("description", ""), "note": m.get("note", ""),
             "kind": "builtin", "source": "builtin", "transport": "in-process",
             "entry": m.get("entry", "server.py"), "core": bool(m.get("core")),
-            "enabled": bool(live), "connected": bool(live and live["healthy"]),
-            "scope": m.get("scope") or {}, "tools": [{"name": t, "description": ""} for t in (live or {}).get("tools", [])],
-            "coordinator_tools": [t["name"] for t in m.get("coordinator_tools") or []],
+            "enabled": bool(live), "connected": bool(live and live["healthy"] and effective),
+            "scope": m.get("scope") or {}, "tools": [{"name": t, "description": ""} for t in effective],
+            "inactive_tools": [t for t in declared if t not in effective],
+            "coordinator_tools": [t for t in coord if t in effective],
             "employees_attached": usage.get(m["slug"], 0), "env_keys": [], "header_keys": [],
             "allowed_tools": None, "editable": False,
         })
     for c in X.list_configs():
-        view = X.public_view(c, connected=reg.has(X.PREFIX + c["slug"]))
+        server = X.ExternalMCPServer(c)
+        registered = reg.has(server.name)
+        effective = server.allowed if c.get("enabled", True) else []
+        view = X.public_view(c, connected=bool(registered and server.health()))
         view.update(kind="uploaded", employees_attached=usage.get(view["name"], 0), editable=True,
-                    coordinator_tools=X.ExternalMCPServer(c).allowed
-                    if (c.get("scope") or {}).get("coordinator", True) else [])
+                    # «tools» تبقى كل الأدوات المكتشفة لمحرّر القائمة البيضاء؛ الفعّالة منها في effective_tools
+                    effective_tools=effective,
+                    status_note="" if effective or not c.get("enabled", True) else
+                    "لا أداة مسموحة في القائمة البيضاء — لا شيء من أدواته يعمل حتى تؤشّر على أداة",
+                    coordinator_tools=effective if (c.get("scope") or {}).get("coordinator", True) else [])
         servers.append(view)
     return {"servers": servers, "directory": "system/mcps",
             # توافق مع الواجهة السابقة
