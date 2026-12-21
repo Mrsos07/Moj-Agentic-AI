@@ -15,10 +15,6 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [conversations, setConversations] = useState([])
   const [loading, setLoading] = useState(false)
-  // هوية الوكلاء (أفاتار/اسم) تُبثّ من درج الوكلاء — عرض فقط، بلا طلبات
-  const [agentIdentity, setAgentIdentity] = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem('mwj_agent_avatars')) || {} } catch { return {} }
-  })
 
   const handleNewChatClick = () => {
     if (onNewChat) return onNewChat()
@@ -50,14 +46,6 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
     return () => window.removeEventListener('mwj:conversation_updated', handler)
   }, [user])
 
-  useEffect(() => {
-    const handler = (e) => {
-      if (e?.detail && typeof e.detail === 'object') setAgentIdentity(e.detail)
-    }
-    window.addEventListener('mwj:agents_identity', handler)
-    return () => window.removeEventListener('mwj:agents_identity', handler)
-  }, [])
-
   const fetchConversations = async () => {
     setLoading(true)
     try {
@@ -76,7 +64,10 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
         }
       )
       
-      setConversations(Array.isArray(response.data) ? response.data : [])
+      // المحادثات المفتوحة والمحفوظة فقط: محادثات الوكلاء الثابتة (session_id = emp_<الحساب>) لا تُعرض هنا —
+      // تُفتح من «دردشة مع الوكيل» في بطاقته داخل «إدارة الوكلاء» (طلب المالك 2026-12-21)
+      setConversations((Array.isArray(response.data) ? response.data : [])
+        .filter(c => !String(c?.session_id || '').startsWith('emp_')))
     } catch (error) {
       const status = error?.response?.status
       const detail = error?.response?.data?.detail
@@ -183,8 +174,6 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
           ) : conversations.length > 0 ? (
             <div className="flex flex-col gap-1">
               {conversations.map((conv) => {
-                const agentHandle = conv.session_id?.startsWith('emp_') ? conv.session_id.slice(4) : null
-                const ident = agentHandle ? agentIdentity[agentHandle] : null
                 const isActive = (() => { try { return localStorage.getItem('session_id') === conv.session_id } catch { return false } })()
                 return (
                 <div
@@ -195,17 +184,14 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
                     onClick={() => handleLoadConversation(conv.id)}
                     className={`flex items-center gap-2.5 flex-1 min-w-0 text-start ${glass ? 'moj-hover rounded-md' : ''}`}
                   >
-                    {!agentHandle && (
-                      <span className="size-9 rounded-full shrink-0 flex items-center justify-center bg-white/50 dark:bg-white/5 border border-white/60 dark:border-white/10">
-                        <MessageSquare className="text-text-secondary-light dark:text-text-secondary-dark group-hover:text-primary" size={15} />
-                      </span>
-                    )}
+                    <span className="size-9 rounded-full shrink-0 flex items-center justify-center bg-white/50 dark:bg-white/5 border border-white/60 dark:border-white/10">
+                      <MessageSquare className="text-text-secondary-light dark:text-text-secondary-dark group-hover:text-primary" size={15} />
+                    </span>
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-sm font-medium text-text-primary-light dark:text-text-primary-dark truncate">
                         {stripDecorativeEmoji(conv.title) || 'محادثة بدون عنوان'}
                       </span>
                       <span className="text-[11px] text-text-secondary-light dark:text-text-secondary-dark truncate">
-                        {agentHandle && <span dir="ltr" className="inline-block">@{agentHandle} · </span>}
                         {new Date(conv.updated_at).toLocaleDateString('ar-SA')}
                       </span>
                     </div>
@@ -219,24 +205,6 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
                   >
                     <Trash2 className="text-text-secondary-light dark:text-text-secondary-dark" size={16} />
                   </button>
-
-                  {agentHandle && (
-                    <button
-                      type="button"
-                      aria-label={`إعدادات الوكيل @${agentHandle}`}
-                      title="إعدادات الوكيل"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        window.dispatchEvent(new CustomEvent('mwj:open_agents', { detail: { label: agentHandle } }))
-                        if (window.location.pathname !== '/chat') navigate('/chat')
-                      }}
-                      className="size-9 rounded-full overflow-hidden shrink-0 border border-white/60 dark:border-white/10 bg-primary/10 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                    >
-                      {ident?.avatar_url
-                        ? <img src={ident.avatar_url} alt="" className="w-full h-full object-cover" />
-                        : <span className="text-sm font-bold text-primary">{(ident?.name || agentHandle).charAt(0)}</span>}
-                    </button>
-                  )}
                 </div>
                 )
               })}
