@@ -124,7 +124,9 @@ step "انتظار جاهزية الخدمات (حتى ${HEALTH_TIMEOUT} ث)"
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
 while :; do
   # خدمة لها healthcheck يجب أن تكون healthy، وبلا healthcheck يكفي running؛ migrate تنتهي بنجاح
-  bad="$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}' | awk '
+  # فاصل صريح «|»: خدمة بلا healthcheck حقل صحتها فارغ، والفصل بالمسافات كان يزيح الأعمدة فيُقرأ رمز
+  # الخروج «0» كأنه حالة صحة (قيس على الإنتاج 2026-12-16: agent-sandbox(0) وcaddy(0) وmigrate(exited))
+  bad="$(docker compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' | awk -F'|' '
     $1=="migrate" { if ($2!="exited" || $4!="0") print $1"("$2")"; next }
     $2!="running" { print $1"("$2")"; next }
     $3!="" && $3!="healthy" { print $1"("$3")" }')"
