@@ -2438,18 +2438,10 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                     </div>
                   )}
 
-                  {/* منطقة الحذف: حذف الوكيل فقط، أو الوكيل + الحساب المرتبط */}
+                  {/* منطقة الحذف: الوكيل مع حسابه المرتبط فقط (أُزيل «حذف الوكيل» وحده — طلب المالك 2026-12-21) */}
                   <div className="mt-4 pt-3 border-t border-white/50 dark:border-white/10">
                     <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark mb-1.5">منطقة الحذف</p>
                     <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => deleteRow(label, agent, false)}
-                        disabled={delBusy[label] || !agent?.employee_id || !!skillBusy[skillKey]}
-                        title="حذف الوكيل فقط (يبقى الحساب/الكوكيز)"
-                        className="moj-btn moj-btn-danger moj-btn-sm"
-                      >
-                        <MdDelete size={14} /> حذف الوكيل
-                      </button>
                       <button
                         onClick={() => deleteRow(label, agent, true)}
                         disabled={delBusy[label] || !!skillBusy[skillKey]}
