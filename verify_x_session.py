@@ -397,6 +397,64 @@ check("معرّف الموافقة من نص الخطأ (ContextVar لا يعب�
 resp2 = asyncio.run(permission_denied(None, PermissionError("account-owner")))
 check("رفض حقيقي يبقى «غير مصرح بها» بلا معرّف", json.loads(resp2.body) == {"detail": "العملية غير مصرح بها"})
 
+# ═════════════════════════ 7d) نموذج تعديل البروفايل ═════════════════════════
+print("7d) تطبيق الهوية: انتظار نموذج التعديل فعلاً وتشخيص واضح (لا «لم أجد حقل الاسم» من أول 2.5ث)")
+import re as _re  # noqa: E402
+
+import app.x.modules.x_profile as XP  # noqa: E402
+
+
+class FakeForm:
+    def __init__(self, page):
+        self.page = page
+
+    @property
+    def first(self):
+        return self
+
+    def wait_for(self, state="visible", timeout=0):
+        self.page.waits.append(timeout)
+        if self.page.ready_after > len(self.page.waits) - 1:
+            raise TimeoutError("not yet")
+
+
+class FakePage:
+    def __init__(self, ready_after=0, url="https://x.com/settings/profile"):
+        self.ready_after, self.url, self.waits, self.gotos = ready_after, url, [], 0
+
+    def locator(self, sel):
+        return FakeForm(self)
+
+    def wait_for_timeout(self, ms):
+        pass
+
+
+_og, _oe = XP._goto, XP._ensure_logged_in_or_raise
+XP._ensure_logged_in_or_raise = lambda page: None
+try:
+    def _fake_goto(page, url, **kw):
+        page.gotos += 1
+
+    XP._goto = _fake_goto
+    pg = FakePage(ready_after=0)
+    XP._open_edit_profile(pg)
+    check("النموذج يُنتظر فعلاً حتى 30ث (لا مهلة ثابتة 2.5ث)", pg.waits == [30_000] and pg.gotos == 1, pg.waits)
+    pg = FakePage(ready_after=1)
+    XP._open_edit_profile(pg)
+    check("لم يظهر في المحاولة الأولى ⇒ إعادة فتح ثم ينجح", pg.gotos == 2 and len(pg.waits) == 2)
+    for url_, want_ in (("https://x.com/account/access", "قفل الحساب"), ("https://x.com/i/flow/login?x=1", "منتهية"),
+                        ("https://x.com/settings/profile", "لم يظهر نموذج")):
+        try:
+            XP._open_edit_profile(FakePage(ready_after=9, url=url_))
+            check(f"تشخيص: {want_}", False)
+        except RuntimeError as exc:
+            check(f"تشخيص واضح عند الفشل: {want_} (ولم يُحفظ شيء)", want_ in str(exc) and "لم يُحفظ شيء" in str(exc), str(exc))
+finally:
+    XP._goto, XP._ensure_logged_in_or_raise = _og, _oe
+src_xp = (ROOT / "app" / "x" / "modules" / "x_profile.py").read_text(encoding="utf-8")
+check("أنماط البحث بالدور لم تعد مُهرّبة مرتين (كانت لا تطابق شيئاً)", "\\\\b" not in src_xp
+      and _re.compile(r"^Name\b", _re.I).search("Name") and _re.compile(r"^الاسم").search("الاسم"))
+
 # ═════════════════════════ 8) حذف الوكيل ═════════════════════════
 print("8) حذف الوكيل: سبب واضح بدل «employee not found»")
 from fastapi import HTTPException  # noqa: E402

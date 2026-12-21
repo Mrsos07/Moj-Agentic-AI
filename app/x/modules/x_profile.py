@@ -138,6 +138,32 @@ def _fill_first_match(page, candidates: List[Tuple[str, str]], value: str):
     return False
 
 
+#: حقول نموذج «تعديل الملف الشخصي» — ظهور أحدها = النموذج جاهز
+_EDIT_FORM = "input[name='displayName'], textarea[name='description'], [data-testid='Profile_Save_Button']"
+_FORM_WAIT_MS = 30_000
+
+
+def _open_edit_profile(page) -> None:
+    """افتح نموذج التعديل وانتظر ظهوره فعلاً (حتى 30ث، ومحاولة ثانية). كان الانتظار 2.5ث ثابتة ثم بحث واحد عن
+    الحقل؛ عبر البروكسي السعودي يتأخر النموذج فيُرفض التطبيق بـ«لم أجد حقل الاسم» (قيس على الإنتاج 2026-12-21)."""
+    for _ in range(2):
+        _goto(page, "https://x.com/settings/profile", wait_until="domcontentloaded")
+        _ensure_logged_in_or_raise(page)
+        try:
+            page.locator(_EDIT_FORM).first.wait_for(state="visible", timeout=_FORM_WAIT_MS)
+            page.wait_for_timeout(600)          # تكتمل بقية الحقول (النبذة/الموقع) بعد أولها
+            return
+        except Exception:  # noqa: BLE001 - نشخّص من الرابط ثم نعيد مرة
+            url = (page.url or "").lower()
+            if "/account/access" in url:
+                raise RuntimeError("X قفل الحساب ويطلب تحققاً — افتحه في متصفحك وأكمل التحقق ثم أعد المحاولة. "
+                                   "لم يُحفظ شيء.")
+            if "/i/flow/login" in url or "/login" in url:
+                raise RuntimeError("جلسة الحساب منتهية — أعد رفع الكوكيز من بطاقة الموظف ثم أعد المحاولة. لم يُحفظ شيء.")
+    raise RuntimeError(f"لم يظهر نموذج تعديل البروفايل خلال {2 * _FORM_WAIT_MS // 1000} ثانية "
+                       f"({(page.url or '').split('?')[0]}) — X بطيء أو تغيّرت الصفحة. لم يُحفظ شيء.")
+
+
 def _ensure_logged_in_or_raise(page):
     page.wait_for_timeout(1000)
     _captcha_guard(page, log=print)
@@ -178,9 +204,7 @@ def update_profile_on_x(
 
         page.on("response", _on_response)
 
-        _goto(page, "https://x.com/settings/profile", wait_until="domcontentloaded")
-        page.wait_for_timeout(2500)
-        _ensure_logged_in_or_raise(page)
+        _open_edit_profile(page)
 
         inputs = _file_inputs_in_edit_dialog(page)
 
@@ -209,8 +233,8 @@ def update_profile_on_x(
         if name:
             filled = _fill_first_match(page, [
                 ("css", "input[name='displayName']"),
-                ("role", r"^Name\\b"),
-                ("role", r"^الاسم\\b"),
+                ("role", r"^Name\b"),
+                ("role", r"^الاسم"),
             ], name)
             if not filled:
                 raise RuntimeError("لم أجد حقل الاسم في نموذج تعديل البروفايل — لم يُحفظ شيء.")
@@ -225,7 +249,7 @@ def update_profile_on_x(
             except Exception:
                 pass
             if not filled:
-                filled = _fill_first_match(page, [("role", r"^Bio\\b"), ("role", r"^النبذة|^نبذة|^نبذه")], bio)
+                filled = _fill_first_match(page, [("role", r"^Bio\b"), ("role", r"^النبذة|^نبذة|^نبذه")], bio)
             if not filled:
                 raise RuntimeError("لم أجد حقل النبذة في نموذج تعديل البروفايل — لم يُحفظ شيء.")
 
@@ -233,14 +257,14 @@ def update_profile_on_x(
             _fill_first_match(page, [
                 ("css", "input[name='location']"),
                 ("role", r"الموقع الجغرافي"),
-                ("role", r"^Location\\b"),
+                ("role", r"^Location\b"),
             ], location)
 
         if website:
             _fill_first_match(page, [
                 ("css", "input[name='url']"),
                 ("role", r"الموقع الإلكتروني"),
-                ("role", r"(Website|URL|Link)\\b"),
+                ("role", r"(Website|URL|Link)\b"),
             ], website)
 
         page.get_by_test_id("Profile_Save_Button").click(timeout=30_000)
@@ -252,9 +276,7 @@ def update_profile_on_x(
         # يُعبّأ، جلسة منتهية) — أعد فتح النموذج واقرأ القيم المحفوظة فعلاً.
         # إبلاغ نجاح زائف أسوأ من فشل صريح: النظام يزامن البرسونا على أساسه.
         if name or bio:
-            _goto(page, "https://x.com/settings/profile", wait_until="domcontentloaded")
-            page.wait_for_timeout(2500)
-            _captcha_guard(page, log=print)
+            _open_edit_profile(page)
             problems = []
             if name:
                 current = None
