@@ -810,6 +810,44 @@ def api_cookie_upload():
         return jsonify({'success': False, 'error': f'خطأ في معالجة الكوكيز: {e}'}), 500
 
 
+@app.route('/api/session/check', methods=['POST'])
+@require_api_token
+def api_session_check():
+    """جلسة حساب X في العملية التي تملك الكوكيز والمتصفح: فحص الملف (بلا قيم سرّية) + دخول حيّ اختياري.
+    يستدعيها الـAPI (حاوية بلا كوكيز ولا متصفح) بعد أن تحقّق هو من ملكية الموظف."""
+    data = request.get_json(force=True, silent=True) or {}
+    label = safe_label(data.get('label') or '')
+    if not label:
+        return jsonify({'success': False, 'error': 'label required'}), 400
+    from app.aeos.services import x_session as XS
+    try:
+        out = XS.local_check(label, live=bool(data.get('live', True)),
+                             lock_timeout=min(float(data.get('lock_timeout') or 25), 120))
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'success': False, 'error': f'تعذّر فحص الجلسة: {e}'}), 500
+    return jsonify({'success': True, **out}), 200
+
+
+@app.route('/api/session/labels', methods=['GET'])
+@require_api_token
+def api_session_labels():
+    """ملفات جلسات X الموجودة (الأسماء والتواريخ فقط) — الـAPI يرشّحها حسب ملكية المستخدم."""
+    from app.aeos.services import x_session as XS
+    return jsonify({'success': True, 'files': XS.local_files()}), 200
+
+
+@app.route('/api/session/delete', methods=['POST'])
+@require_api_token
+def api_session_delete():
+    """حذف ملف جلسة حساب (بعد تحقّق الـAPI من الملكية والموافقة)."""
+    data = request.get_json(force=True, silent=True) or {}
+    label = safe_label(data.get('label') or '')
+    if not label:
+        return jsonify({'success': False, 'error': 'label required'}), 400
+    from app.aeos.services import x_session as XS
+    return jsonify({'success': True, 'deleted': XS.local_delete(label)}), 200
+
+
 @app.route('/api/login', methods=['POST'])
 @require_api_token
 def api_login():

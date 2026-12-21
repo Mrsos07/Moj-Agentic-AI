@@ -108,15 +108,126 @@ def validate_upload(raw: Any) -> Dict[str, Any]:
 
 
 def _load(cfg) -> Optional[Dict[str, Any]]:
+    return _load_path(cookie_path(cfg))
+
+
+def _load_path(path: Path) -> Optional[Dict[str, Any]]:
     from app.aeos.security.sealed import load_browser_state
 
-    path = cookie_path(cfg)
     if not path.exists():
         return None
     try:
         return load_browser_state(path)
     except Exception:  # noqa: BLE001 - ملف تالف ⇒ كأنه غير صالح
         return {}
+
+
+# ───────────── أين الكوكيز والمتصفح؟ (فصل الخدمات P0-7) ─────────────
+#: حاوية الـAPI بلا حجم الكوكيز ولا متصفح — هما في browser وworker. قيس على الإنتاج 2026-12-16: الفحص الحيّ من
+#: البطاقة «Chromium distribution 'chrome' is not found»، والرفع كان يكتب الملف داخل حاوية الـAPI فلا يراه العمال.
+def remote() -> bool:
+    from app.core import service_runtime as SR
+
+    return SR.split() and not (SR.has("browser") or SR.has("workers"))
+
+
+def _xsuite(method: str, endpoint: str, **kw) -> Dict[str, Any]:
+    from app.services import x_bridge
+
+    return x_bridge._api_call(method, endpoint, **kw)
+
+
+def local_check(label: str, *, live: bool = True, lock_timeout: float = 25.0) -> Dict[str, Any]:
+    """في العملية التي تملك الكوكيز والمتصفح (X Suite في دور browser): فحص الملف + دخول حيّ. لا قيم سرّية."""
+    from app.aeos.mcp.catalog import mcp_module
+    from app.x.modules.utils import safe_label
+
+    path = COOKIES_DIR / f"{safe_label(label)}.json"
+    state = _load_path(path)
+    out: Dict[str, Any] = {"exists": state is not None, "cookies": inspect_state(state) if state is not None else None,
+                           "live": None, "file_mtime": path.stat().st_mtime if path.exists() else None}
+    if live and state is not None and not out["cookies"]["problems"]:
+        try:
+            out["live"] = mcp_module("playwright_x", "server.py").PlaywrightXMCP()._check_session(
+                str(path), headless=True, lock_timeout=lock_timeout)
+        except Exception as exc:  # noqa: BLE001
+            out["live"] = {"state": "unknown", "logged_in": False, "error": str(exc)[:200]}
+    return out
+
+
+def exists(label: str) -> bool:
+    from app.x.modules.utils import safe_label
+
+    if not remote():
+        return (COOKIES_DIR / f"{safe_label(label)}.json").exists()
+    r = _xsuite("POST", "/api/session/check", json={"label": label, "live": False}, timeout=30)
+    if not r.get("success"):
+        raise RuntimeError(f"تعذّر الوصول لخدمة المتصفح: {r.get('message')}")
+    return bool(r.get("exists"))
+
+
+def local_files() -> List[Dict[str, Any]]:
+    if not COOKIES_DIR.exists():
+        return []
+    return [{"label": f.stem, "filename": f.name, "created_at": datetime.fromtimestamp(f.stat().st_ctime).isoformat()}
+            for f in sorted(COOKIES_DIR.glob("*.json"))]
+
+
+def local_delete(label: str) -> bool:
+    from app.x.modules.utils import safe_label
+
+    path = COOKIES_DIR / f"{safe_label(label)}.json"
+    if not path.exists():
+        return False
+    path.unlink()
+    try:
+        from app.x.modules.db import delete_cookie, get_cookie_by_label
+
+        row = get_cookie_by_label(path.stem)
+        if row:
+            delete_cookie(int(row["id"]))
+    except Exception:  # noqa: BLE001 - سجل X Suite تحسين؛ الملف هو المرجع
+        pass
+    return True
+
+
+def list_files() -> List[Dict[str, Any]]:
+    """ملفات الجلسات حيث تُقرأ فعلاً (محلياً أو من خدمة المتصفح)."""
+    if not remote():
+        return local_files()
+    r = _xsuite("GET", "/api/session/labels", timeout=20)
+    if not r.get("success"):
+        raise RuntimeError(f"تعذّر الوصول لخدمة المتصفح: {r.get('message')}")
+    return list(r.get("files") or [])
+
+
+def delete_state(label: str) -> bool:
+    if not remote():
+        return local_delete(label)
+    r = _xsuite("POST", "/api/session/delete", json={"label": label}, timeout=20)
+    if not r.get("success"):
+        raise RuntimeError(f"تعذّر حذف الجلسة في خدمة المتصفح: {r.get('message')}")
+    return bool(r.get("deleted"))
+
+
+def store_state(label: str, state: Dict[str, Any], *, replace: bool) -> str:
+    """احفظ حالة Playwright للحساب حيث تُقرأ فعلاً (حجم الكوكيز). يعيد اسم الملف."""
+    from app.aeos.security.sealed import save_browser_state
+    from app.x.modules.utils import safe_label
+
+    name = safe_label(label)
+    if not remote():
+        COOKIES_DIR.mkdir(parents=True, exist_ok=True)
+        save_browser_state(COOKIES_DIR / f"{name}.json", state, replace=replace)
+        return f"{name}.json"
+    from app.services import x_bridge
+
+    r = _xsuite("POST", "/api/cookies/upload", data={"label": name}, timeout=30,
+                headers={"Authorization": f"Bearer {x_bridge.XSUITE_TOKEN}"},
+                files={"file": ("cookies.json", json.dumps(state).encode("utf-8"), "application/json")})
+    if not r.get("success"):
+        raise RuntimeError(f"تعذّر حفظ الكوكيز في خدمة المتصفح: {r.get('message') or r.get('error')}")
+    return str(r.get("filename") or f"{name}.json")
 
 
 # ─────────────────────────── أخطاء التفاعل ───────────────────────────
@@ -178,13 +289,31 @@ def _live_check(cfg, lock_timeout: float) -> Dict[str, Any]:
     return {k: res.data.get(k) for k in ("state", "logged_in", "handle", "url")}
 
 
+def _probe(cfg, live: bool, lock_timeout: float, live_fn) -> Dict[str, Any]:
+    """الملف + الفحص الحيّ: محلياً حيث الكوكيز والمتصفح، وإلا عبر خدمة المتصفح (X Suite)."""
+    if live_fn is None and remote():
+        r = _xsuite("POST", "/api/session/check", timeout=lock_timeout + 120,
+                    json={"label": label_of(cfg), "live": live, "lock_timeout": lock_timeout})
+        if not r.get("success"):
+            return {"exists": True, "cookies": {"problems": [], "expired": False}, "file_mtime": None,
+                    "live": {"state": "unknown", "logged_in": False,
+                             "error": f"خدمة المتصفح: {str(r.get('message') or r.get('error'))[:160]}"}}
+        return r
+    state = _load(cfg)
+    out = {"exists": state is not None, "cookies": inspect_state(state) if state is not None else None,
+           "live": None, "file_mtime": _mtime(cfg)}
+    if live and state is not None and not out["cookies"]["problems"]:
+        out["live"] = (live_fn or _live_check)(cfg, lock_timeout)
+    return out
+
+
 def test_session(cfg, *, live: bool = True, lock_timeout: float = 25.0, live_fn=None) -> Dict[str, Any]:
     """اختبار قراءة فقط ويحفظ الحالة. ``live_fn`` للاختبارات."""
-    state = _load(cfg)
-    cookies = inspect_state(state) if state is not None else None
+    probe = _probe(cfg, live, lock_timeout, live_fn)
+    cookies = probe.get("cookies")
     report: Dict[str, Any] = {"account": label_of(cfg), "checked_at": datetime.now(timezone.utc).isoformat(),
-                              "cookies": cookies, "live": None, "file_mtime": _mtime(cfg)}
-    if state is None:
+                              "cookies": cookies, "live": probe.get("live"), "file_mtime": probe.get("file_mtime")}
+    if not probe.get("exists"):
         status = "missing"
     elif cookies["problems"] and not cookies["expired"]:
         status = "invalid"
@@ -192,8 +321,7 @@ def test_session(cfg, *, live: bool = True, lock_timeout: float = 25.0, live_fn=
         status = "expired"
     else:
         status = "unknown"
-        if live:
-            report["live"] = (live_fn or _live_check)(cfg, lock_timeout)
+        if report["live"]:
             status = {"ok": "ok", "logged_out": "expired", "locked": "locked",
                       "suspended": "suspended"}.get(report["live"].get("state"), "unknown")
             seen = str(report["live"].get("handle") or "").lower()
@@ -251,7 +379,6 @@ def replace_session(cfg, raw: Any, user_id: int, *, live: bool = True, live_fn=N
     from app.api.x_routes import _register_owner
     from app.aeos.security import gateway
     from app.aeos.security.ledger import fingerprint
-    from app.aeos.security.sealed import save_browser_state
 
     label = label_of(cfg)
     if not label:
@@ -260,11 +387,10 @@ def replace_session(cfg, raw: Any, user_id: int, *, live: bool = True, live_fn=N
         raise PermissionError("الموظف ليس من موظفيك")
     state = validate_upload(raw)
     path = cookie_path(cfg)
-    replacing = path.exists()
+    replacing = exists(path.stem)
     gateway.account("replace_session" if replacing else "create_session", path.stem,
                     {"fingerprint": fingerprint(raw), "employee": cfg.id}, user_id=user_id, creating=not replacing)
-    COOKIES_DIR.mkdir(parents=True, exist_ok=True)
-    save_browser_state(path, state, replace=replacing)
+    store_state(path.stem, state, replace=replacing)
     try:
         _register_owner(path.stem, path.name, user_id)
     except Exception:  # noqa: BLE001

@@ -301,6 +301,74 @@ narr2 = MG.build_cycle_narrative(SimpleNamespace(account_username="acc1"), {
     "results": [], "guard_report": {"rejected": [0], "reasons": {0: "تعذّر تدقيق الحارس (لم يُعِد النموذج حكماً)"}}})
 check("حارس بلا حكم دون نفاد رصيد ⇒ «النموذج لم يُجب» لا «لم يجد محتوى»", "النموذج اللغوي لم يُجب" in narr2, narr2)
 
+# ═════════════════════════ 7b) الإنتاج المفصول ═════════════════════════
+print("7b) الإنتاج المفصول: حاوية الـAPI بلا كوكيز ولا متصفح ⇒ كل عمليات الجلسة عبر خدمة المتصفح")
+from app.core import service_runtime as SR  # noqa: E402
+
+_env = os.environ.get("MOJ_ROLES")
+os.environ["MOJ_ROLES"] = "api"
+check("دور api وحده ⇒ بعيد", XS.remote())
+for roles_, want_ in (("workers", False), ("browser", False), ("api,workers", False)):
+    os.environ["MOJ_ROLES"] = roles_
+    check(f"دور {roles_} ⇒ محلي (يملك حجم الكوكيز)", XS.remote() is want_)
+os.environ["MOJ_ROLES"] = "api"
+calls = []
+REMOTE = {"exists": True, "cookies": {"count": 2, "problems": [], "expired": False, "days_left": 20},
+          "live": {"state": "ok", "logged_in": True, "handle": "acc1"}, "file_mtime": 123.0}
+
+
+def fake_xsuite(method, endpoint, **kw):
+    calls.append((endpoint, kw))
+    if endpoint == "/api/session/check":
+        return {"success": True, **REMOTE}
+    if endpoint == "/api/cookies/upload":
+        return {"success": True, "filename": "acc1.json"}
+    if endpoint == "/api/session/labels":
+        return {"success": True, "files": [{"label": "acc1", "filename": "acc1.json", "created_at": "x"}]}
+    if endpoint == "/api/session/delete":
+        return {"success": True, "deleted": True}
+    return {"success": False, "message": "?"}
+
+
+_orig_x = XS._xsuite
+XS._xsuite = fake_xsuite
+try:
+    rr = XS.test_session(cfg)
+    check("الاختبار من الـAPI يُنفَّذ في خدمة المتصفح (ملف + دخول حيّ)", rr["status"] == "ok"
+          and calls[-1][0] == "/api/session/check" and calls[-1][1]["json"]["label"] == "acc1", rr)
+    REMOTE["live"] = None
+    REMOTE["exists"] = False
+    check("لا ملف في حجم الكوكيز ⇒ missing", XS.test_session(cfg)["status"] == "missing")
+    REMOTE["exists"] = True
+    calls.clear()
+    up = XS.store_state("acc1", XS.validate_upload(cookies()), replace=True)
+    sent = next(kw for ep, kw in calls if ep == "/api/cookies/upload")
+    check("الرفع من الـAPI يُحفظ في حجم الكوكيز عبر خدمة المتصفح (لا داخل حاوية الـAPI)",
+          up == "acc1.json" and sent["data"]["label"] == "acc1" and "auth_token" in sent["files"]["file"][1].decode())
+    check("قائمة الحسابات والحذف من خدمة المتصفح", XS.list_files()[0]["label"] == "acc1" and XS.delete_state("acc1"))
+    XS._xsuite = lambda *a, **k: {"success": False, "message": "سيرفر app/x غير متاح"}
+    r_down = XS.test_session(cfg)
+    check("خدمة المتصفح متوقفة ⇒ تعذّر الفحص بسبب واضح (لا انهيار)", r_down["status"] == "unknown"
+          and "خدمة المتصفح" in r_down["live"]["error"])
+    try:
+        XS.store_state("acc1", XS.validate_upload(cookies()), replace=True)
+        check("رفع والخدمة متوقفة ⇒ خطأ واضح", False)
+    except RuntimeError as exc:
+        check("رفع والخدمة متوقفة ⇒ خطأ واضح لا نجاح كاذب", "خدمة المتصفح" in str(exc))
+finally:
+    XS._xsuite = _orig_x
+    if _env is None:
+        os.environ.pop("MOJ_ROLES", None)
+    else:
+        os.environ["MOJ_ROLES"] = _env
+save_browser_state(path, XS.validate_upload(cookies()))
+lc = XS.local_check("acc1", live=False)
+check("فحص خدمة المتصفح المحلي: الملف بلا قيم سرّية", lc["exists"] and not lc["cookies"]["problems"]
+      and "a" * 40 not in json.dumps(lc) and lc["live"] is None)
+check("X Suite تعرض فحص الجلسة والقائمة والحذف بتوكن داخلي", all(
+    s in (ROOT / "app" / "x" / "app.py").read_text(encoding="utf-8")
+    for s in ("/api/session/check", "/api/session/labels", "/api/session/delete")))
+
 # ═════════════════════════ 8) حذف الوكيل ═════════════════════════
 print("8) حذف الوكيل: سبب واضح بدل «employee not found»")
 from fastapi import HTTPException  # noqa: E402

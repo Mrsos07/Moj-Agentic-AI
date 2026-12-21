@@ -276,6 +276,20 @@
   - It also calls `observe_cycle`: a session-like error triggers a live check in the background (throttled to once
     per 30 min).
   - `notify` messages the owner once per bad-status change.
+- Split production (P0-7): the `backend` (api role) container has NEITHER the `moj_cookies` volume NOR Chrome. Those are on
+  `browser`/`worker`.
+  - Measured on prod 2026-12-16: the card's live check failed with «Chromium distribution 'chrome' is not found».
+  - The card upload and `/api/x/upload-cookies` wrote the file INSIDE the api container, where workers never see it
+    and a rebuild loses it.
+  - Now `x_session.remote()` (split and neither browser nor workers role) routes every session operation to X Suite
+    on the browser role, with the internal token:
+    - `/api/session/check`: `local_check`, file inspection + the live `_check_session`, no secret values.
+    - `/api/cookies/upload`: save into the volume.
+    - `/api/session/labels`: the account list.
+    - `/api/session/delete`.
+  - `x_routes` upload, list and delete use `XS.exists`/`store_state`/`list_files`/`delete_state`.
+  - Workers stay local, because they own the volume.
+  - If the browser service is down, the API returns 503 with a clear message, never a fake success.
 - Chat: the `employee_session` tool for the coordinator and the employee itself.
   - `status` and `test` are allowed (`chat.*`, read-only).
   - `replace` only gives instructions to upload from the card. Cookies are never pasted in chat.

@@ -250,8 +250,14 @@ async def x_upload_cookies(
         
         if not account_name:
             raise HTTPException(status_code=400, detail="اسم الحساب فارغ")
-        # لا يكتب مستخدم فوق كوكيز حساب يملكه غيره (كان الرفع يستبدل الملف بصمت)
-        replacing = (COOKIES_DIR / f"{account_name}.json").exists()
+        # لا يكتب مستخدم فوق كوكيز حساب يملكه غيره (كان الرفع يستبدل الملف بصمت). الملف حيث يُقرأ فعلاً:
+        # في الإنتاج المفصول حجم الكوكيز في browser/worker لا في حاوية الـAPI (x_session.store_state)
+        from app.aeos.services import x_session as XS
+
+        try:
+            replacing = XS.exists(account_name)
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from None
         if replacing:
             label_or_404(account_name, current_user)
         
@@ -271,16 +277,17 @@ async def x_upload_cookies(
             raise HTTPException(status_code=400, detail="ملف الكوكيز لا يحتوي على auth_token — تأكد أن الكوكيز صالحة")
         
         # حفظ الملف
-        dst = COOKIES_DIR / f"{account_name}.json"
-        from app.aeos.security.sealed import save_browser_state
-        save_browser_state(dst, playwright_data, replace=replacing)
-        _register_owner(account_name, dst.name, current_user.id)
+        try:
+            filename = XS.store_state(account_name, playwright_data, replace=replacing)
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from None
+        _register_owner(account_name, filename, current_user.id)
         
         return XUploadCookiesResponse(
             success=True,
             message=f"تم حفظ كوكيز الحساب '{account_name}' بنجاح",
             label=account_name,
-            filename=dst.name,
+            filename=filename,
             timestamp=datetime.now().isoformat()
         )
     
@@ -482,22 +489,18 @@ async def list_x_accounts(
         قائمة الحسابات
     """
     try:
-        accounts = []
-        
-        if COOKIES_DIR.exists():
-            files = {f.stem: f for f in COOKIES_DIR.glob("*.json")}
-            # كل مستخدم يرى حساباته فقط (كانت تُعرض كل ملفات الكوكيز لأي مستخدم) — والمطوّر/المدير أيضاً: «حساباتي»
-            # قائمة شخصية، وكان المدير يرى حسابات غيره فيها ثم تفشل كل عملية عليها لأن البوابة لا تجعله مالكاً
-            # (قيس 2026-12-16: «تعذّر حذف @Testing507: employee not found» لوكيل مستخدم آخر ظاهر في قائمته)
-            from app.auth.ownership import label_owner_ids
+        # كل مستخدم يرى حساباته فقط (كانت تُعرض كل ملفات الكوكيز لأي مستخدم) — والمطوّر/المدير أيضاً: «حساباتي»
+        # قائمة شخصية، وكان المدير يرى حسابات غيره فيها ثم تفشل كل عملية عليها لأن البوابة لا تجعله مالكاً
+        # (قيس 2026-12-16: «تعذّر حذف @Testing507: employee not found» لوكيل مستخدم آخر ظاهر في قائمته).
+        # الملفات من حيث تُقرأ فعلاً (حجم الكوكيز في browser/worker، لا حاوية الـAPI المفصولة)
+        from app.aeos.services import x_session as XS
+        from app.auth.ownership import label_owner_ids
 
-            for label in [lb for lb in files if current_user.id in label_owner_ids(lb)]:
-                cookie_file = files[label]
-                accounts.append({
-                    "label": cookie_file.stem,
-                    "filename": cookie_file.name,
-                    "created_at": datetime.fromtimestamp(cookie_file.stat().st_ctime).isoformat()
-                })
+        try:
+            files = XS.list_files()
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from None
+        accounts = [f for f in files if current_user.id in label_owner_ids(f["label"])]
         
         return {
             "success": True,
@@ -535,15 +538,17 @@ async def delete_x_account(
             account("delete_account", label, {})
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from None
-        cookie_file = COOKIES_DIR / f"{label}.json"
-        
-        if not cookie_file.exists():
+        from app.aeos.services import x_session as XS
+
+        try:
+            deleted = XS.delete_state(label)
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from None
+        if not deleted:
             raise HTTPException(
                 status_code=404,
                 detail=f"الحساب '{label}' غير موجود"
             )
-        
-        cookie_file.unlink()
         
         return {
             "success": True,
