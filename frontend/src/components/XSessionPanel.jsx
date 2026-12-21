@@ -20,7 +20,7 @@ const KIND = {
   timeout: 'مهلة المتصفح', unconfirmed: 'فعل لم يتأكد', locked: 'قفل/تعليق', other: 'أخرى',
 }
 
-const XSessionPanel = ({ employeeId, label, summary, onUpdated }) => {
+const XSessionPanel = ({ employeeId, label, summary, onUpdated, compact = false }) => {
   const [report, setReport] = useState(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -95,20 +95,24 @@ const XSessionPanel = ({ employeeId, label, summary, onUpdated }) => {
           )}
         </div>
       ) : null}
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" className="moj-chip" onClick={test} disabled={!!busy}>
-          {busy === 'test' ? 'جارِ الاختبار…' : 'اختبار الجلسة'}
-        </button>
-        <label className={`moj-chip cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
-          {busy === 'upload' ? 'جارِ الرفع والاختبار…' : 'إعادة رفع الكوكيز'}
+      <div className={compact ? 'flex gap-2' : 'flex flex-wrap gap-1.5'}>
+        <label className={`${compact ? 'moj-btn moj-btn-secondary flex-1' : 'moj-chip'} cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}
+          title="ارفع ملف كوكيز جديد (JSON) لنفس الحساب: يُستبدل بعد موافقتك ثم يُختبر تلقائياً">
+          {busy === 'upload' ? 'جارِ الرفع والاختبار…' : 'تحديث الكوكيز (إعادة رفع)'}
           <input ref={fileRef} type="file" accept=".json,application/json" className="sr-only"
             aria-label={`ملف كوكيز جديد لحساب @${label}`} onChange={(e) => upload(e.target.files?.[0])} />
         </label>
+        <button type="button" className={compact ? 'moj-btn moj-btn-secondary flex-1' : 'moj-chip'} onClick={test}
+          disabled={!!busy} title="يفحص الملف ودخولاً حيّاً بالمتصفح وأخطاء التفاعل الأخيرة (قراءة فقط)">
+          {busy === 'test' ? 'جارِ الاختبار…' : 'اختبار الجلسة'}
+        </button>
       </div>
-      <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
-        يُستبدل ملف حساب @{label} وحده بعد موافقتك. الموظف يفحص جلسته تلقائياً عند أخطاء الدخول، ويوقف أفعاله على X
-        حتى تُصلح، ويعيد الفحص كل 6 ساعات وفور رفع ملف جديد.
-      </p>
+      {!compact && (
+        <p className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark leading-relaxed">
+          يُستبدل ملف حساب @{label} وحده بعد موافقتك. الموظف يفحص جلسته تلقائياً عند أخطاء الدخول، ويوقف أفعاله على X
+          حتى تُصلح، ويعيد الفحص كل 6 ساعات وفور رفع ملف جديد.
+        </p>
+      )}
       {error && <p className="text-[11px] text-red-700 dark:text-red-300" role="alert">{error}</p>}
     </div>
   )

@@ -1955,6 +1955,17 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                     </div>
                   )}
 
+                  {/* جلسة X: ظاهرة في البطاقة مباشرة — الحالة + اختبار + تحديث الكوكيز وإعادة رفعها لنفس الحساب */}
+                  {agent?.employee_id && (
+                    <div className="moj-subcard mt-2 p-2.5">
+                      <div className="flex items-center gap-1.5 mb-1.5 text-[11px] font-medium text-text-primary-light dark:text-text-primary-dark">
+                        <Plug size={13} className="text-primary" /> جلسة X (الكوكيز)
+                      </div>
+                      <XSessionPanel employeeId={agent.employee_id} label={label} summary={agent.x_session} compact
+                        onUpdated={(s) => updateField(label, 'x_session', s)} />
+                    </div>
+                  )}
+
                   {/* محرّر البرسونا والتعليمات */}
                   <button
                     onClick={() => toggleExpand(label, agent)}
@@ -2258,15 +2269,6 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                             </div>
                           ))}
                         </div>
-                      )}
-
-                      {/* ── جلسة X: حالة الكوكيز واختبارها وإعادة رفعها لنفس الحساب ── */}
-                      {agent?.employee_id && settingsGroup(
-                        'جلسة X (الكوكيز)',
-                        'هل كوكيز الحساب صالحة؟ الاختبار يفحص الملف ودخولاً حيّاً وأخطاء التفاعل الأخيرة. عند انتهائها أعد رفع ملف كوكيز جديد لنفس الحساب.',
-                        <XSessionPanel employeeId={agent.employee_id} label={label} summary={agent.x_session}
-                          onUpdated={(s) => updateField(label, 'x_session', s)} />,
-                        Plug
                       )}
 
                       {/* ── الذاكرة طويلة المدى للوكيل ── */}
