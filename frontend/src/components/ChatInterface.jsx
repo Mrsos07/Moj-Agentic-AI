@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
 import axios from 'axios'
-import { Menu, Sun, Moon, CircleUserRound, X, MessageSquare, Brain, Newspaper, TrendingUp, ListTree, Trophy, BarChart3, Lightbulb, FileText, ListChecks, CalendarDays, Play, ClipboardList, Megaphone, Target, AlertTriangle } from 'lucide-react'
+import { Menu, Sun, Moon, Users, X, MessageSquare, Brain, Newspaper, TrendingUp, ListTree, Trophy, BarChart3, Lightbulb, FileText, ListChecks, CalendarDays, Play, ClipboardList, Megaphone, Target, AlertTriangle } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import MessageList from './MessageList'
 import MessageInput from './MessageInput'
-import AccountsDrawer from './AccountsDrawer'
 import AgentsDrawer from './AgentsDrawer'
 import TeamBar from './TeamBar'
 import TaskActivityPanel, { STATUS as TASK_STATUS } from './TaskActivityPanel'
@@ -122,7 +121,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
   const seenSeqRef = useRef(new Set())
   const outboxRef = useRef(loadOutbox())
   const [showSuggestions, setShowSuggestions] = useState(true)
-  const [accountsOpen, setAccountsOpen] = useState(false)
   const [agentsOpen, setAgentsOpen] = useState(false)
   // وكيل يُراد التركيز عليه داخل الدرج (من أفاتار المحادثة في الشريط الجانبي)
   const [agentsFocus, setAgentsFocus] = useState(null)
@@ -151,18 +149,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
     }])
   }
 
-  const handlePinAccount = (label) => {
-    setPinnedAccount(label)
-    setMessages(prev => [...prev, {
-      id: Date.now(),
-      type: 'assistant',
-      content: label
-        ? `تم تثبيت الحساب @${label}. الطلبات التي لا تحدّد وكيلاً ستُوجَّه إليه، ويبقى المنسّق يرى الفريق كله.`
-        : 'تم إلغاء تثبيت الحساب — المنسّق العام يوجّه الفريق كله.',
-      timestamp: new Date().toISOString()
-    }])
-  }
-
   // فريق المستخدم كما يراه المنسّق (يُحدَّث دورياً لتظهر الحالة الحيّة)
   useEffect(() => {
     let alive = true
@@ -176,14 +162,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
     const timer = setInterval(load, 60000)
     return () => { alive = false; clearInterval(timer) }
   }, [user?.id, agentsOpen])
-
-  const insertMention = (handle) => {
-    setInputValue(prev => {
-      const tag = `@${handle} `
-      return prev.includes(tag) ? prev : (prev && !prev.endsWith(' ') ? `${prev} ${tag}` : `${prev}${tag}`)
-    })
-    if (typeof inputFocusRef.current === 'function') inputFocusRef.current()
-  }
 
   const openEmployeeChat = (handle) => {
     window.dispatchEvent(new CustomEvent('mwj:open_employee_chat', { detail: { label: handle } }))
@@ -313,16 +291,15 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
     }
   }, [user])
 
-  // فتح درج «حساباتي» من زر الشريط الجانبي؛ الراية تُستهلك عند القدوم من مسار آخر
+  // فتح درج «إدارة الوكلاء» من زر الشريط الجانبي (حلّ محل «حساباتي»)؛ الراية تُستهلك عند القدوم من مسار آخر
   // (الحدث يُبث قبل تركيب هذا المكوّن فيضيع، لذا تُخزّن في sessionStorage)
   useEffect(() => {
-    const open = () => setAccountsOpen(true)
-    window.addEventListener('mwj:open_accounts', open)
-    if (sessionStorage.getItem('mwj_open_accounts')) {
+    if (sessionStorage.getItem('mwj_open_agents') || sessionStorage.getItem('mwj_open_accounts')) {
+      sessionStorage.removeItem('mwj_open_agents')
       sessionStorage.removeItem('mwj_open_accounts')
-      setAccountsOpen(true)
+      setAgentsFocus(null)
+      setAgentsOpen(true)
     }
-    return () => window.removeEventListener('mwj:open_accounts', open)
   }, [])
 
   // فتح درج الوكلاء مركّزاً على وكيل معيّن (من أفاتار المحادثة في الشريط الجانبي)
@@ -798,14 +775,14 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
             </div>
             <div className="flex items-center gap-2 min-w-0 text-text-primary-light dark:text-text-primary-dark">
               {/* منتقي النموذج و«الوكلاء» انتقلا إلى شريط أدوات المُنشئ (MessageInput) */}
-              {/* «حساباتي» على سطح المكتب في الشريط الجانبي؛ هنا تبقى للجوال فقط */}
+              {/* «إدارة الوكلاء» على سطح المكتب في الشريط الجانبي؛ هنا تبقى للجوال فقط */}
               <button
-                onClick={() => setAccountsOpen(true)}
+                onClick={() => { setAgentsFocus(null); setAgentsOpen(true) }}
                 className={`${headerBtn} text-text-primary-light dark:text-text-primary-dark md:hidden`}
-                title="حساباتي — ثبّت حساباً لتنفيذ الإجراءات عليه"
+                title="إدارة الوكلاء — الحسابات ووكلاؤها"
               >
-                <GlassIcon size="sm"><CircleUserRound size={16} /></GlassIcon>
-                <span className="hidden sm:inline">حساباتي</span>
+                <GlassIcon size="sm"><Users size={16} /></GlassIcon>
+                <span className="hidden sm:inline">إدارة الوكلاء</span>
               </button>
               <button
                 onClick={() => setDarkMode(!darkMode)}
@@ -831,14 +808,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
 
         {/* شريط الفريق — الشات الرئيسي هو المنسّق العام لكل الموظفين */}
         {!employeeChat && (
-          <TeamBar
-            team={team}
-            userId={user?.id}
-            pinned={pinnedAccount}
-            disabled={!isConnected}
-            onMention={insertMention}
-            onOpenChat={openEmployeeChat}
-          />
+          <TeamBar userId={user?.id} />
         )}
 
         {/* سطر سياق وضع «الدردشة مع الوكيل» — المهام الجاهزة في قائمة المُنشئ */}
@@ -896,13 +866,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
           readyTasks={readyTasks}
         />
 
-        {/* درج حساباتي — تثبيت الحساب المُنفَّذ عليه */}
-        <AccountsDrawer
-          open={accountsOpen}
-          onClose={() => setAccountsOpen(false)}
-          pinned={pinnedAccount}
-          onPin={handlePinAccount}
-        />
 
         {/* درج الموظفين الذكيين — التفعيل الآلي بالجدولة */}
         <AgentsDrawer

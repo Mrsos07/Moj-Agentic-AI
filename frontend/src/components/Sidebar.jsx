@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { LayoutDashboard, Settings, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History, ListChecks, ShieldCheck, Gauge, CircleUserRound } from 'lucide-react'
+import { LayoutDashboard, Settings, LogOut, Trash2, MessageSquare, MessageSquarePlus, ChevronUp, History, ListChecks, ShieldCheck, Gauge, Users } from 'lucide-react'
 import GlassIcon from './ui/GlassIcon'
 import { stripDecorativeEmoji } from '../utils/stripEmoji'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -154,20 +154,21 @@ const Sidebar = ({ darkMode, setDarkMode, user, onLogout, onLoadConversation, on
             <span className="text-sm font-semibold text-white">محادثة جديدة</span>
           </button>
 
-          {/* خارج /chat يُبث الحدث قبل تركيب ChatInterface فيضيع — تُترك راية تستهلكها عند التركيب */}
+          {/* «إدارة الوكلاء» (حلّت محل «حساباتي»): الحسابات ووكلاؤها في درج واحد. خارج /chat يُبث الحدث قبل
+              تركيب ChatInterface فيضيع — تُترك راية تستهلكها عند التركيب */}
           <button
             onClick={() => {
               if (location.pathname === '/chat') {
-                window.dispatchEvent(new CustomEvent('mwj:open_accounts'))
+                window.dispatchEvent(new CustomEvent('mwj:open_agents', { detail: {} }))
               } else {
-                sessionStorage.setItem('mwj_open_accounts', '1')
+                sessionStorage.setItem('mwj_open_agents', '1')
                 navigate('/chat')
               }
             }}
             className={`flex w-full items-center gap-3 h-11 px-4 rounded-xl transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${glass ? 'moj-pill moj-hover text-text-primary-light dark:text-text-primary-dark' : 'border border-border-light dark:border-border-dark bg-card-light dark:bg-card-dark hover:bg-gray-50 dark:hover:bg-gray-800 text-text-primary-light dark:text-text-primary-dark'}`}
           >
-            <GlassIcon size="sm"><CircleUserRound size={16} /></GlassIcon>
-            <span className="text-sm font-medium">حساباتي</span>
+            <GlassIcon size="sm"><Users size={16} /></GlassIcon>
+            <span className="text-sm font-medium">إدارة الوكلاء</span>
           </button>
         </div>
 

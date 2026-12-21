@@ -189,7 +189,7 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
       <div className="max-h-64 overflow-y-auto px-1.5 pb-1.5">
         {visibleAgents.length === 0 ? (
           <p className="px-3 py-3 text-xs text-text-secondary-light dark:text-text-secondary-dark">
-            لا يوجد وكلاء بعد — أضف حساباً من «حساباتي»
+            لا يوجد وكلاء بعد — أضف وكيلاً من «إدارة الوكلاء»
           </p>
         ) : visibleAgents.map((e, i) => agentItem(e, i, pickAgent))}
       </div>
