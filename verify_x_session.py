@@ -255,6 +255,52 @@ msg = XS.format_report(XS.status("emp-s1"))
 check("تقرير الشات: الحالة والكوكيز والفحص الحيّ وأخطاء التفاعل والإرشاد", "جلسة X" in msg and "الفحص الحيّ" in msg
       and "أعد رفع" in msg, msg)
 
+# ═════════════════════════ 7) نفاد رصيد النموذج ═════════════════════════
+print("7) نفاد رصيد مزوّد النموذج (402): سبب واضح بدل «لم يجد محتوى»، ولا دورات مهدرة")
+from app.core import llm_gateway as GW  # noqa: E402
+from app.core.llm_provider import LLMEndpoint  # noqa: E402
+
+
+class E402(Exception):
+    status_code = 402
+
+
+class FakeClient:
+    def __init__(self, fail):
+        self.fail = fail
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    def create(self, **kw):
+        if self.fail:
+            raise E402("This request requires more credits")
+        return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=SimpleNamespace(content="ok", tool_calls=None))])
+
+
+ep = LLMEndpoint(provider="openrouter", api_key="k", base_url="https://openrouter.ai/api/v1", model="m",
+                 embedding_model="e", image_model="i", max_tokens=100, temperature=0.2)
+try:
+    GW.chat(ep, [{"role": "user", "content": "x"}], client=FakeClient(True), task="probe")
+except Exception:  # noqa: BLE001
+    pass
+check("استجابة 402 ⇒ علامة «الرصيد نافد» مشتركة", GW.credits_exhausted())
+from app.aeos.runtime import manager as MG  # noqa: E402
+
+narr = MG.build_cycle_narrative(SimpleNamespace(account_username="acc1"), {
+    "observations": {"trends_count": 3}, "results": [],
+    "guard_report": {"rejected": [0], "reasons": {0: "تعذّر تدقيق الحارس (لم يُعِد النموذج حكماً) — الفشل مغلق"}}})
+check("ملخص الدورة يذكر نفاد الرصيد لا «لم يجد محتوى»", "رصيد مزوّد النموذج" in narr and "لم يجد محتوى" not in narr, narr)
+pushes.clear()
+MG._notify_credits(SimpleNamespace(user_id=1, account_username="acc1"))
+MG._notify_credits(SimpleNamespace(user_id=1, account_username="acc1"))
+check("إشعار المالك مرة واحدة (لا رسالة لكل دورة)", len(pushes) == 1 and "OpenRouter" in pushes[0])
+src = (ROOT / "app" / "aeos" / "runtime" / "manager.py").read_text(encoding="utf-8")
+check("الدورة تُتخطى بسبب واضح أثناء نفاد الرصيد", '"reason": "llm_credits"' in src)
+GW.chat(ep, [{"role": "user", "content": "x"}], client=FakeClient(False), task="probe")
+check("أول نداء ناجح بعد الشحن يمسح العلامة فتستأنف الدورات", not GW.credits_exhausted())
+narr2 = MG.build_cycle_narrative(SimpleNamespace(account_username="acc1"), {
+    "results": [], "guard_report": {"rejected": [0], "reasons": {0: "تعذّر تدقيق الحارس (لم يُعِد النموذج حكماً)"}}})
+check("حارس بلا حكم دون نفاد رصيد ⇒ «النموذج لم يُجب» لا «لم يجد محتوى»", "النموذج اللغوي لم يُجب" in narr2, narr2)
+
 print()
 if FAILED:
     print(f"❌ {len(FAILED)} فشل")

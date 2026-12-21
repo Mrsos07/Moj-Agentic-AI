@@ -262,6 +262,37 @@ def _status_of(exc: Exception) -> Optional[int]:
     return getattr(resp, "status_code", None)
 
 
+#: نفاد رصيد المزوّد (HTTP 402): يُعلَّم لكل العمليات 10 دقائق، ويُمسح عند أول نداء ناجح. قيس 2026-12-16: كل
+#: الموظفين «لم يجدوا محتوى» في كل دورة لأن الرصيد نفد — المزوّد يعيد نصاً فارغاً والحارس المغلق يرفض كل شيء
+CREDITS_TTL = 600
+_credits = {"at": 0.0}
+
+
+def _mark_credits(exhausted: bool) -> None:
+    if not exhausted and not _credits["at"]:
+        return
+    _credits["at"] = time.time() if exhausted else 0.0
+    try:
+        from app.services import shared_state as SS
+
+        SS.put("llm_status", "credits_exhausted", time.time() if exhausted else 0, ttl=CREDITS_TTL)
+    except Exception:  # noqa: BLE001 - العلامة تحسين للتشخيص
+        pass
+
+
+def credits_exhausted() -> bool:
+    """هل نفد رصيد مزوّد النموذج مؤخراً (402)؟ مشتركة بين العمليات."""
+    if _credits["at"] and time.time() - _credits["at"] < CREDITS_TTL:
+        return True
+    try:
+        from app.services import shared_state as SS
+
+        at = float(SS.get("llm_status", "credits_exhausted") or 0)
+        return bool(at) and time.time() - at < CREDITS_TTL
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _retryable(exc: Exception) -> bool:
     code = _status_of(exc)
     if code is not None:
@@ -402,6 +433,8 @@ def _chat(endpoint, messages, *, task, max_tokens, temperature, idempotent, time
                 last_exc = exc
                 br.failure()
                 transient = _retryable(exc)
+                if _status_of(exc) == 402:
+                    _mark_credits(True)
                 _record(provider=ep.provider, model=ep.model, task=task, user_id=uid, agent_id=agent, cycle_id=cycle,
                         prompt_tokens=0, completion_tokens=0, estimated_cost_usd=0.0, actual_cost_usd=None,
                         latency_ms=int((time.monotonic() - started) * 1000),
@@ -416,6 +449,7 @@ def _chat(endpoint, messages, *, task, max_tokens, temperature, idempotent, time
                     continue
                 break
             br.success()
+            _mark_credits(False)
             usage = getattr(resp, "usage", None)
             pt = int(getattr(usage, "prompt_tokens", 0) or 0)
             ct = int(getattr(usage, "completion_tokens", 0) or 0)

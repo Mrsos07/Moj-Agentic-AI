@@ -141,6 +141,34 @@ def topic_suggestions(observations: Dict[str, Any], limit: int = 8) -> list:
     return out
 
 
+CREDITS_MESSAGE = ("⛔ **رصيد مزوّد النموذج (OpenRouter) نافد** — الموظفون لا يستطيعون الكتابة ولا مراجعة "
+                   "أفعالهم (الحارس يرفض كل فعل بلا حكم)، فتظهر دوراتهم كأنها «لم تجد محتوى». اشحن الرصيد من "
+                   "openrouter.ai/settings/credits ثم تستأنف الدورات تلقائياً خلال دقائق.")
+
+
+def _llm_credits_exhausted() -> bool:
+    try:
+        from app.core import llm_gateway as GW
+
+        return GW.credits_exhausted()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _notify_credits(config) -> None:
+    """رسالة واحدة لكل مالك كل 6 ساعات (لا رسالة لكل دورة لكل موظف)."""
+    try:
+        from app.services import shared_state as SS
+
+        if not SS.add_once("llm_credits_notice", str(getattr(config, "user_id", "")), ttl=6 * 3600):
+            return
+        from ..services.employee_data import _push
+
+        _push(getattr(config, "user_id", None), CREDITS_MESSAGE, config)
+    except Exception:  # noqa: BLE001
+        logger.debug("credits notice skipped", exc_info=True)
+
+
 def build_cycle_narrative(config, report: Dict[str, Any]) -> str:
     """Compose a friendly, human summary of what the employee did this cycle."""
     account = getattr(config, "account_username", "") or "الموظف الذكي"
@@ -169,6 +197,12 @@ def build_cycle_narrative(config, report: Dict[str, Any]) -> str:
     directed_note = (report.get("directed_note") or "").strip()
     if action_lines:
         parts.append("🛠️ ما قام به:\n" + "\n".join(f"- {ln}" for ln in action_lines[:5]))
+    elif _llm_credits_exhausted() or any("لم يُعِد النموذج حكماً" in str(r)
+                                          for r in (guard.get("reasons") or {}).values()):
+        # السبب الحقيقي لا «لم يجد محتوى»: النموذج لم يُجب (رصيد نافد/عطل مزوّد)
+        parts.append(CREDITS_MESSAGE if _llm_credits_exhausted() else
+                     "⛔ النموذج اللغوي لم يُجب هذه الدورة (عطل أو حد عند المزوّد)، فرفض الحارس كل فعل احتياطاً — "
+                     "ليس لأنه لم يجد محتوى. إن تكرر فراجع رصيد OpenRouter ومفتاحه.")
     elif directed_note:
         # توجيه تفاعل مباشر لم يُعثر على تغريدته — أبلغ المستخدم بوضوح واطلب رابطاً
         parts.append(
@@ -309,6 +343,11 @@ class RuntimeManager(IRuntimeManager):
         if why:
             logger.info("skipping cycle for %s: %s", employee_id, why)
             return {"skipped": True, "reason": "x_session", "detail": why, "employee_id": employee_id}
+        # رصيد مزوّد النموذج نافد (402): الدورة لن تكتب ولن تمرّ من الحارس — لا تُهدر رصداً بالمتصفح
+        if _llm_credits_exhausted():
+            _notify_credits(config)
+            return {"skipped": True, "reason": "llm_credits", "employee_id": employee_id,
+                    "detail": "رصيد مزوّد النموذج (OpenRouter) نافد"}
 
         self._reset_daily_counters(config)
         inherited = self._apply_resume(config, event)
