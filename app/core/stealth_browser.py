@@ -197,8 +197,25 @@ def _release_seat(fh) -> None:
             pass
 
 
-def _launch_cloak(p, headless: bool, proxy: Optional[Dict[str, str]]):
-    from cloakbrowser import build_launch_options, guard_browser
+#: رسالة «حد الجلسات» (رمز خروج 76 من الملف التنفيذي) — تحوي «مشغولة» فلا يُعدّ CloakBrowser معطّلاً ويُستبدل
+SESSION_LIMIT_MESSAGE = ("CloakBrowser: الجلسة الوحيدة المسموحة في الترخيص ما زالت مشغولة عند خادم الترخيص (جلسة "
+                         "أُغلقت للتو أو انهارت تبقى محسوبة حتى 4 دقائق) — أعد المحاولة بعد دقائق، أو ارفع الخطة "
+                         "واضبط CLOAKBROWSER_MAX_SESSIONS")
+
+
+def _is_session_limit(exc: BaseException, opts: Dict[str, Any]) -> bool:
+    try:
+        from cloakbrowser.browser import license_error_from
+
+        lic = license_error_from(exc, opts)
+    except Exception:  # noqa: BLE001
+        return False
+    return lic is not None and "session limit" in str(lic).lower()
+
+
+def _cloak_options(headless: bool, proxy: Optional[Dict[str, str]]) -> Dict[str, Any]:
+    """خيارات إطلاق جديدة لكل محاولة (ملف رفض الترخيص فريد لكل إطلاق)."""
+    from cloakbrowser import build_launch_options
 
     opts = build_launch_options(headless=headless, proxy=proxy)
     root = hasattr(os, "geteuid") and os.geteuid() == 0
@@ -208,12 +225,34 @@ def _launch_cloak(p, headless: bool, proxy: Optional[Dict[str, str]]):
         opts["chromium_sandbox"] = True
     if sys.platform.startswith("linux") and "--disable-dev-shm-usage" not in opts["args"]:
         opts["args"].append("--disable-dev-shm-usage")
+    return opts
+
+
+def _launch_cloak(p, headless: bool, proxy: Optional[Dict[str, str]]):
+    import time
+
+    from cloakbrowser import guard_browser
+
     seat = _acquire_seat(float(os.getenv("CLOAKBROWSER_SEAT_WAIT_SECONDS", "900")))
-    try:
-        browser = p.chromium.launch(**opts)
-    except Exception:
-        _release_seat(seat)
-        raise
+    # المقعد المحلي يتحرّر لحظة إغلاق المتصفح، لكن خادم الترخيص يعدّ الجلسة المغلقة/المنهارة حتى 4 دقائق فيرفض
+    # الإطلاق التالي برمز 76. قيس على الإنتاج 2026-12-21: تطبيق الهوية فشل فوراً بـ«Target … has been closed». ننتظر
+    # تحرّر الجلسة بدل الفشل (بالمقعد المحلي محجوزاً، فلا يسبقنا متصفح آخر من عملياتنا).
+    deadline = time.monotonic() + float(os.getenv("CLOAKBROWSER_LIMIT_RETRY_SECONDS", "300"))
+    while True:
+        opts = _cloak_options(headless, proxy)
+        try:
+            browser = p.chromium.launch(**opts)
+            break
+        except Exception as exc:  # noqa: BLE001
+            if _is_session_limit(exc, opts):
+                if time.monotonic() < deadline:
+                    _log.warning("CloakBrowser: حد الجلسات عند خادم الترخيص (76) — انتظار تحرّر الجلسة ثم إعادة الإطلاق")
+                    time.sleep(float(os.getenv("CLOAKBROWSER_LIMIT_RETRY_INTERVAL", "20")))
+                    continue
+                _release_seat(seat)
+                raise RuntimeError(SESSION_LIMIT_MESSAGE) from None
+            _release_seat(seat)
+            raise
     guard_browser(browser, opts)
     original = browser.close
 

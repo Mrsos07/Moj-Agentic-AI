@@ -455,6 +455,60 @@ src_xp = (ROOT / "app" / "x" / "modules" / "x_profile.py").read_text(encoding="u
 check("أنماط البحث بالدور لم تعد مُهرّبة مرتين (كانت لا تطابق شيئاً)", "\\\\b" not in src_xp
       and _re.compile(r"^Name\b", _re.I).search("Name") and _re.compile(r"^الاسم").search("الاسم"))
 
+# ═════════════════════════ 7e) حد جلسات CloakBrowser ═════════════════════════
+print("7e) CloakBrowser رمز 76 (حد جلسات الترخيص): انتظار تحرّر الجلسة بدل فشل فوري")
+import cloakbrowser  # noqa: E402
+
+from app.core import stealth_browser as SB  # noqa: E402
+
+_saved_cb = (cloakbrowser.build_launch_options, cloakbrowser.guard_browser,
+             os.environ.get("CLOAKBROWSER_LIMIT_RETRY_INTERVAL"), os.environ.get("CLOAKBROWSER_LIMIT_RETRY_SECONDS"))
+cloakbrowser.build_launch_options = lambda headless, proxy: {"args": ["--no-sandbox"], "headless": headless}
+cloakbrowser.guard_browser = lambda b, o: None
+os.environ["CLOAKBROWSER_LIMIT_RETRY_INTERVAL"] = "0"
+_E76 = "BrowserType.launch: Target page, context or browser has been closed\n<process did exit: exitCode=76, signal=null>"
+
+
+class _FB:
+    def close(self):
+        return None
+
+    def on(self, ev, fn):
+        pass
+
+
+def _cloak_run(fail_times, seconds="300", text=_E76):
+    os.environ["CLOAKBROWSER_LIMIT_RETRY_SECONDS"] = seconds
+    n = []
+
+    def _launch(**opts):
+        n.append(1)
+        if len(n) <= fail_times:
+            raise RuntimeError(text)
+        return _FB()
+
+    try:
+        SB._launch_cloak(SimpleNamespace(chromium=SimpleNamespace(launch=_launch)), True, None).close()
+        return "ok", len(n)
+    except Exception as exc:  # noqa: BLE001
+        return str(exc), len(n)
+
+
+try:
+    check("76 مرتين ثم تحرّرت الجلسة ⇒ يُطلق المتصفح وتكمل العملية", _cloak_run(2) == ("ok", 3))
+    msg76, _ = _cloak_run(99, "0")
+    check("انتهت المهلة ⇒ رسالة واضحة (حد جلسات الترخيص) لا «Target closed»", "مشغولة" in msg76 and "4 دقائق" in msg76, msg76)
+    check("المقعد المحلي يتحرّر بعد الفشل (الإطلاق التالي لا ينتظر)", _cloak_run(0) == ("ok", 1))
+    crash_msg, crash_n = _cloak_run(1, text="boom <process did exit: exitCode=1, signal=null>")
+    check("انهيار حقيقي (رمز آخر) لا يُعاد ولا يُخفى", crash_n == 1 and "boom" in crash_msg)
+finally:
+    cloakbrowser.build_launch_options, cloakbrowser.guard_browser = _saved_cb[0], _saved_cb[1]
+    for _k, _v in (("CLOAKBROWSER_LIMIT_RETRY_INTERVAL", _saved_cb[2]), ("CLOAKBROWSER_LIMIT_RETRY_SECONDS", _saved_cb[3])):
+        if _v is None:
+            os.environ.pop(_k, None)
+        else:
+            os.environ[_k] = _v
+
 # ═════════════════════════ 8) حذف الوكيل ═════════════════════════
 print("8) حذف الوكيل: سبب واضح بدل «employee not found»")
 from fastapi import HTTPException  # noqa: E402

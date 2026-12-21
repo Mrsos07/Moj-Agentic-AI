@@ -1493,6 +1493,14 @@ $//'` before running
 - Free key = ONE concurrent session. `_acquire_seat` takes a file lock in `data/cloakbrowser_sessions/` (shared by the browser and worker
   containers), waits up to `CLOAKBROWSER_SEAT_WAIT_SECONDS` (900) and frees the seat on close/disconnect or process death.
   Set `CLOAKBROWSER_MAX_SESSIONS` with a paid plan.
+- The local seat frees the moment a browser closes, but CloakBrowser's license server keeps counting a closed or
+  crashed session for up to 4 min. The next launch then dies with exit code 76 («session limit reached», surfacing as
+  «Target page, context or browser has been closed»).
+  - Measured on prod 2026-12-21: applying an identity failed instantly this way.
+  - `_launch_cloak` now keeps the local seat and retries every `CLOAKBROWSER_LIMIT_RETRY_INTERVAL` (20 s) for up to
+    `CLOAKBROWSER_LIMIT_RETRY_SECONDS` (300 s). Then it raises `SESSION_LIMIT_MESSAGE` (contains «مشغولة», so
+    `launch()` re-raises instead of marking cloak broken).
+  - Other exit codes are not retried.
 - Measured, Linux container (non-root, our seccomp, cap_drop ALL + SYS_CHROOT) through our launcher:
   webdriver false, sannysoft 0 failed, deviceandbrowserinfo «human», CreepJS 0% headless / 0% stealth, x.com/explore 200.
 - THIS Windows machine: the binary dies instantly (0xC0E90002, even `--version`) — Kaspersky Endpoint Security is the suspect.
