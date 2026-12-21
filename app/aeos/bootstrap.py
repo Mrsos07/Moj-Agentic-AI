@@ -666,7 +666,7 @@ class AEOSPlatform:
             # هوية الحساب كما قُرئت من X (اسم/نبذة/صورة/هيدر) — تعرضها بطاقة الموظف
             "x_profile": identity_store.load_x_profile(cfg.id),
             # حالة جلسة الكوكيز (آخر فحص) — بطاقة الموظف تعرضها مع زرّي الاختبار وإعادة الرفع
-            "x_session": self._session_summary(cfg.id),
+            "x_session": AEOSPlatform._session_summary(cfg.id),
         }
 
     def get_agent_by_account(self, platform: str, account_username: str) -> Optional[Dict[str, Any]]:

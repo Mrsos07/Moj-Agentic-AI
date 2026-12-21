@@ -828,6 +828,25 @@ def api_session_check():
     return jsonify({'success': True, **out}), 200
 
 
+@app.route('/api/mcp/playwright_x', methods=['POST'])
+@require_api_token
+def api_mcp_playwright_x():
+    """قراءات X بكوكيز الحساب (قارئ playwright_x) في العملية التي تملك الكوكيز والمتصفح. يستدعيها الـAPI المفصول
+    بعد أن تفحص بوابة الأمان عنده الطلب (المالك، الحساب المرتبط بالموظف، عقد الوسائط)."""
+    data = request.get_json(force=True, silent=True) or {}
+    label = safe_label(data.get('cookie_label') or '')
+    tool = str(data.get('tool') or '')
+    if not label or not tool:
+        return jsonify({'success': False, 'error': 'tool and cookie_label required'}), 400
+    from app.aeos.mcp.base import MCPRequest
+    from app.aeos.mcp.catalog import mcp_module
+    server = mcp_module('playwright_x', 'server.py').PlaywrightXMCP()
+    res = server.call(MCPRequest(str(data.get('employee_id') or ''), tool, dict(data.get('params') or {}),
+                                 {'cookie_label': label, 'server': 'playwright_x'}))
+    body = json.dumps({'success': res.success, 'data': res.data, 'error': res.error}, ensure_ascii=False, default=str)
+    return app.response_class(body, status=200, mimetype='application/json')
+
+
 @app.route('/api/session/labels', methods=['GET'])
 @require_api_token
 def api_session_labels():

@@ -333,6 +333,20 @@ def fake_xsuite(method, endpoint, **kw):
 _orig_x = XS._xsuite
 XS._xsuite = fake_xsuite
 try:
+    import app.services.x_bridge as XB  # noqa: E402
+
+    fwd = []
+    _orig_api = XB._api_call
+    XB._api_call = lambda m, ep, **kw: fwd.append((ep, kw["json"])) or {
+        "success": True, "data": {"profile": {"name": "Saud"}, "account": kw["json"]["cookie_label"]}}
+    try:
+        pres = PX.PlaywrightXMCP().call(__import__("app.aeos.mcp.base", fromlist=["MCPRequest"]).MCPRequest(
+            "emp-s1", "read_account_profile", {"handle": "acc1"}, {"cookie_label": "acc1", "server": "playwright_x"}))
+    finally:
+        XB._api_call = _orig_api
+    check("قراءات X من حاوية الـAPI (تحديث الهوية، الاستنساخ…) تُنفَّذ في خدمة المتصفح حيث الكوكيز",
+          pres.success and pres.data["profile"]["name"] == "Saud" and fwd and fwd[0][0] == "/api/mcp/playwright_x"
+          and fwd[0][1]["tool"] == "read_account_profile" and fwd[0][1]["cookie_label"] == "acc1", (pres, fwd))
     rr = XS.test_session(cfg)
     check("الاختبار من الـAPI يُنفَّذ في خدمة المتصفح (ملف + دخول حيّ)", rr["status"] == "ok"
           and calls[-1][0] == "/api/session/check" and calls[-1][1]["json"]["label"] == "acc1", rr)

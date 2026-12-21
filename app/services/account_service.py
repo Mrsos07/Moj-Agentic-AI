@@ -225,9 +225,10 @@ class AccountService:
         # حذف ملف الكوكيز إذا كان موجوداً
         if account.cookie_filename:
             try:
-                cookie_path = Path(__file__).parent.parent / "x" / "cookies" / account.cookie_filename
-                if cookie_path.exists():
-                    cookie_path.unlink()
+                # حيث تُقرأ الكوكيز فعلاً (حجم browser/worker في الإنتاج المفصول، لا حاوية الـAPI)
+                from app.aeos.services import x_session as XS
+
+                if XS.delete_state(Path(account.cookie_filename).stem):
                     print(f"[DEBUG] Deleted cookie file: {account.cookie_filename}")
             except Exception as e:
                 print(f"[WARNING] Failed to delete cookie file: {e}")

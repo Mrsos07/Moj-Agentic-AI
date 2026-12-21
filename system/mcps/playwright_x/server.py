@@ -643,6 +643,28 @@ def classify_session(url: str, own_handle: str, body_text: str = "") -> Dict[str
     return {"state": "unknown", "logged_in": False, "handle": ""}
 
 
+def _in_api_only_process() -> bool:
+    """حاوية الـAPI في الإنتاج المفصول بلا حجم الكوكيز ولا متصفح (هما في browser/worker). قيس 2026-12-16:
+    «تعذّر جلب هوية @… من X: no cookies found» من زر تحديث الهوية في البطاقة رغم أن الكوكيز سليمة."""
+    try:
+        from app.aeos.services.x_session import remote
+
+        return remote()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _forward(request: MCPRequest, tool: str, label: str) -> MCPResponse:
+    """نفّذ القراءة في خدمة المتصفح (X Suite، توكن داخلي) — بوابة الأمان فحصت الطلب هنا قبل الوصول لهذه الدالة."""
+    from app.services import x_bridge
+
+    r = x_bridge._api_call("POST", "/api/mcp/playwright_x", timeout=660, json={
+        "tool": tool, "params": request.params, "cookie_label": label, "employee_id": request.employee_id})
+    if r.get("success"):
+        return MCPResponse.ok(**(r.get("data") or {}))
+    return MCPResponse.fail(str(r.get("error") or r.get("message") or f"{tool} failed in browser service"))
+
+
 class PlaywrightXMCP(IMCPServer):
     """Authenticated (cookie-based) X timeline reader via Playwright."""
 
@@ -684,6 +706,8 @@ class PlaywrightXMCP(IMCPServer):
 
         if tool not in self._TOOLS:
             return MCPResponse.fail(f"unknown playwright_x tool '{tool}'")
+        if _in_api_only_process():
+            return _forward(request, tool, label)
 
         cookie_file = self._cookie_file(label)
         if not cookie_file.exists():
