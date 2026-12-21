@@ -630,6 +630,15 @@ class AEOSPlatform:
 
         return self._agent_view(saved)
 
+    @staticmethod
+    def _session_summary(employee_id: str):
+        try:
+            from .services import x_session
+
+            return x_session.summary(employee_id)
+        except Exception:  # noqa: BLE001
+            return None
+
     def _agent_view(self, cfg) -> Dict[str, Any]:
         from .scheduler.timewindow import is_within_active_hours
         from .services import identity_store
@@ -656,6 +665,8 @@ class AEOSPlatform:
             "business_rules": dict(cfg.business_rules or {}),
             # هوية الحساب كما قُرئت من X (اسم/نبذة/صورة/هيدر) — تعرضها بطاقة الموظف
             "x_profile": identity_store.load_x_profile(cfg.id),
+            # حالة جلسة الكوكيز (آخر فحص) — بطاقة الموظف تعرضها مع زرّي الاختبار وإعادة الرفع
+            "x_session": self._session_summary(cfg.id),
         }
 
     def get_agent_by_account(self, platform: str, account_username: str) -> Optional[Dict[str, Any]]:

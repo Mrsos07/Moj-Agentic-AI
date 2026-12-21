@@ -620,6 +620,29 @@ def parse_tweet_detail(payloads: List[Any], focal_id: str, replies_limit: int = 
             "replies": replies[:replies_limit], "thread": thread[:10]}
 
 
+# ─────────────────────── check_session: هل جلسة الكوكيز صالحة؟ ───────────────────────
+_SUSPENDED_MARKERS = ("account is suspended", "حسابك معلّق", "تم تعليق حسابك", "your account is suspended")
+_LOCKED_MARKERS = ("/account/access", "your account has been locked", "تم قفل حسابك", "قفل حسابك مؤقتاً")
+
+
+def classify_session(url: str, own_handle: str, body_text: str = "") -> Dict[str, Any]:
+    """حالة الجلسة من صفحة X بعد فتح /home بالكوكيز — دالة نقية (تُختبر بلا متصفح).
+
+    ok: الدخول قائم (رابط «الملف الشخصي» في القائمة الجانبية) · logged_out: تحويل لصفحة الدخول/البداية
+    (الكوكيز منتهية أو أُلغيت) · locked: X قفل الحساب ويطلب تحققاً · suspended: الحساب معلّق · unknown."""
+    u = (url or "").lower()
+    text = (body_text or "").lower()
+    if any(m in u or m in text for m in _LOCKED_MARKERS):
+        return {"state": "locked", "logged_in": False, "handle": own_handle or ""}
+    if any(m in text for m in _SUSPENDED_MARKERS):
+        return {"state": "suspended", "logged_in": bool(own_handle), "handle": own_handle or ""}
+    if own_handle:
+        return {"state": "ok", "logged_in": True, "handle": own_handle}
+    if "/i/flow/login" in u or "/login" in u or "/i/flow/signup" in u or re.search(r"https://(x|twitter)\.com/?(\?|$)", u):
+        return {"state": "logged_out", "logged_in": False, "handle": ""}
+    return {"state": "unknown", "logged_in": False, "handle": ""}
+
+
 class PlaywrightXMCP(IMCPServer):
     """Authenticated (cookie-based) X timeline reader via Playwright."""
 
@@ -627,7 +650,7 @@ class PlaywrightXMCP(IMCPServer):
 
     _TOOLS = ["read_timeline", "read_trends", "search_tweets", "read_top_posts",
               "read_notifications", "read_user_profile", "read_my_posts",
-              "read_account_profile", "read_tweet"]
+              "read_account_profile", "read_tweet", "check_session"]
 
     #: Mentions tab — the replies/mentions directed at THIS account
     _MENTIONS_URL = "https://x.com/notifications/mentions"
@@ -728,6 +751,11 @@ class PlaywrightXMCP(IMCPServer):
                 )
                 return MCPResponse.ok(account=label, **profile)
 
+            if tool == "check_session":
+                out = self._check_session(str(cookie_file), headless=headless,
+                                          lock_timeout=float(p.get("lock_timeout") or 0))
+                return MCPResponse.ok(account=label, **out)
+
             if tool == "read_tweet":
                 url = (p.get("url") or "").strip()
                 m = _STATUS_ID.search(url)
@@ -807,6 +835,32 @@ class PlaywrightXMCP(IMCPServer):
                 browser.close()
 
         return list(seen.values())[:limit]
+
+    @_failover
+    def _check_session(self, storage_state_path: str, headless: bool, lock_timeout: float = 0.0) -> Dict[str, Any]:
+        """افتح /home بكوكيز الحساب: هل الدخول قائم؟ قراءة فقط — لا تفاعل ولا تغيير على الحساب."""
+        from app.x.modules.x_actions import _launch_browser
+        from app.x.modules.x_captcha import pool_module
+
+        pooled = pool_module().enabled()
+        slot = _browser_slot(lock_timeout) if lock_timeout > 0 and not pooled else _browser_guard()
+        with slot, _sync_playwright() as pw:
+            browser = _launch_browser(pw, headless=headless)
+            context = _new_context(browser, storage_state_path, viewport={"width": 1280, "height": 900})
+            page = context.new_page()
+            page.set_default_timeout(30_000)
+            try:
+                _goto(page, "https://x.com/home", wait_until="domcontentloaded")
+                _guard_captcha(page)
+                own = _own_handle(page, wait_ms=15_000)
+                try:
+                    body = page.locator("body").inner_text(timeout=3_000)[:4000]
+                except Exception:  # noqa: BLE001
+                    body = ""
+                return {**classify_session(page.url, own, body), "url": page.url.split("?")[0]}
+            finally:
+                context.close()
+                browser.close()
 
     @_failover
     def _read_tweet(self, storage_state_path: str, url: str, focal_id: str, headless: bool,

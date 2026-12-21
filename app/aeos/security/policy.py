@@ -4,8 +4,14 @@ from enum import Enum
 
 
 VERSION = "aeos-execution-v4"
+#: أفعال X التي تنفّذها دورة المحرك تلقائياً بعد حجزها في سجل الأفعال ضمن حدود الوكيل (اليومية ولكل دورة).
+#: إعادة النشر والمتابعة والحفظ كانت خارجها فتطلب موافقة لا يراها أحد داخل الدورة (2026-12-16، قرار المالك:
+#: الموافقة للتوجيه المباشر فقط، والمحرك آلي). التراجع (unlike/unfollow/…) والحذف يبقيان بموافقة.
 AUTONOMOUS_X_TOOLS = {"post_tweet": "publish_content", "post_thread": "publish_thread",
-                      "like": "like_post", "quote": "quote_post", "reply": "reply_to_user"}
+                      "like": "like_post", "quote": "quote_post", "reply": "reply_to_user",
+                      "retweet": "retweet_post", "follow": "follow_user", "bookmark": "bookmark_post"}
+#: أدوار أدوات MCP الخارجية المعلنة للقراءة (mcp.json → tool_roles) التي تستدعيها دورة المحرك تلقائياً
+ENGINE_READ_ROLES = ("search", "news", "extract")
 NAWAH_BRIEF_TOOLS = {"research", "brief"}
 _AUTONOMOUS_X_ACTIONS = {f"mcp.x.{tool}" for tool in AUTONOMOUS_X_TOOLS}
 _NAWAH_BRIEF_ACTIONS = {f"external.nawah_brief.{tool}" for tool in NAWAH_BRIEF_TOOLS}
@@ -52,14 +58,19 @@ _INTERNAL = {"runtime.submit", "runtime.run", "runtime.delegate", "sandbox.model
 
 
 def evaluate(action: str, *, reviewed_batch: bool = False, reserved_action: bool = False,
-             trusted_brief: bool = False) -> Verdict:
-    """Classify actions identified by validated server entry points."""
+             trusted_brief: bool = False, engine_read: bool = False) -> Verdict:
+    """Classify actions identified by validated server entry points.
+
+    ``engine_read``: the call comes from an engine cycle (set only by ``gateway.runtime``) for an external tool
+    the operator declared read-only (``tool_roles``)."""
     if action.startswith("mcp.x.") and reviewed_batch:
         return Verdict(Decision.ALLOW, "approved_batch_call")
     if reserved_action and action in _AUTONOMOUS_X_ACTIONS:
         return Verdict(Decision.ALLOW, "autonomous_x_action_within_limits")
     if trusted_brief and action in _NAWAH_BRIEF_ACTIONS:
         return Verdict(Decision.ALLOW, "verified_nawah_brief_tool")
+    if engine_read and action.startswith("external."):
+        return Verdict(Decision.ALLOW, "engine_declared_read_tool")
     if action == "campaign.dispatch":
         return Verdict(Decision.REQUIRE_APPROVAL, "interactive_campaign")
     if action in _CONFIGURATION or action.startswith("admin."):

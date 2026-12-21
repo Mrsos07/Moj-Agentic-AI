@@ -298,6 +298,17 @@ class RuntimeManager(IRuntimeManager):
         if config.status != EmployeeStatus.ACTIVE:
             logger.info("employee %s is %s; skipping cycle", employee_id, config.status.value)
             return {"skipped": True, "reason": f"status={config.status.value}"}
+        # جلسة X معروفة بأنها غير صالحة: لا دورة تُهدر على أفعال ستفشل (فحص تلقائي كل 6 ساعات/عند رفع ملف جديد)
+        try:
+            from ..services import x_session
+
+            why = x_session.precheck(config) if config.platform == "x" else None
+        except Exception:  # noqa: BLE001 - الفحص تحسين: عطله لا يوقف الدورة
+            logger.exception("x session precheck failed for %s", employee_id)
+            why = None
+        if why:
+            logger.info("skipping cycle for %s: %s", employee_id, why)
+            return {"skipped": True, "reason": "x_session", "detail": why, "employee_id": employee_id}
 
         self._reset_daily_counters(config)
         inherited = self._apply_resume(config, event)
@@ -391,6 +402,14 @@ class RuntimeManager(IRuntimeManager):
         # تُغلق نقطة الاستعادة بعد الحفظ لا قبله: انقطاع بينهما يعني أن العدّادات لم تُحفظ،
         # والاستئناف يعيد احتسابها من الأفعال المسجّلة
         self._push_task(config, self._close_checkpoint(task_id, report))
+        # خطأ في الدورة يدل على الجلسة (خرج الحساب/كوكيز منتهية) ⇒ فحص حيّ تلقائي في الخلفية وإشعار المالك
+        try:
+            from ..services import x_session
+
+            if config.platform == "x":
+                x_session.observe_cycle(config, report)
+        except Exception:  # noqa: BLE001
+            logger.exception("x session observation failed for %s", employee_id)
 
         # 5) DESTROY runtime
         self._destroy(employee_id)

@@ -239,6 +239,47 @@
     av 19.0.2, and their deps. All have cp313/abi3 manylinux wheels.
 - Not wired into AEOS: account, narrative, coordination-only, verification (needs a search provider), and monitor.
 
+## Approvals only for owner-directed actions; the engine is automatic (2026-12-16) — `verify_x_session.py`
+- Measured in `execution_logs`: 22 scheduled durable cycles (Nov 26 to Dec 8) failed `publish_content` with «تتطلب
+  العملية موافقة المالك» mid-cycle, where nobody can approve. Publishing was fixed on Dec 8–9.
+  - The same gap remained for retweet, follow and bookmark, because they were not in `policy.AUTONOMOUS_X_TOOLS`.
+  - External read tools (Tavily search/extract) also needed approval inside cycles.
+- Now:
+  - `AUTONOMOUS_X_TOOLS` includes retweet, follow and bookmark. They are reserved in the action journal under the
+    daily and per-cycle limits (`ENGAGEMENT_BUDGETS`).
+  - Undo actions (unlike/unfollow/unretweet) and deletion still need approval.
+  - `gateway.runtime` sets `_engine_cycle` (only it can). `gateway.external` passes `engine_read=True` only inside an
+    engine cycle AND for a tool whose `mcp.json` `tool_roles` value is search/news/extract.
+  - Coordinator chat, employee chat and UI calls go through the same tools WITHOUT a cycle reservation, so they keep
+    the approval flow (preview in chat, or the UI approval dialog).
+  - Legacy runtime (no journal) still needs approvals for engine X writes. Production is durable.
+
+## X session per employee (2026-12-16) — `app/aeos/services/x_session.py`
+- Re-upload in the employee itself:
+  - `POST /api/aeos/employees/{id}/session` (multipart `cookie_file`) replaces ONLY that employee's cookie label.
+    The employee must belong to the caller, and the label must not be owned by anyone else.
+  - Validation first: auth_token + ct0, not expired, x.com domain.
+  - Replacing goes through `gateway.account("replace_session")`, so it needs an approval (owner-directed). The first
+    upload (`create_session`) is allowed.
+  - After saving, the session is tested automatically.
+  - UI: `XSessionPanel` in the employee card ("جلسة X").
+- `test_session` is read-only:
+  - The file: names and auth_token expiry, never values.
+  - A live check: new playwright_x tool `check_session` → `classify_session` (ok / logged_out / locked / suspended).
+    A changed handle stays ok and is flagged with `handle_mismatch`.
+  - `recent_interactions` over the last 48 h of execution_logs, with errors classified as session, approval,
+    captcha, proxy, timeout, unconfirmed or locked. Approval ids are masked.
+  - Status lives in `shared_state` namespace `x_session`.
+- Engine, automatic and without approvals:
+  - `RuntimeManager` calls `precheck`: a known-bad session skips the cycle. The check is redone automatically after
+    6 h, or when the cookie file mtime is newer than the last check.
+  - It also calls `observe_cycle`: a session-like error triggers a live check in the background (throttled to once
+    per 30 min).
+  - `notify` messages the owner once per bad-status change.
+- Chat: the `employee_session` tool for the coordinator and the employee itself.
+  - `status` and `test` are allowed (`chat.*`, read-only).
+  - `replace` only gives instructions to upload from the card. Cookies are never pasted in chat.
+
 ## Topic video for posts (2026-12-16) — `app/aeos/employee/topic_video.py`, `verify_topic_video.py`
 - Owner decisions: video first whenever it matches, from 3 sources: re-upload with credit, Pixabay, and an
   attributed X embed.

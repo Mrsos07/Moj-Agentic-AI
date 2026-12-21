@@ -126,7 +126,16 @@ def _permitted(p, agent, action):
         return False
 
 
-def _decide(action, agent, arguments, *, batch=None, reserve_action=None, trusted_brief=False):
+#: داخل دورة المحرك فقط (يضبطه ``runtime`` وحده): أدوات القراءة الخارجية المعلنة تعمل تلقائياً بلا موافقة،
+#: والموافقة تبقى للتوجيه المباشر من المالك (المنسّق والواجهة)
+_engine_cycle: ContextVar = ContextVar("aeos_engine_cycle", default=False)
+
+
+def in_engine_cycle() -> bool:
+    return bool(_engine_cycle.get())
+
+
+def _decide(action, agent, arguments, *, batch=None, reserve_action=None, trusted_brief=False, engine_read=False):
     p = current.get()
     if not p or (p.agent and p.agent != agent):
         _deny("principal", action=action, agent=agent)
@@ -144,7 +153,8 @@ def _decide(action, agent, arguments, *, batch=None, reserve_action=None, truste
         except ActionReservationDenied as exc:
             audit_denial(exc.reason, action=action, agent=agent)
             raise AuthorizationDenied(str(exc)) from None
-    verdict = policy.evaluate(action, reviewed_batch=reviewed, reserved_action=reserved, trusted_brief=trusted_brief)
+    verdict = policy.evaluate(action, reviewed_batch=reviewed, reserved_action=reserved, trusted_brief=trusted_brief,
+                              engine_read=engine_read)
     if verdict.decision == policy.Decision.DENY:
         _deny(verdict.reason, action=action, agent=agent)
     ledger.decide(p.user_id, agent, p.conversation, action, arguments, p.correlation,
@@ -175,7 +185,11 @@ def runtime(action, agent, tenant_id, event, *, execution_id=None, lease=None):
         with execution(tenant_id, agent, execution_id=execution_id, source=source):
             owner(agent, action=action)
             decision(action, agent, {"event_type": event.type.value})
-            yield
+            engine = _engine_cycle.set(True)
+            try:
+                yield
+            finally:
+                _engine_cycle.reset(engine)
     finally:
         if token is not None:
             current.reset(token)
@@ -327,8 +341,10 @@ def external(cfg, tool, args):
         from .sandbox import is_bundled_brief
 
         trusted_brief = is_bundled_brief(cfg)
+    engine_read = (bool(agent) and in_engine_cycle()
+                   and (cfg.get("tool_roles") or {}).get(tool) in policy.ENGINE_READ_ROLES)
     _decide("external." + cfg["slug"] + "." + tool, agent,
-            {"arguments": args, "configuration": fingerprint}, trusted_brief=trusted_brief)
+            {"arguments": args, "configuration": fingerprint}, trusted_brief=trusted_brief, engine_read=engine_read)
 
 def conversation(user_id, session_id, action, identifier=None):
     p = current.get()

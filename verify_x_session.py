@@ -1,0 +1,262 @@
+"""
+verify_x_session.py — جلسة X للموظف: إعادة رفع الكوكيز داخل الموظف، اختبار الصلاحية وأخطاء التفاعل،
+والموافقات للتوجيه المباشر فقط بينما المحرك آلي.
+
+قاعدة مؤقتة (MOJ_TEST_DATABASE_URL على الخادم نفسه بقاعدة postgres)، ومجلد كوكيز مؤقت، وفحص حيّ وهمي.
+
+    .\\venv\\Scripts\\python.exe verify_x_session.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+sys.stdout.reconfigure(encoding="utf-8")
+
+FAILED: list = []
+
+
+def check(name, ok, detail=""):
+    print(f"  {'✅' if ok else '❌'} {name}" + (f"  — {detail}" if detail and not ok else ""))
+    if not ok:
+        FAILED.append(name)
+
+
+from scripts.security_fixture import setup  # noqa: E402
+
+setup(1, [("emp-s1", "acc1")])
+from app.aeos.security import gateway, ledger, policy  # noqa: E402
+from app.aeos.services import x_session as XS  # noqa: E402
+
+XS.COOKIES_DIR = Path(tempfile.mkdtemp(prefix="xs_cookies_"))
+NOW = time.time()
+
+
+def cookies(auth=True, ct0=True, days=30):
+    out = []
+    if auth:
+        out.append({"name": "auth_token", "value": "a" * 40, "domain": ".x.com", "path": "/",
+                    "expirationDate": NOW + days * 86400, "httpOnly": True, "secure": True})
+    if ct0:
+        out.append({"name": "ct0", "value": "c" * 32, "domain": ".x.com", "path": "/",
+                    "expirationDate": NOW + 300 * 86400, "secure": True})
+    return out
+
+
+cfg = SimpleNamespace(id="emp-s1", user_id=1, account_username="acc1", cookie_label="acc1", platform="x")
+LIVE = {"state": "ok", "logged_in": True, "handle": "acc1"}
+live_calls = []
+
+
+def live(c, lock_timeout):
+    live_calls.append(c.id)
+    return dict(LIVE)
+
+
+# ═════════════════════════ 1) الموافقات: التوجيه المباشر فقط ═════════════════════════
+print("1) المحرك آلي ضمن الحدود، والموافقة للتوجيه المباشر")
+for tool in ("retweet", "follow", "bookmark", "post_tweet", "like", "reply", "quote"):
+    v = policy.evaluate(f"mcp.x.{tool}", reserved_action=True)
+    check(f"دورة المحرك (فعل محجوز في السجل) ⇒ {tool} تلقائي", v.decision == policy.Decision.ALLOW, v)
+for tool in ("retweet", "follow", "bookmark"):
+    check(f"نفس الفعل بلا حجز دورة (توجيه مباشر/منسّق) ⇒ {tool} بموافقة",
+          policy.evaluate(f"mcp.x.{tool}").decision == policy.Decision.REQUIRE_APPROVAL)
+check("التراجع والحذف يبقيان بموافقة حتى داخل الدورة", all(
+    policy.evaluate(f"mcp.x.{t}", reserved_action=True).decision == policy.Decision.REQUIRE_APPROVAL
+    for t in ("unfollow", "unretweet", "unlike", "delete_tweet")))
+from app.aeos.decision.engine import ENGAGEMENT_BUDGETS  # noqa: E402
+
+check("سجل الأفعال يحجز إعادة النشر/المتابعة/الحفظ بحدودها اليومية ولكل دورة",
+      {"retweet_post", "follow_user", "bookmark_post"} <= set(policy.AUTONOMOUS_X_TOOLS.values())
+      and {"retweet_post", "follow_user", "bookmark_post"} <= set(ENGAGEMENT_BUDGETS))
+check("أداة خارجية للقراءة داخل دورة المحرك ⇒ تلقائية",
+      policy.evaluate("external.tavily.tavily_search", engine_read=True).decision == policy.Decision.ALLOW)
+check("نفس الأداة من المنسّق ⇒ بموافقة",
+      policy.evaluate("external.tavily.tavily_search").decision == policy.Decision.REQUIRE_APPROVAL)
+
+captured = []
+_orig_decide, _orig_owner = gateway._decide, gateway.owner
+gateway._decide = lambda action, agent, args, **kw: captured.append((action, kw.get("engine_read")))
+gateway.owner = lambda agent="", **kw: None
+tav = {"slug": "tavily", "scope": {"employees": True, "coordinator": True}, "enabled": True,
+       "allowed_tools": ["tavily_search", "tavily_crawl"],
+       "tools": [{"name": "tavily_search", "inputSchema": {"type": "object"}},
+                 {"name": "tavily_crawl", "inputSchema": {"type": "object"}}],
+       "tool_roles": {"tavily_search": "search", "tavily_crawl": "skip"}}
+try:
+    with gateway.execution(1, "emp-s1"):
+        gateway.external(tav, "tavily_search", {})
+        tok = gateway._engine_cycle.set(True)
+        try:
+            gateway.external(tav, "tavily_search", {})
+            gateway.external(tav, "tavily_crawl", {})
+        finally:
+            gateway._engine_cycle.reset(tok)
+finally:
+    gateway._decide, gateway.owner = _orig_decide, _orig_owner
+check("القراءة التلقائية فقط داخل دورة المحرك ولأدوار القراءة المعلنة",
+      captured == [("external.tavily.tavily_search", False), ("external.tavily.tavily_search", True),
+                   ("external.tavily.tavily_crawl", False)], captured)
+check("علامة دورة المحرك لا تُضبط خارج gateway.runtime", not gateway.in_engine_cycle())
+
+# ═════════════════════════ 2) فحص الصفحة والملف ═════════════════════════
+print("2) تصنيف صفحة X وفحص ملف الكوكيز (بلا شبكة)")
+from app.core.system_loader import mcp_module  # noqa: E402
+
+PX = mcp_module("playwright_x", "server.py")
+check("الدخول قائم (رابط الملف الشخصي)", PX.classify_session("https://x.com/home", "acc1")["state"] == "ok")
+check("تحويل لصفحة الدخول ⇒ خرج", PX.classify_session("https://x.com/i/flow/login?redirect_after_login=%2Fhome", "")["state"] == "logged_out")
+check("قفل الحساب ⇒ locked", PX.classify_session("https://x.com/account/access", "")["state"] == "locked")
+check("تعليق ⇒ suspended", PX.classify_session("https://x.com/home", "acc1", "Your account is suspended")["state"] == "suspended")
+check("check_session مسجّلة وعقد وسائطها في البوابة", "check_session" in PX.PlaywrightXMCP._TOOLS and
+      "check_session" in __import__("app.aeos.security.builtin", fromlist=["FIELDS"]).FIELDS["playwright_x"])
+ok_state = XS.validate_upload(cookies())
+check("ملف إضافة المتصفح (قائمة) ⇒ حالة Playwright صالحة", ok_state["cookies"] and not XS.inspect_state(ok_state)["problems"])
+for bad, why in ((cookies(auth=False), "auth_token"), (cookies(ct0=False), "ct0"), (cookies(days=-2), "منتهي")):
+    try:
+        XS.validate_upload(bad)
+        check(f"ملف بلا/منتهي {why} ⇒ رفض قبل الحفظ", False)
+    except ValueError as exc:
+        check(f"ملف بلا/منتهي {why} ⇒ رفض قبل الحفظ برسالة واضحة", why in str(exc), str(exc))
+check("فحص الملف لا يعيد قيمة سرّية", "a" * 40 not in json.dumps(XS.inspect_state(ok_state)))
+
+# ═════════════════════════ 3) إعادة الرفع داخل الموظف ═════════════════════════
+print("3) إعادة رفع الكوكيز لحساب الموظف نفسه ثم اختبارها")
+rep = XS.replace_session(cfg, cookies(), 1, live_fn=live)
+path = XS.cookie_path(cfg)
+check("أول رفع: يُحفظ ملف حساب الموظف مشفّراً ويُختبر تلقائياً", path.exists() and "a" * 40 not in path.read_text()
+      and rep["status"] == "ok" and rep["replaced"] and live_calls == ["emp-s1"], rep.get("status"))
+check("الحالة محفوظة ومشتركة (للبطاقة والمحرك)", XS.summary("emp-s1")["status"] == "ok")
+try:
+    XS.replace_session(cfg, cookies(days=60), 1, live_fn=live)
+    check("استبدال جلسة قائمة بطلب المالك ⇒ موافقة", False)
+    cid = None
+except PermissionError as exc:
+    cid = next(iter(ledger.pending(1)), None)
+    check("استبدال جلسة قائمة بطلب المالك ⇒ موافقة (توجيه مباشر)", "موافقة" in str(exc) and cid, str(exc))
+if cid:
+    ledger.approve(1, cid, ledger.view(1, cid)["digest"])
+    try:
+        XS.replace_session(cfg, cookies(days=60), 1, live_fn=live)
+        check("بعد موافقة المالك يُستبدل الملف (نفس البصمة، لمرة واحدة)", True)
+    except PermissionError as exc:
+        check("بعد موافقة المالك يُستبدل الملف (نفس البصمة، لمرة واحدة)", False, str(exc))
+from app.db.database import SessionLocal as _SL  # noqa: E402
+from app.db.models import AIEmployee as _AE, User as _U  # noqa: E402
+
+with _SL() as _db:          # مالك ثانٍ وحسابه (بلا تبديل هوية الطلب الجارية)
+    _db.add(_U(id=2, email="owner2@example.com", password_hash="fixture"))
+    _db.flush()
+    _db.add(_AE(id="emp-s2", user_id=2, account_username="acc2", mcp_servers_json='["search"]'))
+    _db.commit()
+theirs = SimpleNamespace(id="emp-s2", user_id=2, account_username="acc2", cookie_label="acc2", platform="x")
+for c_, why_ in ((theirs, "موظف مالك آخر"), (SimpleNamespace(**{**vars(theirs), "user_id": 1}), "حساب مالك آخر")):
+    try:
+        XS.replace_session(c_, cookies(), 1, live_fn=live)
+        check(f"{why_} ⇒ مرفوض", False)
+    except PermissionError:
+        check(f"{why_} ⇒ مرفوض", not XS.cookie_path(theirs).exists())
+
+# ═════════════════════════ 4) الاختبار وأخطاء التفاعل ═════════════════════════
+print("4) اختبار الجلسة: الملف + الفحص الحيّ + أخطاء التفاعل الأخيرة")
+from app.db.database import SessionLocal  # noqa: E402
+from app.db.models import ExecutionLogRecord  # noqa: E402
+
+with SessionLocal() as db:
+    db.add(ExecutionLogRecord(employee_id="emp-s1", cycle_id="c1", phase="cycle", success=True, outcome=json.dumps({
+        "results": [{"capability": "publish_content", "status": "failed", "error": "تتطلب العملية موافقة المالك. أرسل في الشات: معاينة " + "a" * 32},
+                    {"capability": "reply_to_user", "status": "failed", "error": "انتهت مهلة انتظار الرد من سيرفر app/x"},
+                    {"capability": "like_post", "status": "failed", "error": "redirected to /i/flow/login"},
+                    {"capability": "like_post", "status": "succeeded"}, {"capability": "wait", "status": "succeeded"}]},
+        ensure_ascii=False)))
+    db.commit()
+r = XS.test_session(cfg, live_fn=live)
+inter = r["interactions"]
+check("أخطاء التفاعل مصنّفة: جلسة، موافقة، مهلة", inter["by_kind"] == {"approval": 1, "timeout": 1, "session": 1}
+      and inter["succeeded"] == 1 and inter["failed"] == 3, inter)
+check("معرّفات الموافقة لا تظهر في الأمثلة", all("a" * 32 not in e["error"] for e in inter["examples"]))
+check("جلسة صالحة مع أخطاء جلسة سابقة ⇒ تنبيه في النصيحة", r["status"] == "ok" and "أخطاء جلسة سابقة" in r["advice"])
+LIVE.update(state="logged_out", logged_in=False, handle="")
+check("الفحص الحيّ: خرج الحساب ⇒ منتهية مع إرشاد إعادة الرفع", XS.test_session(cfg, live_fn=live)["status"] == "expired")
+LIVE.update(state="locked")
+check("الفحص الحيّ: مقفل ⇒ locked", XS.test_session(cfg, live_fn=live)["status"] == "locked")
+LIVE.update(state="ok", logged_in=True, handle="acc1_new")
+r2 = XS.test_session(cfg, live_fn=live)
+check("يوزر الحساب تغيّر على X ⇒ صالحة مع تنبيه (لا تُبطل الجلسة)", r2["status"] == "ok" and r2["handle_mismatch"] == "acc1_new")
+n = len(live_calls)
+XS.save_browser_state = None
+from app.aeos.security.sealed import save_browser_state  # noqa: E402
+
+save_browser_state(path, XS.validate_upload.__globals__["_convert_to_playwright_format"](cookies(days=-1))
+                   if False else {"cookies": [{"name": "auth_token", "value": "x", "domain": ".x.com", "expires": NOW - 100},
+                                              {"name": "ct0", "value": "y", "domain": ".x.com", "expires": NOW + 999}],
+                                  "origins": []})
+check("auth_token منتهٍ في الملف ⇒ منتهية بلا فتح متصفح", XS.test_session(cfg, live_fn=live)["status"] == "expired"
+      and len(live_calls) == n)
+path.unlink()
+check("لا ملف ⇒ missing", XS.test_session(cfg, live_fn=live)["status"] == "missing")
+
+# ═════════════════════════ 5) آلياً في المحرك ═════════════════════════
+print("5) المحرك: فحص قبل الدورة وبعدها بلا موافقات، وإشعار المالك مرة")
+from app.aeos.services import employee_data as ED  # noqa: E402
+
+pushes = []
+ED._push = lambda uid, text, c=None: pushes.append(text)
+why = XS.precheck(cfg, live_fn=live)
+check("جلسة معروفة بأنها غير صالحة ⇒ تُتخطى الدورة بسبب واضح", why and "missing" in why, why)
+check("وإشعار المالك مرة واحدة", len(pushes) == 1 and "جلسة X" in pushes[0])
+XS.precheck(cfg, live_fn=live)
+check("الدورة التالية لا تكرر الإشعار", len(pushes) == 1)
+save_browser_state(path, XS.validate_upload(cookies()))
+time.sleep(0.05)
+n = len(live_calls)
+check("رُفع ملف جديد بعد آخر فحص ⇒ يُعاد الفحص تلقائياً وتمضي الدورة", XS.precheck(cfg, live_fn=live) is None
+      and len(live_calls) == n + 1 and XS.status("emp-s1")["status"] == "ok")
+bad_cycle = {"results": [{"capability": "reply_to_user", "status": "failed", "error": "no cookies found for account"}]}
+LIVE.update(state="logged_out", logged_in=False, handle="")
+XS._last_observe.clear()
+check("خطأ جلسة في دورة ⇒ فحص حيّ تلقائي", XS.observe_cycle(cfg, bad_cycle, live_fn=live, background=False)
+      and XS.status("emp-s1")["status"] == "expired" and len(pushes) == 2)
+check("وخلال 30 دقيقة لا فحص ثانٍ (لا إرهاق للمتصفح)", not XS.observe_cycle(cfg, bad_cycle, live_fn=live, background=False))
+check("دورة بلا أخطاء جلسة ⇒ لا فحص", not XS.observe_cycle(cfg, {"results": [
+    {"capability": "like_post", "status": "failed", "error": "Timeout waiting"}]}, live_fn=live, background=False))
+src = (ROOT / "app" / "aeos" / "runtime" / "manager.py").read_text(encoding="utf-8")
+check("مدير التشغيل يستدعي الفحص قبل الدورة وبعدها", "x_session.precheck(config)" in src and "x_session.observe_cycle(config, report)" in src)
+
+# ═════════════════════════ 6) الشات والواجهة ═════════════════════════
+print("6) الشات والواجهة")
+from app.aeos.services import orchestrator as ORC  # noqa: E402
+
+spec = next(t["function"] for t in ORC.TOOLS if t["function"]["name"] == "employee_session")
+check("أداة الشات employee_session (status/test/replace) للمنسّق والموظف نفسه",
+      spec["parameters"]["properties"]["action"]["enum"] == ["status", "test", "replace"]
+      and "employee_session" in ORC.EMPLOYEE_TOOL_NAMES)
+check("الاختبار والحالة من الشات تلقائيان (قراءة فقط)", policy.evaluate("chat.employee_session").decision == policy.Decision.ALLOW)
+tools = ORC._Tools(1)
+ORC.resolve_employee = lambda name, uid: cfg
+rr = tools.employee_session({"employee": "acc1", "action": "replace"})
+check("replace من الشات يرشد لرفع الملف من البطاقة ولا يقبل كوكيز في النص", "بطاقة الموظف" in rr["instructions"]
+      and "لا تلصق" in rr["instructions"])
+from app.aeos.api import routes as R  # noqa: E402
+
+paths = {r.path for r in R.router.routes}
+check("واجهة API: الحالة والاختبار وإعادة الرفع لكل موظف", {"/api/aeos/employees/{employee_id}/session",
+      "/api/aeos/employees/{employee_id}/session/test"} <= paths or {
+      "/employees/{employee_id}/session", "/employees/{employee_id}/session/test"} <= paths, sorted(p for p in paths if "session" in p))
+check("بطاقة الموظف تعرض لوحة الجلسة", "XSessionPanel" in (ROOT / "frontend" / "src" / "components" / "AgentsDrawer.jsx").read_text(encoding="utf-8"))
+msg = XS.format_report(XS.status("emp-s1"))
+check("تقرير الشات: الحالة والكوكيز والفحص الحيّ وأخطاء التفاعل والإرشاد", "جلسة X" in msg and "الفحص الحيّ" in msg
+      and "أعد رفع" in msg, msg)
+
+print()
+if FAILED:
+    print(f"❌ {len(FAILED)} فشل")
+    sys.exit(1)
+print("✅ كل فحوص جلسة X نجحت")

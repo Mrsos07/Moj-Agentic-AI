@@ -5,6 +5,7 @@ import ToolsPanel from './ToolsPanel'
 import ChatModelPicker from './ChatModelPicker'
 import VoiceProfileView from './VoiceProfileView'
 import MemoryPanel from './MemoryPanel'
+import XSessionPanel from './XSessionPanel'
 import usePrivateMedia from '../hooks/usePrivateMedia'
 import clonePersona from '../hooks/clonePersona'
 import { PenLine, Cpu, Plug, Pencil, Copy } from 'lucide-react'
@@ -2257,6 +2258,15 @@ const AgentsDrawer = ({ open, onClose, onNotify, focusLabel }) => {
                             </div>
                           ))}
                         </div>
+                      )}
+
+                      {/* ── جلسة X: حالة الكوكيز واختبارها وإعادة رفعها لنفس الحساب ── */}
+                      {agent?.employee_id && settingsGroup(
+                        'جلسة X (الكوكيز)',
+                        'هل كوكيز الحساب صالحة؟ الاختبار يفحص الملف ودخولاً حيّاً وأخطاء التفاعل الأخيرة. عند انتهائها أعد رفع ملف كوكيز جديد لنفس الحساب.',
+                        <XSessionPanel employeeId={agent.employee_id} label={label} summary={agent.x_session}
+                          onUpdated={(s) => updateField(label, 'x_session', s)} />,
+                        Plug
                       )}
 
                       {/* ── الذاكرة طويلة المدى للوكيل ── */}

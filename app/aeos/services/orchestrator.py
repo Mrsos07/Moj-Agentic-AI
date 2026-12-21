@@ -371,6 +371,16 @@ TOOLS: List[Dict[str, Any]] = [
         }, "required": ["employee", "kind"]},
     }},
     {"type": "function", "function": {
+        "name": "employee_session",
+        "description": ("جلسة X (كوكيز حساب الموظف): status = آخر حالة فوراً، test = اختبار الآن (الكوكيز + فحص "
+                        "دخول حيّ + أخطاء التفاعل الأخيرة؛ النتيجة تصل للشات)، replace = إرشاد المالك لإعادة رفع "
+                        "ملف الكوكيز من بطاقة الموظف (لا يُلصق ملف الكوكيز في الشات أبداً)."),
+        "parameters": {"type": "object", "properties": {
+            "employee": _employee_param(),
+            "action": {"type": "string", "enum": ["status", "test", "replace"]},
+        }, "required": ["employee", "action"]},
+    }},
+    {"type": "function", "function": {
         "name": "update_employee",
         "description": ("عدّل موظفاً: الاهتمامات، الأسلوب، اللهجة، إضافة توجيه دائم، "
                         "الجدولة، أو هدف النشر اليومي. مرّر **فقط** الحقول التي طلب المالك "
@@ -779,6 +789,33 @@ class _Tools:
             raise ValueError(f"نوع غير مدعوم: {kind}")
         self._mark(cfg)
         return {"employee": cfg.account_username, "ack": ack}
+
+    def employee_session(self, args):
+        from . import employee_data
+        from . import x_session as XS
+
+        cfg = self._cfg(args)
+        action = str(args.get("action") or "status")
+        if action == "replace":
+            return {"employee": cfg.account_username, "instructions": (
+                f"صدّر كوكيز حساب @{cfg.account_username} من متصفحك (وأنت مسجّل الدخول في X) بصيغة JSON، ثم افتح "
+                "بطاقة الموظف ← «جلسة X» ← «إعادة رفع الكوكيز». يُستبدل ملف هذا الحساب وحده بعد موافقتك، ويُختبر "
+                "تلقائياً. لا تلصق محتوى الكوكيز في الشات.")}
+        if action == "test":
+            def run():
+                try:
+                    text = XS.format_report(XS.test_session(cfg))
+                except Exception as exc:  # noqa: BLE001
+                    text = f"⚠️ تعذّر اختبار جلسة @{cfg.account_username}: {exc}"
+                employee_data._push(self.user_id, text, cfg)
+
+            threading.Thread(target=carry(run), daemon=True).start()
+            self._mark(cfg)
+            return {"employee": cfg.account_username,
+                    "ack": f"🔐 جارِ اختبار جلسة @{cfg.account_username} (الكوكيز + دخول حيّ + أخطاء التفاعل)… ⏳"}
+        st = XS.status(cfg.id)
+        return {"employee": cfg.account_username,
+                "status": XS.format_report(st) if st else "لم تُختبر الجلسة بعد — اطلب test."}
 
     def _requested_updates(self, cfg, args: Dict[str, Any]) -> Dict[str, Any]:
         """الحارس الحتمي لـ update_employee: الموديل يملأ كل حقول المخطط (قِيس:
@@ -1295,7 +1332,7 @@ EMPLOYEE_TOOL_NAMES = frozenset({
     "employee_report", "order_publish", "order_mission", "order_engage", "employee_data",
     "update_employee", "control_employee", "list_employee_skills", "add_employee_skill",
     "set_employee_skill", "list_tools", "use_tool", "web_search", "remember", "recall_memory",
-    "x_account",
+    "x_account", "employee_session",
 })
 
 

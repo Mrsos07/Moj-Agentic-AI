@@ -655,6 +655,54 @@ def x_profile_refresh(employee_id: str,
     return {"ok": True, "x_profile": snap}
 
 
+@router.get("/employees/{employee_id}/session")
+def x_session_status(employee_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """آخر حالة لجلسة X (بلا متصفح) + فحص ملف الكوكيز الحالي."""
+    from ..services import x_session
+
+    cfg = _employee_or_404(employee_id, current_user)
+    state = x_session._load(cfg)
+    return {"ok": True, "status": x_session.status(cfg.id),
+            "cookies": x_session.inspect_state(state) if state is not None else None}
+
+
+@router.post("/employees/{employee_id}/session/test")
+def x_session_test(employee_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """اختبار الجلسة الآن — قراءة فقط: الكوكيز + فحص حيّ (~20-40ث) + أخطاء التفاعل الأخيرة."""
+    from ..services import x_session
+
+    cfg = _employee_or_404(employee_id, current_user)
+    return {"ok": True, "report": x_session.test_session(cfg)}
+
+
+@router.post("/employees/{employee_id}/session")
+async def x_session_replace(employee_id: str, cookie_file: UploadFile = File(...),
+                            current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """إعادة رفع كوكيز حساب هذا الموظف (نفس الحساب المرتبط به) ثم اختبارها. يمرّ بموافقة المالك."""
+    import json as _json
+
+    from starlette.concurrency import run_in_threadpool
+
+    from ..security import gateway
+    from ..services import x_session
+
+    cfg = _employee_or_404(employee_id, current_user)
+    content = await cookie_file.read(1048577)
+    if len(content) > 1048576:
+        raise HTTPException(413, "ملف الكوكيز كبير جداً")
+    try:
+        raw = _json.loads(content.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "ملف الكوكيز ليس JSON صالحاً") from None
+    try:
+        report = await run_in_threadpool(gateway.carry(x_session.replace_session), cfg, raw, current_user.id)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {"ok": True, "report": report}
+
+
 @router.get("/stats")
 def stats(current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     return get_platform().stats()
