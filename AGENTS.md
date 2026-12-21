@@ -306,7 +306,12 @@
 - `url` must be http(s). The media module also accepts a local path under `data/`, which holds every tenant's files,
   so that path is refused here. Remote downloads still pass the SSRF-safe `PublicMediaTransport`.
 - Read-only and synchronous (hashtag ≈ 1–2 min). Automatic cycle analysis stays inside the engine (not via MCP).
-- Tests: section 7f of `verify_x_session.py`; `verify_system_admin` now expects 10 builtins.
+- Tests: section 7f of `verify_x_session.py`; `verify_system_admin` now expects 11 builtins (see below).
+- Same pattern: `system/mcps/topic_video/` (`TopicVideoMCP`).
+  - Tool: `find_topic_video(text, topic)`, a preview that runs `topic_video.find(..., preview=True)`.
+  - Preview means no `_mark_used`, including the Pixabay path (`stock_media.find(mark=False)`), so it never consumes
+    the video before a real post.
+  - Tests: 7g in `verify_x_session.py`, plus the preview check in `verify_topic_video.py`.
 
 ## Topic video for posts (2026-12-16) — `app/aeos/employee/topic_video.py`, `verify_topic_video.py`
 - Owner decisions: video first whenever it matches, from 3 sources: re-upload with credit, Pixabay, and an

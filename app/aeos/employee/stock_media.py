@@ -502,7 +502,7 @@ def _collect(context: "ExecutionContext", queries: List[str], kinds: List[str],
 
 
 def find(context: "ExecutionContext", text: str, topic: str = "", kind: Optional[str] = None,
-         queries: Optional[List[str]] = None) -> str:
+         queries: Optional[List[str]] = None, mark: bool = True) -> str:
     """رابط صورة/فيديو Pixabay مناسب للمنشور، أو "" (فيُترك لتوليد صورة أصلية أو نص فقط).
 
     ``kind="video"``: فيديو فقط بلا صورة احتياطية (يستدعيه ``topic_video`` — الصور يتولاها المسار المعتاد بعده).
@@ -534,7 +534,8 @@ def find(context: "ExecutionContext", text: str, topic: str = "", kind: Optional
             context.scratch["stock_media"] = {"queries": plan["queries"], "picked": None,
                                               "candidates": len(cands), "checked": trail}
             return ""
-        _mark_used(context.config.id, f"{pick['kind']}:{pick['id']}")
+        if mark:        # معاينة (أداة لوحة/منسّق) لا تستهلك الملف قبل نشره فعلاً
+            _mark_used(context.config.id, f"{pick['kind']}:{pick['id']}")
         context.scratch["stock_media"] = {"queries": plan["queries"], "kind": pick["kind"],
                                           "id": pick["id"], "tags": pick.get("tags", ""),
                                           "page_url": pick.get("page_url", ""), "checked": trail}

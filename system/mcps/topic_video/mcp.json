@@ -1,0 +1,33 @@
+{
+  "slug": "topic_video",
+  "label": "فيديو الموضوع",
+  "kind": "builtin",
+  "entry": "server.py",
+  "class": "TopicVideoMCP",
+  "inject": [],
+  "core": false,
+  "order": 66,
+  "description": "يجلب فيديو يخص موضوع المنشور: فيديو X حقيقي للحدث (أصلي، حديث، ليس من حساب الموظف، بفحص رؤية للمطابقة والسلامة وفحص عميق للقطات والكلام) مع نسبة المصدر، أو تضمينه منسوباً إن تجاوز حد الرفع، وإلا فيديو مخزون مرخّص من Pixabay. يعمل تلقائياً بعد كتابة كل منشور وقبل نشره (الفيديو أولاً متى طابق).",
+  "note": "التشغيل التلقائي داخل النشر (يُطفأ لموظف بـtopic_video=off). أداة هذا الخادم معاينة فقط: تبحث وتفحص وتعيد الفيديو المرشّح دون نشر ودون استهلاكه.",
+  "enabled": true,
+  "scope": {
+    "coordinator": true,
+    "employees": true
+  },
+  "owner_param": "account",
+  "coordinator_tools": [
+    {
+      "name": "find_topic_video",
+      "description": "ابحث عن فيديو يناسب نص منشور (معاينة بلا نشر): المصدر وطريقة الإرفاق ونسبة المصدر وسبب رفض المرشّحين. قد يستغرق دقيقة إلى دقيقتين.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account": {"type": "string", "description": "يوزر حساب X للمالك الذي يُبحث به (من حساباته فقط)"},
+          "text": {"type": "string", "description": "نص المنشور الذي يُبحث له عن فيديو"},
+          "topic": {"type": "string", "description": "الموضوع أو الهاشتاق (اختياري)"}
+        },
+        "required": ["account", "text"]
+      }
+    }
+  ]
+}

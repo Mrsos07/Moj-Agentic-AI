@@ -344,9 +344,9 @@ check("نظرة عامة: المستخدمون حسب الدور والقدرا�
       and ov["skills"]["coordinator"] == 4 and ov["skills"]["employee"] == 8, ov.get("skills"))   # 14 ← 8 (2026-12-16)
 
 print("9) المجلد الرئيسي الموحّد: كل الخوادم والمهارات في system/")
-check("الخوادم المدمجة العشرة تُحمَّل من system/mcps (لا تسجيل يدوي) — منها X Intelligence (2026-12-21)",
+check("الخوادم المدمجة الأحد عشر تُحمَّل من system/mcps (لا تسجيل يدوي) — منها X Intelligence وفيديو الموضوع",
       LOADED_BUILTINS == ["x", "playwright_x", "x_intelligence", "content", "memory", "browser", "news", "pixabay",
-                          "search", "image"],
+                          "topic_video", "search", "image"],
       LOADED_BUILTINS)
 import app.aeos.mcp.servers.playwright_x_mcp as OLD_PW  # noqa: E402
 from app.core.system_loader import mcp_module  # noqa: E402

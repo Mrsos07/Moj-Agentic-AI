@@ -539,6 +539,39 @@ try:
 finally:
     _II.analyze_now = _orig_an
 
+# ═════════════════════════ 7g) فيديو الموضوع كخادم MCP ═════════════════════════
+print("7g) فيديو الموضوع خادم MCP مدمج: في اللوحة مفعّلاً، والمعاينة بجلسة وكيل الحساب بلا نشر")
+from app.aeos.employee import topic_video as _TVM  # noqa: E402
+
+_tv = next(s for s in _SCAT.mcp_overview()["servers"] if s["name"] == "topic_video")
+check("يظهر في لوحة MCP مفعّلاً بأداته الفعّالة", _tv["enabled"] and _tv["connected"]
+      and [t["name"] for t in _tv["tools"]] == ["find_topic_video"] and _tv["coordinator_tools"] == ["find_topic_video"], _tv)
+_calls_tv = []
+_orig_find = _TVM.find
+
+
+def _fake_find(c, text, topic="", params=None, fit_text=None, preview=False):
+    _calls_tv.append((c.config.id, text, topic, preview))
+    c.scratch["topic_video"] = {"picked": {"source": "x"}, "trail": ["x: 3 مرشّحاً"]}
+    return {"source": "x", "mode": "upload", "handle": "@civil", "tweet_url": "https://x.com/civil/status/9",
+            "media_url": "https://video.twimg.com/v.mp4", "text_suffix": "\n🎥 @civil", "seconds": 30}
+
+
+_TVM.find = _fake_find
+try:
+    with gateway.execution(1, ""):
+        rv = _TS.registry().call(_MR(employee_id="", tool="find_topic_video",
+                                     params={"text": "حريق كبير في الباحة", "topic": "حريق"},
+                                     context={"server": "topic_video", "cookie_label": "acc1"}))
+        check("المنسّق: معاينة فيديو بحساب يملكه ⇒ بجلسة وكيل الحساب، preview=True، وتقرير يذكر المصدر والنسبة",
+              rv.success and _calls_tv[-1] == ("emp-s1", "حريق كبير في الباحة", "حريق", True)
+              and "@civil" in rv.data["text"] and "لم يُنشر شيء" in rv.data["text"], (rv, _calls_tv))
+        rv2 = _TS.registry().call(_MR(employee_id="", tool="find_topic_video", params={"text": "x"},
+                                      context={"server": "topic_video", "cookie_label": "acc2"}))
+        check("حساب مالك آخر ⇒ لا بحث", not rv2.success and len(_calls_tv) == 1, rv2)
+finally:
+    _TVM.find = _orig_find
+
 # ═════════════════════════ 8) حذف الوكيل ═════════════════════════
 print("8) حذف الوكيل: سبب واضح بدل «employee not found»")
 from fastapi import HTTPException  # noqa: E402

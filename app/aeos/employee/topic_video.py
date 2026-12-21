@@ -233,9 +233,10 @@ def _from_x(context, text: str, plan: Dict[str, Any], used: set, trail: List[str
 
 # ─────────────────────────── القرار ───────────────────────────
 def find(context: "ExecutionContext", text: str, topic: str = "", params: Optional[Dict[str, Any]] = None,
-         fit_text: Optional[str] = None) -> Optional[Dict[str, Any]]:
+         fit_text: Optional[str] = None, preview: bool = False) -> Optional[Dict[str, Any]]:
     """{"media_url", "text_suffix", "mode", "source", ...} أو None (فيكمل مسار الصور المعتاد). لا يرمي.
-    ``fit_text``: النص الذي تُلحق به النسبة/الرابط (رأس الثريد) إن اختلف عن نص المطابقة."""
+    ``fit_text``: النص الذي تُلحق به النسبة/الرابط (رأس الثريد) إن اختلف عن نص المطابقة.
+    ``preview``: بحث وفحص بلا تسجيل الملف «مستخدماً» (أداة اللوحة/المنسّق) — لا يُستهلك قبل نشره فعلاً."""
     params = params or {}
     log: Dict[str, Any] = {"picked": None, "trail": []}
     context.scratch["topic_video"] = log
@@ -257,9 +258,9 @@ def find(context: "ExecutionContext", text: str, topic: str = "", params: Option
             if hit:
                 out = _decide_x(context, fit_text if fit_text is not None else text, hit, log["trail"])
                 if out:
-                    return _done(context, log, out)
+                    return _done(context, log, out, mark=not preview)
         if "pixabay" in srcs and SM.available(context):
-            url = SM.find(context, text, topic, kind="video", queries=plan["stock_queries"] or None)
+            url = SM.find(context, text, topic, kind="video", queries=plan["stock_queries"] or None, mark=not preview)
             if url:
                 stock = context.scratch.get("stock_media") or {}
                 return _done(context, log, {"source": "pixabay", "mode": "upload", "media_url": url, "text_suffix": "",

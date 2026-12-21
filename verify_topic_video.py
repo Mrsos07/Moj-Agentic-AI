@@ -137,6 +137,16 @@ other = ctx(m1)
 other.config.id = "another-employee"
 check("موظف آخر يمكنه استخدامه", (TV.find(other, POST) or {}).get("media_url") == r1["media_url"])
 
+mp = FakeMCP([cand(30, "حريق الباحة معاينة", "prev")], detail(30, "prev"))
+cpv = ctx(mp)
+cpv.config.id = "preview-employee"
+first_pv = TV.find(cpv, POST, preview=True)
+cpv.scratch = {}
+second_pv = TV.find(cpv, POST, preview=True)
+check("المعاينة (أداة اللوحة/المنسّق) لا تستهلك الفيديو: يبقى متاحاً للنشر الفعلي",
+      first_pv and second_pv and first_pv["media_url"] == second_pv["media_url"]
+      and "x:5030" not in (SM._used().get("preview-employee") or {}))
+
 # ═════════════════════════ 2) التضمين والضوابط ═════════════════════════
 print("2) التضمين المنسوب والضوابط")
 m2 = FakeMCP([cand(3, "حريق الباحة مباشر", "news")], detail(3, "news", seconds=200))

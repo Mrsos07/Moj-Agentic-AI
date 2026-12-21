@@ -33,6 +33,7 @@ _TRUSTED_CLASSES = {
     "browser": "BrowserMCP", "content": "ContentMCP", "image": "ImageMCP", "memory": "MemoryMCP",
     "news": "NewsMCP", "pixabay": "PixabayMCP", "playwright_x": "PlaywrightXMCP",
     "search": "SearchMCP", "x": "XPlatformMCP", "x_intelligence": "XIntelligenceMCP",
+    "topic_video": "TopicVideoMCP",
 }
 
 

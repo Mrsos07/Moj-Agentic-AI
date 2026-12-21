@@ -31,6 +31,7 @@ FIELDS = {
                      "read_tweet": "url* headless replies_limit",
                      "check_session": "headless lock_timeout"},
     "x_intelligence": {"analyze_post": "url*", "analyze_media": "url*", "analyze_hashtag": "hashtag*"},
+    "topic_video": {"find_topic_video": "text* topic"},
     "pixabay": {"get_image_by_id": "id*", "get_video_by_id": "id*",
                 **dict.fromkeys(("search_images", "search_videos"), "q query lang video_type image_type "
                                 "orientation category min_width min_height colors editors_choice safesearch order page per_page")},
