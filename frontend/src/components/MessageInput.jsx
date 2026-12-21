@@ -3,11 +3,13 @@ import { Send, Paperclip, Image, FileText, UserPlus, Slash, Users } from 'lucide
 import GlassIcon from './ui/GlassIcon'
 import ChatModelPicker from './ChatModelPicker'
 import ReadyTasksMenu from './ReadyTasksMenu'
+import CoordinatorMemoryMenu from './CoordinatorMemoryMenu'
 
-const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnected, onAttachImage, onAttachFile, onAttachCookies, onFocusRef, mentionOptions = [], readyTasks = [] }) => {
+const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnected, onAttachImage, onAttachFile, onAttachCookies, onFocusRef, mentionOptions = [], readyTasks = [], memoryUserId = null }) => {
   const [isAttachOpen, setIsAttachOpen] = useState(false)
   const [agentMenuOpen, setAgentMenuOpen] = useState(false) // قائمة الوكلاء المفتوحة من الزر
   const [readyOpen, setReadyOpen] = useState(false) // قائمة «مهام جاهزة»
+  const [memoryOpen, setMemoryOpen] = useState(false) // قائمة «ذاكرة المنسّق»
   const [activeIdx, setActiveIdx] = useState(0)
   const imageInputRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -233,7 +235,7 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
             <div className="relative shrink-0">
               <button
                 type="button"
-                onClick={() => { setReadyOpen(false); setIsAttachOpen((v) => !v) }}
+                onClick={() => { setReadyOpen(false); setMemoryOpen(false); setIsAttachOpen((v) => !v) }}
                 className="moj-pill moj-hover size-9 flex items-center justify-center text-text-secondary-light dark:text-text-secondary-dark hover:text-primary dark:hover:text-primary rounded-xl"
                 title="إرفاق"
                 aria-label="إرفاق"
@@ -295,7 +297,7 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
 
             <button
               type="button"
-              onClick={() => { setReadyOpen(false); setAgentMenuOpen((v) => !v) }}
+              onClick={() => { setReadyOpen(false); setMemoryOpen(false); setAgentMenuOpen((v) => !v) }}
               aria-haspopup="listbox"
               aria-expanded={menuOpen}
               title="اختر وكيلاً — أو اكتب / في الرسالة"
@@ -310,8 +312,15 @@ const MessageInput = ({ inputValue, setInputValue, handleSendMessage, isConnecte
             <ReadyTasksMenu
               tasks={readyTasks}
               open={readyOpen}
-              onToggle={() => { setIsAttachOpen(false); setAgentMenuOpen(false); setReadyOpen((v) => !v) }}
+              onToggle={() => { setIsAttachOpen(false); setAgentMenuOpen(false); setMemoryOpen(false); setReadyOpen((v) => !v) }}
               onClose={() => setReadyOpen(false)}
+            />
+
+            <CoordinatorMemoryMenu
+              userId={memoryUserId}
+              open={memoryOpen}
+              onToggle={() => { setIsAttachOpen(false); setAgentMenuOpen(false); setReadyOpen(false); setMemoryOpen((v) => !v) }}
+              onClose={() => setMemoryOpen(false)}
             />
 
             <div className="ms-auto" />

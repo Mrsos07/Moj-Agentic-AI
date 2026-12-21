@@ -5,7 +5,6 @@ import GlassIcon from './ui/GlassIcon'
 import MessageList from './MessageList'
 import MessageInput from './MessageInput'
 import AgentsDrawer from './AgentsDrawer'
-import TeamBar from './TeamBar'
 import TaskActivityPanel, { STATUS as TASK_STATUS } from './TaskActivityPanel'
 import ApprovalsDrawer from './ApprovalsDrawer'
 import UsageDrawer from './UsageDrawer'
@@ -806,11 +805,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
           onSuggestionClick={handleSuggestionClick}
         />
 
-        {/* شريط الفريق — الشات الرئيسي هو المنسّق العام لكل الموظفين */}
-        {!employeeChat && (
-          <TeamBar userId={user?.id} />
-        )}
-
         {/* سطر سياق وضع «الدردشة مع الوكيل» — المهام الجاهزة في قائمة المُنشئ */}
         {employeeChat && (
           <div className="moj-chat-row pt-2">
@@ -864,6 +858,7 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
           onFocusRef={inputFocusRef}
           mentionOptions={team}
           readyTasks={readyTasks}
+          memoryUserId={employeeChat ? null : user?.id}
         />
 
 
