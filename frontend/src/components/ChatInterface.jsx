@@ -119,7 +119,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
   const lastSeqRef = useRef(null)
   const seenSeqRef = useRef(new Set())
   const outboxRef = useRef(loadOutbox())
-  const [showSuggestions, setShowSuggestions] = useState(true)
   const [agentsOpen, setAgentsOpen] = useState(false)
   // وكيل يُراد التركيز عليه داخل الدرج (من أفاتار المحادثة في الشريط الجانبي)
   const [agentsFocus, setAgentsFocus] = useState(null)
@@ -217,7 +216,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       localStorage.setItem('session_id', newSessionId)
       setEmployeeChat(null)
       setMessages([coordinatorWelcome()])
-      setShowSuggestions(true)
       refreshSidebarConversations()
     }
 
@@ -237,7 +235,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       setPinnedAccount(label)
       setEmployeeChat(label)
       localStorage.setItem('session_id', sessionId)
-      setShowSuggestions(false)
 
       const welcome = {
         id: Date.now(),
@@ -548,7 +545,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       content,
       timestamp: new Date().toISOString()
     }])
-    setShowSuggestions(false)
     refreshSidebarConversations()
 
     const messageData = {
@@ -631,7 +627,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       timestamp: new Date().toISOString()
     }])
 
-    setShowSuggestions(false)
 
     refreshSidebarConversations()
 
@@ -665,7 +660,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
         content: `رفع ملف: ${file.name}`,
         timestamp: new Date().toISOString()
       }])
-      setShowSuggestions(false)
 
       ws.send(JSON.stringify({
         message: '',
@@ -688,14 +682,12 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
       setMessages([coordinatorWelcome()])
       // إنشاء session_id جديد
       localStorage.setItem('session_id', `session_${Date.now()}`)
-      setShowSuggestions(true)
       refreshSidebarConversations()
     }
   }
 
   const handleSuggestionClick = (text) => {
     setInputValue(text)
-    setShowSuggestions(false)
     if (typeof inputFocusRef.current === 'function') {
       inputFocusRef.current()
     }
@@ -801,8 +793,6 @@ const ChatInterface = ({ darkMode, setDarkMode, user }) => {
           isTyping={isTyping}
           workingTask={workingTask}
           messagesEndRef={messagesEndRef}
-          showSuggestions={showSuggestions}
-          onSuggestionClick={handleSuggestionClick}
         />
 
         {/* سطر سياق وضع «الدردشة مع الوكيل» — المهام الجاهزة في قائمة المُنشئ */}

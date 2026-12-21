@@ -1,29 +1,9 @@
 import Message from './Message'
 import TypingIndicator from './TypingIndicator'
-import GlassIcon from './ui/GlassIcon'
-import { UserPlus, Layers, LayoutGrid, IdCard, Zap } from 'lucide-react'
 import logoLight from '../assets/logos/logo-light.png'
 
-const SUGGESTION_ICONS = {
-  'أضف حساب تويتر': UserPlus,
-  'إدارة المحتوى': Layers,
-  'إدارة الحسابات': LayoutGrid,
-  'إنشاء هوية': IdCard,
-  'تفعيل الحساب': Zap,
-}
-
-const MessageList = ({ messages, isTyping, workingTask, messagesEndRef, showSuggestions, onSuggestionClick }) => {
-  const suggestions = [
-    'أضف حساب تويتر',
-    'إدارة المحتوى',
-    'إدارة الحسابات',
-    'إنشاء هوية',
-    'تفعيل الحساب'
-  ]
-
-  const hasUserMessage = messages.some((m) => m?.type === 'user')
-  const shouldShowSuggestions = !!showSuggestions && !hasUserMessage && messages.length > 0
-
+// «اقتراحات سريعة» أُزيلت من داخل الشات (طلب المالك 2026-12-21) — المهام الجاهزة في شريط صندوق الكتابة
+const MessageList = ({ messages, isTyping, workingTask, messagesEndRef }) => {
   return (
     <div className="flex-1 overflow-y-auto w-full moj-chat-row moj-chat-row-scroll py-4 md:py-6 pb-2">
       <div className="moj-chat-col min-h-full flex flex-col">
@@ -43,30 +23,6 @@ const MessageList = ({ messages, isTyping, workingTask, messagesEndRef, showSugg
               {messages.map((message) => (
                 <Message key={message.id} message={message} />
               ))}
-
-              {shouldShowSuggestions && (
-                <div className="mt-auto pt-4 mb-1">
-                  <div className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark mb-2 text-right">
-                    اقتراحات سريعة
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {suggestions.map((text) => {
-                      const Icon = SUGGESTION_ICONS[text]
-                      return (
-                        <button
-                          key={text}
-                          type="button"
-                          onClick={() => onSuggestionClick?.(text)}
-                          className="moj-pill moj-hover inline-flex items-center gap-2 h-9 ps-2 pe-3.5 rounded-xl text-sm font-medium text-text-primary-light dark:text-text-primary-dark focus-visible:ring-2 focus-visible:ring-primary/60"
-                        >
-                          {Icon && <GlassIcon size="sm"><Icon size={16} /></GlassIcon>}
-                          {text}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
 
               {(isTyping || workingTask) && <TypingIndicator task={workingTask} />}
             </>
