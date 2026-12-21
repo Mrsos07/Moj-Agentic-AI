@@ -301,6 +301,24 @@ narr2 = MG.build_cycle_narrative(SimpleNamespace(account_username="acc1"), {
     "results": [], "guard_report": {"rejected": [0], "reasons": {0: "تعذّر تدقيق الحارس (لم يُعِد النموذج حكماً)"}}})
 check("حارس بلا حكم دون نفاد رصيد ⇒ «النموذج لم يُجب» لا «لم يجد محتوى»", "النموذج اللغوي لم يُجب" in narr2, narr2)
 
+# ═════════════════════════ 8) حذف الوكيل ═════════════════════════
+print("8) حذف الوكيل: سبب واضح بدل «employee not found»")
+from fastapi import HTTPException  # noqa: E402
+
+me = SimpleNamespace(id=1)
+check("وكيل حُذف أصلاً ⇒ الحذف متكرر بلا خطأ", R.deletion_access(None, me) == "missing")
+check("وكيلي ⇒ يُحذف", R.deletion_access(SimpleNamespace(user_id=1, account_username="acc1", cookie_label="acc1"), me) == "own")
+check("وكيل قديم بلا مالك وحسابه لي وحدي ⇒ يُنسب لي ثم يُحذف", R.deletion_access(
+    SimpleNamespace(user_id=None, account_username="acc1", cookie_label="acc1"), me) == "claim")
+for cfg_, why_ in ((SimpleNamespace(user_id=2, account_username="acc2", cookie_label="acc2"), "وكيل مالك آخر"),
+                   (SimpleNamespace(user_id=None, account_username="acc2", cookie_label="acc2"), "وكيل بلا مالك على حساب مالك آخر")):
+    try:
+        R.deletion_access(cfg_, me)
+        check(f"{why_} ⇒ 404 بلا كشف الوجود وبسبب مفهوم", False)
+    except HTTPException as exc:
+        check(f"{why_} ⇒ 404 بلا كشف الوجود وبسبب مفهوم", exc.status_code == 404 and "مالكه" in exc.detail
+              and "acc2" not in exc.detail, exc.detail)
+
 print()
 if FAILED:
     print(f"❌ {len(FAILED)} فشل")

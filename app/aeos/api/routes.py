@@ -212,11 +212,31 @@ def set_status(employee_id: str, status: str,
     return {"ok": True, "status": cfg.status.value}
 
 
+def deletion_access(cfg, user) -> str:
+    """من يحذف موظفاً: ``missing`` (حُذف أصلاً — الحذف متكرر بلا خطأ) | ``own`` | ``claim`` (موظف قديم بلا
+    مالك وحسابه لهذا المستخدم وحده ⇒ يُنسب له ثم يُحذف) — وإلا 404 (لا يُكشف وجود وكيل مستخدم آخر، كما يشترط
+    verify_isolation) برسالة تشرح السبب. قيس على الإنتاج 2026-12-16: «تعذّر حذف @Testing507: employee not found»
+    لوكيل قديم بلا مالك يظهر في البطاقات."""
+    if cfg is None:
+        return "missing"
+    if cfg.user_id == user.id:
+        return "own"
+    if cfg.user_id is None and label_owner_ids(cfg.cookie_label or cfg.account_username) <= {user.id}:
+        return "claim"
+    raise HTTPException(404, "الوكيل غير موجود ضمن وكلائك — لا يحذفه إلا مالكه (سجّل الدخول بحساب مالكه)")
+
+
 @router.delete("/employees/{employee_id}")
 def delete_employee(employee_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
     """Permanently delete an AI employee (stops schedule + removes logs + purges memory)."""
     platform = get_platform()
-    _employee_or_404(employee_id, current_user)
+    cfg = platform.repository.get(employee_id)
+    access = deletion_access(cfg, current_user)
+    if access == "missing":
+        return {"ok": True, "deleted": employee_id, "already_deleted": True}
+    if access == "claim":
+        cfg.user_id = current_user.id
+        platform.repository.save(cfg)
     api_decision("employee.delete", employee_id, {})
     ok = platform.delete_employee(employee_id)
     if not ok:
