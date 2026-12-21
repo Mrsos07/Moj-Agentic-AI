@@ -164,13 +164,17 @@ SM._USED_PATH = Path(tempfile.mkdtemp()) / "used.json"
 try:
     ctx, calls = _media_ctx("warship, navy, sea", "warship, navy, sea")
     url = SM.find(ctx, "تحرك قطع بحرية في البحر الأحمر")
-    check("auto: يبحث في الفيديو والصور معاً حتى لو اقترح المخطِّط صورة",
-          {"search_videos", "search_images"} <= set(calls), calls)
+    # قرار المالك 2026-12-21: الفيديو أولاً — جولة فيديو كاملة، ولا بحث صور إلا إن لم يطابق فيديو
+    check("auto: الفيديو أولاً حتى لو اقترح المخطِّط صورة (لا بحث صور حين يطابق فيديو)",
+          calls and calls[0] == "search_videos" and "search_images" not in calls, calls)
     check("auto: تعادل المطابقة ⇒ الفيديو يُختار", url.endswith(".mp4") and ctx.scratch["stock_media"]["kind"] == "video",
           url)
     ctx, _ = _media_ctx("warship, navy", "warship, navy, red sea", scores={"video": 7, "image": 9})
-    check("auto: صورة أدق بفارق واضح تبقى أولى (فيديو بعيد أسوأ من صورة دقيقة)",
-          SM.find(ctx, "تحرك قطع بحرية في البحر الأحمر").endswith(".jpg"))
+    check("auto: فيديو مقبول (≥7) يُختار ولو كانت صورة أدق — الفيديو أولية",
+          SM.find(ctx, "تحرك قطع بحرية في البحر الأحمر").endswith(".mp4"))
+    ctx, calls = _media_ctx("warship", "warship", scores={"video": 3, "image": 9})
+    check("auto: لا فيديو مطابق ⇒ صورة احتياطاً", SM.find(ctx, "تحرك بحري").endswith(".jpg")
+          and calls[0] == "search_videos" and "search_images" in calls, calls)
     ctx, calls = _media_ctx("warship", "warship", kind_rule="image")
     check("stock_media_kind=image ⇒ لا بحث فيديو أصلاً",
           SM.find(ctx, "تحرك بحري").endswith(".jpg") and "search_videos" not in calls, calls)

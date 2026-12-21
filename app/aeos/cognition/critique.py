@@ -106,8 +106,10 @@ def deterministic_findings(context: "ExecutionContext") -> Dict[str, Any]:
     """أرقام الدورة الحقيقية — أساس أي حكم على الجودة (تعمل بلا LLM)."""
     results = context.scratch.get("execution_results", []) or []
     guard = context.scratch.get("guard_report") or {}
-    reviewed = int(guard.get("reviewed", 0) or 0)
-    rejected = len(guard.get("rejected") or [])
+    # تعذّر التدقيق (النموذج لم يُجب) لا يُحسب رفضاً للمحتوى ولا مراجعةً
+    unaudited = int(guard.get("audit_unavailable", 0) or 0)
+    reviewed = max(int(guard.get("reviewed", 0) or 0) - unaudited, 0)
+    rejected = max(len(guard.get("rejected") or []) - unaudited, 0)
     successes = sum(1 for r in results if r.get("success"))
     skipped = sum(1 for r in results if r.get("status") == "skipped")
     attempted = len(results) - skipped
@@ -152,7 +154,8 @@ def deterministic_findings(context: "ExecutionContext") -> Dict[str, Any]:
         "guard_reviewed": reviewed,
         "guard_rejected": rejected,
         "guard_rejection_rate": round(rejected / reviewed, 2) if reviewed else 0.0,
-        "guard_reasons": [str(v)[:160] for v in (guard.get("reasons") or {}).values() if v][:4],
+        "guard_reasons": [str(v)[:160] for v in (guard.get("reasons") or {}).values()
+                          if v and not str(v).startswith("تعذّر تدقيق الحارس")][:4],
         "published_count": len(published_caps),
         "published_capabilities": published_caps,
         "published_chars": len(joined),

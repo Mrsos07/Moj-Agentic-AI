@@ -391,7 +391,31 @@ def _valid_plan(c: Dict[str, Any], raw: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def _build_plan(c: Dict[str, Any], avoid: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+#: خطط معروفة لخوادم بعينها (تُعرف بأسماء أدواتها): بلا نموذج، وبتكلفة محسوبة. trendsmcp يحسب كل لوحة 10 صفوف
+#: طلباً، وget_context طلباً لكل مصدر — فنقيّد: لوحتان للرصد (أول غير فارغتين من مرشّحين للسعودية، تُختبر مرة عند
+#: بناء الخطة) ومصدران للبحث (أخبار + X). كانت خطته تُبنى بالنموذج، وفي عطل المزوّد تُحفظ فارغة للأبد.
+_KNOWN_VERSION = "k2"
+_TRENDS_BOARDS = ("X (Twitter) Trending", "Google Trends", "YouTube Trending", "TikTok Trending Hashtags")
+
+
+def _known_plan(c: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    names = {t.get("name") for t in c.get("tools") or []}
+    if "trends___get_top_trends" not in names and "trends___get_context" not in names:
+        return None
+    plan: List[Dict[str, Any]] = []
+    if "trends___get_top_trends" in names:
+        plan += [{"tool": "trends___get_top_trends", "phase": "observe", "topic_arg": "",
+                  "args": {"type": board, "country": "SA", "limit": 10, "sort": "rank"},
+                  "purpose": f"لوحة {board} الحية في السعودية الآن"} for board in _TRENDS_BOARDS]
+    if "trends___get_context" in names:
+        plan.append({"tool": "trends___get_context", "phase": "research", "topic_arg": "keyword",
+                     "args": {"source": "News,X", "limit": 5, "days": 3, "comments": 0},
+                     "purpose": "ما يُنشر ويُقرأ عن الموضوع الآن في الأخبار وX"})
+    return plan
+
+
+def _build_plan(c: Dict[str, Any], avoid: Optional[List[str]] = None) -> Optional[List[Dict[str, Any]]]:
+    """``None`` = تعذّر البناء (النموذج لم يُجب) — لا تُحفظ خطة فارغة مكانها فيُهمل الخادم للأبد."""
     from ..core.llm import build_llm_provider
 
     tools = [{"name": t.get("name"), "description": (t.get("description") or "")[:900],
@@ -409,7 +433,9 @@ def _build_plan(c: Dict[str, Any], avoid: Optional[List[str]] = None) -> List[Di
                              if avoid else ""), temperature=0.1)
     except Exception as exc:  # noqa: BLE001 - الخطة تحسين: لا تمنع الدورة
         logger.warning("usage plan for %s failed: %s", c.get("slug"), exc)
-        return []
+        return None
+    if not raw:
+        return None                       # رد فارغ (المزوّد يبتلع أخطاءه) ≠ «لا أداة تخدم»
     return _valid_plan(c, raw)
 
 
@@ -469,22 +495,51 @@ def _probe_empty(c: Dict[str, Any], plan: List[Dict[str, Any]]) -> List[str]:
     return empty
 
 
+_PLAN_RETRY_SECONDS = 30 * 60
+_plan_failed: Dict[str, float] = {}
+
+
+def plan_tools(slug: str) -> set:
+    """أدوات خطة الاستخدام المحفوظة لخادم (observe/research) — قراءة فقط بحكم بناء الخطة: أدوات الكتابة/الحذف
+    مستبعدة (``_DANGEROUS``) والوسائط مطابقة للمخطط. البوابة تسمح بها تلقائياً داخل دورة المحرك."""
+    hit = _load_plans().get(slug or "") or {}
+    return {p.get("tool") for p in hit.get("tools") or [] if p.get("phase") in ("observe", "research")}
+
+
 def usage_plan(c: Dict[str, Any], rebuild: bool = False) -> List[Dict[str, Any]]:
     """خطة استخدام هذا الخادم (تُبنى مرة وتُحفظ؛ تُعاد إن تغيّرت أدواته)."""
-    sig = _signature(c)
+    known = _known_plan(c)
+    sig = _signature(c) + (f":{_KNOWN_VERSION}" if known is not None else "")
+    slug = c.get("slug") or ""
     with _plan_lock:
         plans = _load_plans()
-        hit = plans.get(c.get("slug") or "")
+        hit = plans.get(slug)
         if hit and hit.get("signature") == sig and not rebuild:
             return hit.get("tools") or []
-    plan = _build_plan(c)
-    empty = _probe_empty(c, plan) if plan else []
-    if empty:
-        # أعد التخطيط مرة واحدة مع إخبار النموذج بما رجع فارغاً، ثم استبعد ما بقي فارغاً
-        plan = _build_plan(c, avoid=empty) or plan
-        still = set(_probe_empty(c, plan))
-        plan = [p for p in plan if p["phase"] != "observe"
-                or json.dumps({"tool": p["tool"], **p["args"]}, ensure_ascii=False) not in still]
+        if not rebuild and time.time() - _plan_failed.get(slug, 0) < _PLAN_RETRY_SECONDS:
+            return []                     # فشل البناء مؤخراً: لا نعيد طلب النموذج كل دورة
+    if known is not None:
+        # لوحات الرصد: أول اثنتين غير فارغتين — فحص واحدة تلو الأخرى والتوقف عند اثنتين (كل فحص طلب من الحصة)
+        boards: List[Dict[str, Any]] = []
+        for p in [p for p in known if p["phase"] == "observe"]:
+            if len(boards) >= _MAX_OBSERVE_PER_SERVER:
+                break
+            if not _probe_empty(c, [p]):
+                boards.append(p)
+        plan = boards + [p for p in known if p["phase"] != "observe"]
+    else:
+        plan = _build_plan(c)
+        if plan is None:
+            _plan_failed[slug] = time.time()
+            return []
+        empty = _probe_empty(c, plan) if plan else []
+        if empty:
+            # أعد التخطيط مرة واحدة مع إخبار النموذج بما رجع فارغاً، ثم استبعد ما بقي فارغاً
+            plan = _build_plan(c, avoid=empty) or plan
+            still = set(_probe_empty(c, plan))
+            plan = [p for p in plan if p["phase"] != "observe"
+                    or json.dumps({"tool": p["tool"], **p["args"]}, ensure_ascii=False) not in still]
+    _plan_failed.pop(slug, None)
     with _plan_lock:
         plans = _load_plans()
         plans[c.get("slug") or ""] = {"signature": sig, "tools": plan,

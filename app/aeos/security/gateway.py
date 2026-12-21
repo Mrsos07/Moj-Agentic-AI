@@ -353,10 +353,21 @@ def external(cfg, tool, args):
         from .sandbox import is_bundled_brief
 
         trusted_brief = is_bundled_brief(cfg)
-    engine_read = (bool(agent) and in_engine_cycle()
-                   and (cfg.get("tool_roles") or {}).get(tool) in policy.ENGINE_READ_ROLES)
+    engine_read = bool(agent) and in_engine_cycle() and (
+        (cfg.get("tool_roles") or {}).get(tool) in policy.ENGINE_READ_ROLES or _in_usage_plan(cfg, tool))
     _decide("external." + cfg["slug"] + "." + tool, agent,
             {"arguments": args, "configuration": fingerprint}, trusted_brief=trusted_brief, engine_read=engine_read)
+
+def _in_usage_plan(cfg, tool: str) -> bool:
+    """أداة في خطة استخدام الخادم (رصد/بحث للقراءة فقط) — المحفوظة أو المعروفة (تُفحص لوحاتها قبل الحفظ).
+    كانت أدوات trendsmcp (بلا أدوار معلنة) تطلب موافقة داخل الدورة لا يراها أحد، فيفشل الرصد والبحث بصمت."""
+    try:
+        from app.aeos.employee.tool_use import _known_plan, plan_tools
+
+        return tool in plan_tools(cfg["slug"]) or tool in {p["tool"] for p in (_known_plan(cfg) or [])}
+    except Exception:  # noqa: BLE001
+        return False
+
 
 def conversation(user_id, session_id, action, identifier=None):
     p = current.get()

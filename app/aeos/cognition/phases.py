@@ -36,6 +36,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("aeos.cognition")
 
+#: بادئة سبب رفض الحارس حين **تعذّر التدقيق** نفسه (لا حكم من النموذج) — ليست حكماً على المحتوى
+AUDIT_UNAVAILABLE = "تعذّر تدقيق الحارس"
+
+
+def is_audit_unavailable(reason) -> bool:
+    return str(reason or "").startswith(AUDIT_UNAVAILABLE)
+
 
 class ICognitivePhase(abc.ABC):
     name: str
@@ -956,15 +963,19 @@ class PersonaGuardPhase(ICognitivePhase):
 
         context.scratch["decisions"] = kept
         context.scratch["decision_log"] = [d.to_dict() for d in kept]
+        arms = [{"arm": learning.arm_of(decisions[i].action), "reason": str(reasons.get(i, ""))}
+                for i in sorted(reject)] + alt_rejected
         context.scratch["guard_report"] = {
             "reviewed": len(guarded_idx),
             "rejected": removed,
             "reasons": {str(i): reasons.get(i, "") for i in sorted(reject)},
             "substituted": substituted,
-            # تغذية التعلّم: أي ذراع (فعل × مهارة) رُفض ولماذا — بدونها يتكرّر الرفض نفسه
-            "rejected_arms": [{"arm": learning.arm_of(decisions[i].action),
-                               "reason": str(reasons.get(i, ""))} for i in sorted(reject)]
-            + alt_rejected,
+            # تغذية التعلّم: أي ذراع (فعل × مهارة) رُفض **لمحتواه** ولماذا — بدونها يتكرّر الرفض نفسه.
+            # تعذّر التدقيق (النموذج لم يُجب: رصيد/عطل مزوّد) ليس حكماً على المحتوى: لا يدخل التعلّم. قيس على
+            # الإنتاج 2026-12-21: نفاد الرصيد أوقف أذرع الرد/الاقتباس/المتابعة «رُفض مراراً» وحفظ دروساً دائمة
+            # «لا تقترح هذا النوع مجدداً» ودرجات 1-2/10 في منحنى الأداء.
+            "rejected_arms": [a for a in arms if not is_audit_unavailable(a["reason"])],
+            "audit_unavailable": sum(1 for a in arms if is_audit_unavailable(a["reason"])),
         }
         logger.info("persona guard rejected %d/%d actions: %s (reasons=%s, substituted=%s)",
                     len(reject), len(guarded_idx), removed, reasons, substituted)
@@ -1086,7 +1097,7 @@ class PersonaGuardPhase(ICognitivePhase):
         """الفشل المغلق (AEOS_GUARD_FAIL_CLOSED): تعذّر التدقيق ⇒ كل إجراء عام مرشّح مرفوض بسببه."""
         logger.warning("persona guard audit unavailable (fail-closed): %s", why)
         for i in candidates:
-            reasons[i] = f"تعذّر تدقيق الحارس ({why[:120]}) — الفشل مغلق: لا نشر/تفاعل بلا مراجعة"
+            reasons[i] = f"{AUDIT_UNAVAILABLE} ({why[:120]}) — الفشل مغلق: لا نشر/تفاعل بلا مراجعة"
         return set(candidates)
 
     @staticmethod
@@ -1475,6 +1486,14 @@ class CritiquePhase(ICognitivePhase):
     def run(self, context: "ExecutionContext") -> None:
         from . import critique as C
 
+        guard = context.scratch.get("guard_report") or {}
+        executed = [r for r in context.scratch.get("execution_results") or []
+                    if r.get("capability") != "wait" and r.get("status") != "skipped"]
+        if guard.get("audit_unavailable") and not guard.get("rejected_arms") and not executed:
+            # الدورة لم تُنفّذ شيئاً لأن الحارس لم يستطع التدقيق (النموذج لم يُجب) — لا محتوى يُقيَّم: لا درجة في
+            # المنحنى ولا دروس دائمة «لا تقترح هذا النوع» (كانت تُعلَّم الموظف من عطل المزوّد)
+            context.scratch["critique"] = {"skipped": "audit_unavailable"}
+            return
         try:
             result = C.build_critique(context)
         except Exception as exc:  # noqa: BLE001 - التقييم لا يُسقط الدورة أبداً

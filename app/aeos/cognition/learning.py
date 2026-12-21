@@ -113,7 +113,8 @@ def record_cycle(context: "ExecutionContext") -> Dict[str, Any]:
     summary = {"ok": [], "fail": [], "rejected": [], "suspended": []}
     for item in guard.get("rejected_arms") or []:
         arm, reason = item.get("arm", ""), item.get("reason", "")
-        if not arm:
+        # تعذّر التدقيق (النموذج لم يُجب) ليس رفضاً للمحتوى — لا يوقف الذراع (دفاع ثانٍ بعد تقرير الحارس)
+        if not arm or str(reason).startswith("تعذّر تدقيق الحارس"):
             continue
         before = _arm(state(cfg), arm)["suppressed_until"]
         rec = record(cfg, arm, "rejected", reason)

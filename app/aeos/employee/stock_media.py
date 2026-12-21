@@ -518,7 +518,8 @@ def find(context: "ExecutionContext", text: str, topic: str = "", kind: Optional
         want = "video" if kind == "video" else plan.get("want", "auto")
         # auto: فيديو وصور في ترتيب واحد (كان البحث بنوع واحد يختاره المخطِّط، فلا يُرى فيديو جيد
         # بجانب الصور أبداً — قيس: كل ميديا المخزون في السجلات صور). video: فيديو ثم صورة احتياطاً.
-        rounds = {"image": [["image"]], "video": [["video"], ["image"]]}.get(want, [["video", "image"]])
+        # الفيديو أولاً (قرار المالك 2026-12-21): جولة فيديو كاملة، ولا صورة إلا إن لم يطابق أي فيديو
+        rounds = {"image": [["image"]]}.get(want, [["video"], ["image"]])
         if kind == "video":
             rounds = [["video"]]
         cands: List[Dict[str, Any]] = []

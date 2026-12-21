@@ -813,6 +813,87 @@ k2 = SkillBasedPlanner._semantic_dedupe([pub("أوبك", 0.5, run_at="2026-12-17
                                          pub("أوبك", 0.6, run_at="2026-12-17 18:00")], dd_ctx)
 check("موعدان صريحان مختلفان لا يُدمجان", len(k2) == 2)
 
+print("B5) الأدوات والتعلّم بشكل صحيح (2026-12-21، مقيس على الإنتاج)")
+import tempfile  # noqa: E402
+from types import SimpleNamespace as _NS  # noqa: E402
+
+from app.aeos.cognition import learning as L5  # noqa: E402
+from app.aeos.cognition import phases as P5  # noqa: E402
+from app.aeos.employee import tool_use as TU5  # noqa: E402
+
+_unav = f"{P5.AUDIT_UNAVAILABLE} (لم يُعِد النموذج حكماً) — الفشل مغلق: لا نشر/تفاعل بلا مراجعة"
+check("سبب «تعذّر التدقيق» يُميَّز عن رفض المحتوى", P5.is_audit_unavailable(_unav)
+      and not P5.is_audit_unavailable("خارج التخصص"))
+_cfg5 = _NS(id="emp-b5", business_rules={}, runtime_state=_NS(cycles_completed=3, flags={}))
+_recorded = []
+_orig_record = L5.record
+L5.record = lambda cfg, arm, outcome, reason="": _recorded.append((arm, outcome)) or {"suppressed_until": 0, "reasons": []}
+try:
+    _ctx5 = _NS(config=_cfg5, scratch={"guard_report": {"rejected_arms": [
+        {"arm": "reply_to_user|timeline_engager", "reason": _unav},
+        {"arm": "quote_post|content_quoter", "reason": "خارج التخصص"}]}, "execution_results": []})
+    L5.record_cycle(_ctx5)
+finally:
+    L5.record = _orig_record
+check("التعلّم: تعذّر التدقيق لا يُسجَّل رفضاً ولا يوقف الذراع، ورفض المحتوى يُسجَّل",
+      _recorded == [("quote_post|content_quoter", "rejected")], _recorded)
+_crit_called = []
+import app.aeos.cognition.critique as C5  # noqa: E402
+
+_orig_bc = C5.build_critique
+C5.build_critique = lambda c: _crit_called.append(1) or {"findings": {}, "score": 1}
+try:
+    _cc = _NS(config=_cfg5, scratch={"guard_report": {"audit_unavailable": 3, "rejected_arms": []},
+                                     "execution_results": []}, emit_progress=lambda *a, **k: None)
+    P5.CritiquePhase().run(_cc)
+finally:
+    C5.build_critique = _orig_bc
+check("دورة كل رفضها «تعذّر التدقيق» بلا تنفيذ ⇒ لا تقييم ولا درجة ولا دروس دائمة",
+      not _crit_called and _cc.scratch["critique"] == {"skipped": "audit_unavailable"})
+
+_trends_cfg = {"slug": "trendsmcp", "tools": [{"name": "trends___get_top_trends"}, {"name": "trends___get_context"},
+                                              {"name": "trends___get_growth"}]}
+_kp = TU5._known_plan(_trends_cfg)
+check("trendsmcp: خطة معروفة بلا نموذج — لوحات السعودية للرصد وget_context (أخبار+X) للبحث بالموضوع",
+      _kp and all(p["args"]["country"] == "SA" and p["args"]["limit"] == 10 for p in _kp if p["phase"] == "observe")
+      and any(p["phase"] == "research" and p["topic_arg"] == "keyword" and p["args"]["source"] == "News,X" for p in _kp)
+      and not any(p["tool"] == "trends___get_growth" for p in _kp), _kp)
+check("خادم آخر ⇒ لا خطة معروفة (يبقى التخطيط بالنموذج)", TU5._known_plan({"slug": "x", "tools": [{"name": "lookup"}]}) is None)
+_saved_plan_path = TU5._PLAN_PATH
+TU5._PLAN_PATH = Path(tempfile.mkdtemp()) / "plans.json"
+_probes = []
+_orig_probe = TU5._probe_empty
+TU5._probe_empty = lambda c, plan: (_probes.append(plan[0]["args"]["type"])
+                                    or ([json.dumps({"tool": plan[0]["tool"], **plan[0]["args"]}, ensure_ascii=False)]
+                                        if plan[0]["args"]["type"] in ("X (Twitter) Trending", "Google Trends") else []))
+try:
+    _plan = TU5.usage_plan(_trends_cfg)
+finally:
+    TU5._probe_empty = _orig_probe
+check("لوحات فارغة تُستبعد ويُكتفى بأول لوحتين غير فارغتين (فحص واحدة تلو الأخرى)",
+      [p["args"]["type"] for p in _plan if p["phase"] == "observe"] == ["YouTube Trending", "TikTok Trending Hashtags"]
+      and _probes == ["X (Twitter) Trending", "Google Trends", "YouTube Trending", "TikTok Trending Hashtags"], (_plan, _probes))
+check("أدوات الخطة المحفوظة معروفة للبوابة (قراءة تلقائية داخل الدورة)",
+      TU5.plan_tools("trendsmcp") == {"trends___get_top_trends", "trends___get_context"})
+from app.aeos.security import gateway as G5  # noqa: E402
+
+check("البوابة: أدوات الخطة تلقائية داخل الدورة، وأداة خارجها لا",
+      G5._in_usage_plan(_trends_cfg, "trends___get_context") and not G5._in_usage_plan(_trends_cfg, "trends___get_growth"))
+_orig_build = TU5._build_plan
+TU5._build_plan = lambda c, avoid=None: None
+try:
+    _other = {"slug": "otherserver", "tools": [{"name": "lookup"}]}
+    _r1 = TU5.usage_plan(_other)
+    _built_after = []
+    TU5._build_plan = lambda c, avoid=None: _built_after.append(1) or []
+    _r2 = TU5.usage_plan(_other)
+finally:
+    TU5._build_plan = _orig_build
+    _stored = TU5._load_plans()
+    TU5._PLAN_PATH = _saved_plan_path
+check("تعذّر بناء الخطة (النموذج لم يُجب) ⇒ لا تُحفظ خطة فارغة، ولا يُعاد الطلب كل دورة (30 دقيقة)",
+      _r1 == [] and _r2 == [] and "otherserver" not in _stored and not _built_after, _stored)
+
 print()
 if FAILED:
     print(f"❌ {len(FAILED)} فشل")

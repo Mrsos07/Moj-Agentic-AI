@@ -294,6 +294,33 @@
   - `status` and `test` are allowed (`chat.*`, read-only).
   - `replace` only gives instructions to upload from the card. Cookies are never pasted in chat.
 
+## Tools and learning handled correctly (2026-12-21, measured on prod cycles)
+- Observation in prod was fine: 10 trends, 10 news, 10 timeline, 12 top posts per cycle.
+  - The emaad session was expired (x_session paused it).
+  - Cycles still did nothing because OpenRouter credits ran out, so the guard failed closed on every action.
+- Learning poisoning (fixed): those «تعذّر تدقيق الحارس» rejections were learned as CONTENT rejections. The engine
+  suspended reply/quote/retweet/follow arms («رُفض مراراً»), stored «لا تقترح هذا النوع مجدداً» lessons and recorded
+  1–2/10 scores.
+  - The fix keys on `phases.AUDIT_UNAVAILABLE` / `is_audit_unavailable`.
+  - `guard_report.rejected_arms` excludes these rejections and counts them in `audit_unavailable`.
+  - `learning.record_cycle` skips them.
+  - critique doesn't count them.
+  - `CritiquePhase` skips the cycle entirely (no score, no lessons) when every rejection was an unavailable audit and
+    nothing was executed.
+- External usage plans (`tool_use.usage_plan`):
+  - A failed LLM plan build (`_build_plan` → None) is no longer saved as an empty plan forever. It is retried after
+    30 min.
+  - trendsmcp has a known plan with no LLM (`_known_plan`, version `k2` in the signature):
+    - observe = the first 2 non-empty SA boards out of X, Google Trends, YouTube and TikTok, probed one by one at
+      build time (each probe costs quota);
+    - research = `get_context` with keyword = topic, `source=News,X`, `limit=5`, `days=3`.
+  - Saved-plan tools (`plan_tools`) plus known-plan tools count as engine reads in `gateway.external`
+    (`_in_usage_plan`). Before this, tools with no declared role asked for an approval nobody saw inside cycles, so
+    the calls failed silently.
+- Media: `stock_media.find` auto mode now runs a full video round first, then images
+  (`rounds=[["video"],["image"]]`). Topic video (X, then Pixabay video) still runs before any image.
+- Tests: B5 in `verify_aeos_efficiency.py`; the video-first checks in `verify_cycle_quality.py`.
+
 ## X Intelligence as a built-in MCP server (2026-12-21) — `system/mcps/x_intelligence/`
 - Owner asked to see the analysis tool in the admin MCP panel. It is a trusted builtin (`_TRUSTED_CLASSES`) with three
   tools, each with an argument contract in `builtin.FIELDS`:
