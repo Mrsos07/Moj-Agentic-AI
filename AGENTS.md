@@ -294,6 +294,20 @@
   - `status` and `test` are allowed (`chat.*`, read-only).
   - `replace` only gives instructions to upload from the card. Cookies are never pasted in chat.
 
+## X Intelligence as a built-in MCP server (2026-12-21) — `system/mcps/x_intelligence/`
+- Owner asked to see the analysis tool in the admin MCP panel. It is a trusted builtin (`_TRUSTED_CLASSES`) with three
+  tools, each with an argument contract in `builtin.FIELDS`:
+  - `analyze_post(url)`
+  - `analyze_media(url)`
+  - `analyze_hashtag(hashtag)`
+- The coordinator uses them as `mcp__x_intelligence__*` with `owner_param: account`. The orchestrator checks account
+  ownership first; the server then resolves THAT account's employee (`get_by_account`, same `user_id` as the principal)
+  and runs `interaction_intel.analyze_now`, so X reads use the employee's session through the gateway.
+- `url` must be http(s). The media module also accepts a local path under `data/`, which holds every tenant's files,
+  so that path is refused here. Remote downloads still pass the SSRF-safe `PublicMediaTransport`.
+- Read-only and synchronous (hashtag ≈ 1–2 min). Automatic cycle analysis stays inside the engine (not via MCP).
+- Tests: section 7f of `verify_x_session.py`; `verify_system_admin` now expects 10 builtins.
+
 ## Topic video for posts (2026-12-16) — `app/aeos/employee/topic_video.py`, `verify_topic_video.py`
 - Owner decisions: video first whenever it matches, from 3 sources: re-upload with credit, Pixabay, and an
   attributed X embed.

@@ -1,0 +1,56 @@
+{
+  "slug": "x_intelligence",
+  "label": "X Intelligence — التحليل",
+  "kind": "builtin",
+  "entry": "server.py",
+  "class": "XIntelligenceMCP",
+  "inject": [],
+  "core": false,
+  "order": 25,
+  "description": "تحليل تغريدة بسياقها (الأب والردود والاقتباس)، وتحليل مرئي للصور والفيديو (لقطات + تفريغ كلام)، وتحليل هاشتاق من 3 بحوث في X — بجلسة حساب الموظف وعبر بوابة النموذج وميزانيته. قراءة فقط. يعمل تلقائياً قبل الرد/الاقتباس/النشر داخل هاشتاق، وهنا يطلبه المنسّق بأمر المالك.",
+  "note": "التحليل التلقائي في دورات الموظفين يعمل داخل المحرك (يُطفأ لموظف بـinteraction_intel=false أو للنظام بـAEOS_INTERACTION_INTEL=0)؛ أدوات هذا الخادم للطلب المباشر.",
+  "enabled": true,
+  "scope": {
+    "coordinator": true,
+    "employees": true
+  },
+  "owner_param": "account",
+  "coordinator_tools": [
+    {
+      "name": "analyze_post",
+      "description": "حلّل تغريدة برابطها: المقصود والنبرة والسخرية والادعاءات ونقاط الرد، مع الأب والردود والاقتباس ووسائطها (صور وفيديو). قد يستغرق دقيقة.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account": {"type": "string", "description": "يوزر حساب X للمالك الذي تُقرأ به التغريدة (من حساباته فقط)"},
+          "url": {"type": "string", "description": "رابط التغريدة على x.com"}
+        },
+        "required": ["account", "url"]
+      }
+    },
+    {
+      "name": "analyze_media",
+      "description": "تحليل مرئي لصورة أو فيديو (رابط وسائط أو رابط تغريدة): وصف المشاهد والنص الظاهر، وللفيديو لقطات موزعة + تفريغ الكلام وأهم اللحظات والادعاءات. قد يستغرق دقيقة أو أكثر.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account": {"type": "string", "description": "يوزر حساب X للمالك الذي يُقرأ به الرابط (من حساباته فقط)"},
+          "url": {"type": "string", "description": "رابط الصورة/الفيديو أو رابط التغريدة التي تحتويه"}
+        },
+        "required": ["account", "url"]
+      }
+    },
+    {
+      "name": "analyze_hashtag",
+      "description": "حلّل هاشتاق على X من 3 بحوث (الأحدث والأبرز وشريحة أقدم): القضية الأساسية والزوايا والادعاءات المتداولة والأسئلة ومؤشرات النشاط المتشابه. قد يستغرق دقيقة إلى دقيقتين.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account": {"type": "string", "description": "يوزر حساب X للمالك الذي يُبحث به (من حساباته فقط)"},
+          "hashtag": {"type": "string", "description": "الهاشتاق مع # أو بدونه"}
+        },
+        "required": ["account", "hashtag"]
+      }
+    }
+  ]
+}

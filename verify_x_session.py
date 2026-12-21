@@ -509,6 +509,36 @@ finally:
         else:
             os.environ[_k] = _v
 
+# ═════════════════════════ 7f) X Intelligence كخادم MCP ═════════════════════════
+print("7f) X Intelligence خادم MCP مدمج: أدواته في اللوحة وللمنسّق، بجلسة وكيل الحساب وبوابة الأمان")
+from app.aeos.employee import interaction_intel as _II  # noqa: E402
+from app.aeos.mcp.base import MCPRequest as _MR  # noqa: E402
+from app.aeos.services import system_catalog as _SCAT  # noqa: E402
+from app.aeos.services import tools_service as _TS  # noqa: E402
+
+_xi = next(s for s in _SCAT.mcp_overview()["servers"] if s["name"] == "x_intelligence")
+check("يظهر في لوحة MCP بأدواته الثلاث فعّالة", _xi["connected"] and [t["name"] for t in _xi["tools"]]
+      == ["analyze_post", "analyze_media", "analyze_hashtag"] and not _xi["inactive_tools"], _xi)
+_seen = []
+_orig_an = _II.analyze_now
+_II.analyze_now = lambda c, kind, target: _seen.append((c.config.id, kind, target)) or {
+    "ok": True, "data": {"hashtag": target, "topic_title": "قضية تجريبية"}, "confidence": {"score": 0.7},
+    "limitations": ["عينة"]}
+try:
+    with gateway.execution(1, ""):
+        rx = _TS.registry().call(_MR(employee_id="", tool="analyze_hashtag", params={"hashtag": "#test"},
+                                     context={"server": "x_intelligence", "cookie_label": "acc1"}))
+        check("المنسّق: تحليل هاشتاق بحساب يملكه ⇒ بجلسة وكيل الحساب وتقرير مقروء",
+              rx.success and _seen[-1] == ("emp-s1", "hashtag", "#test") and "قضية تجريبية" in rx.data["text"], (rx, _seen))
+        rx2 = _TS.registry().call(_MR(employee_id="", tool="analyze_media", params={"url": "/app/data/secret.png"},
+                                      context={"server": "x_intelligence", "cookie_label": "acc1"}))
+        check("مسار ملف محلي مرفوض (بيانات كل المستخدمين في data/)", not rx2.success and "http" in rx2.error, rx2)
+        rx3 = _TS.registry().call(_MR(employee_id="", tool="analyze_post", params={"url": "https://x.com/a/status/1"},
+                                      context={"server": "x_intelligence", "cookie_label": "acc2"}))
+        check("حساب مالك آخر ⇒ لا تحليل", not rx3.success and len(_seen) == 1, rx3)
+finally:
+    _II.analyze_now = _orig_an
+
 # ═════════════════════════ 8) حذف الوكيل ═════════════════════════
 print("8) حذف الوكيل: سبب واضح بدل «employee not found»")
 from fastapi import HTTPException  # noqa: E402
