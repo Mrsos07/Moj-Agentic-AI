@@ -7,7 +7,11 @@ from datetime import datetime
 
 from app.db.database import get_db
 from app.db.models import User, XAccount, Conversation, Message, SocialAccount
-from app.auth.admin_dependencies import require_admin
+from app.auth.admin_dependencies import require_admin, require_admin_permission
+
+#: مسارات المستخدمين بصلاحياتها (لا «فتح اللوحة» وحده): المطوّر بلا عرض/إدارة المستخدمين (قرار المالك 2026-12-21)
+_VIEW_USERS = require_admin_permission("admin.users.view")
+_MANAGE_USERS = require_admin_permission("admin.users.manage")
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
@@ -129,7 +133,7 @@ async def get_dashboard_stats(
 
 @router.get("/users", response_model=List[UserListResponse])
 async def get_all_users(
-    admin_user: User = Depends(require_admin),
+    admin_user: User = Depends(_VIEW_USERS),
     db: Session = Depends(get_db),
     skip: int = 0,
     limit: int = 100
@@ -152,9 +156,9 @@ class ResetPasswordRequest(BaseModel):
 
 def _require_admin_role(actor: User) -> None:
     """إنشاء المستخدمين ومنح الأدوار (مستخدم/مسؤول/مطوّر) للمسؤول وحده — قرار المالك 2026-12-06."""
-    from app.auth.roles import role_of
+    from app.auth.roles import has
 
-    if role_of(actor) != "admin":
+    if not has(actor, "admin.roles.grant_developer"):
         raise HTTPException(status_code=403, detail="إنشاء المستخدمين ومنح الصلاحيات للمسؤول فقط")
 
 
@@ -167,7 +171,7 @@ def _check_password(password: str) -> None:
 @router.post("/users", response_model=UserListResponse, status_code=201)
 async def create_user(
     request: CreateUserRequest,
-    admin_user: User = Depends(require_admin),
+    admin_user: User = Depends(_MANAGE_USERS),
     db: Session = Depends(get_db)
 ):
     """إنشاء حساب من لوحة الإدارة بدور محدد (كان متاحاً فقط عبر scripts/create_user.py)."""
@@ -203,7 +207,7 @@ async def create_user(
 async def reset_user_password(
     user_id: int,
     request: ResetPasswordRequest,
-    admin_user: User = Depends(require_admin),
+    admin_user: User = Depends(_MANAGE_USERS),
     db: Session = Depends(get_db)
 ):
     """كلمة مرور جديدة لمستخدم — تُنهي كل جلساته القائمة (revoke_user)."""
@@ -226,7 +230,7 @@ async def reset_user_password(
 async def update_user(
     user_id: int,
     request: UpdateUserRequest,
-    admin_user: User = Depends(require_admin),
+    admin_user: User = Depends(_MANAGE_USERS),
     db: Session = Depends(get_db)
 ):
     user = db.query(User).filter(User.id == user_id).first()
@@ -284,7 +288,7 @@ async def get_permissions(admin_user: User = Depends(require_admin)):
 @router.get("/users/{user_id}", response_model=UserDetailResponse)
 async def get_user_details(
     user_id: int,
-    admin_user: User = Depends(require_admin),
+    admin_user: User = Depends(_VIEW_USERS),
     db: Session = Depends(get_db)
 ):
     """الحصول على تفاصيل المستخدم الكاملة مع المحادثات والحسابات"""
@@ -351,7 +355,7 @@ async def get_user_details(
 @router.delete("/users/{user_id}", response_model=MessageResponse)
 async def delete_user(
     user_id: int,
-    admin_user: User = Depends(require_admin),
+    admin_user: User = Depends(_MANAGE_USERS),
     db: Session = Depends(get_db)
 ):
     user = db.query(User).filter(User.id == user_id).first()

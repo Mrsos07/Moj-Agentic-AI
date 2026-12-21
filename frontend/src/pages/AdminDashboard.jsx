@@ -52,6 +52,8 @@ const AdminDashboard = ({ user, darkMode }) => {
   const myRole = system?.me?.role || (user?.is_admin ? 'admin' : 'user')
   const canManageSystem = myPerms.includes('system.mcp.manage')
   const canGrantDeveloper = myPerms.includes('admin.roles.grant_developer')
+  const canViewUsers = myPerms.includes('admin.users.view')
+  const visibleTabs = TABS.filter(t => t.id !== 'users' || canViewUsers)
 
   const fetchDashboardData = async () => {
     setLoading(true)
@@ -64,7 +66,8 @@ const AdminDashboard = ({ user, darkMode }) => {
 
       const [statsRes, usersRes, systemRes] = await Promise.all([
         axios.get('/api/admin/stats', { headers }),
-        axios.get('/api/admin/users', { headers }),
+        // المطوّر لا يرى المستخدمين (403) — لا يُسقط ذلك تحميل بقية اللوحة
+        axios.get('/api/admin/users', { headers }).catch(() => ({ data: [] })),
         axios.get('/api/admin/system/overview', { headers })
       ])
 
@@ -208,7 +211,7 @@ const AdminDashboard = ({ user, darkMode }) => {
         )}
 
         <div className="flex flex-wrap gap-2 mb-6 border-b border-border-light dark:border-border-dark">
-          {TABS.map(t => (
+          {visibleTabs.map(t => (
             <button key={t.id} type="button" onClick={() => setTab(t.id)}
               className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.id
                 ? 'border-primary text-primary'
@@ -300,7 +303,7 @@ const AdminDashboard = ({ user, darkMode }) => {
           </div>
         )}
 
-        {tab === 'users' && (
+        {tab === 'users' && canViewUsers && (
         <div className="space-y-6">
         <CreateUserCard
           users={users}

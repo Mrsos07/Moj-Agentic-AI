@@ -27,3 +27,16 @@ async def require_admin(
         )
     
     return current_user
+
+
+def require_admin_permission(perm: str):
+    """لوحة التحكم + صلاحية بعينها. مسارات المستخدمين كانت تكتفي بـ«فتح اللوحة» فيصلها كل من يفتحها؛ الآن
+    لكل مسار صلاحيته (المطوّر يفتح اللوحة لكنه لا يرى المستخدمين ولا يديرهم — قرار المالك 2026-12-21)."""
+    async def _dep(current_user: User = Depends(require_admin)) -> User:
+        from app.auth.roles import PERMISSION_LABELS, has
+
+        if not has(current_user, perm):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail=f"صلاحية «{PERMISSION_LABELS.get(perm, perm)}» مطلوبة")
+        return current_user
+    return _dep

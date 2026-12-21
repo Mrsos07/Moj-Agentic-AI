@@ -149,7 +149,12 @@ uu, ua, ud = (dbs.query(M.User).get(i) for i in (U, A, D))
 check("المستخدم لا يفتح اللوحة", not has(uu, "admin.dashboard"))
 # قرار المالك 2026-12-21: المسؤول صلاحياته كاملة مثل المطوّر (كان يعرض ولا يضيف)
 check("المسؤول يضيف ويفعّل MCP ومهارات النظام مثل المطوّر", has(ua, "system.mcp.view") and has(ua, "system.mcp.manage")
-      and has(ua, "system.skills.manage") and set(permissions_of(ua)) == set(permissions_of(ud)))
+      and has(ua, "system.skills.manage") and set(permissions_of(ud)) <= set(permissions_of(ua)))
+# قرار المالك 2026-12-21: المطوّر للنظام فقط — لا يرى المستخدمين ولا يديرهم ولا يمنح الأدوار
+_users_perms = {"admin.users.view", "admin.users.manage", "admin.roles.grant_developer"}
+check("المطوّر بلا صلاحيات المستخدمين والأدوار، ومعه إدارة MCP والمهارات",
+      not _users_perms & set(permissions_of(ud)) and _users_perms <= set(permissions_of(ua))
+      and has(ud, "system.mcp.manage") and has(ud, "system.skills.manage") and has(ud, "admin.dashboard"))
 check("المستخدم العادي لا يدير MCP ولا المهارات", not has(uu, "system.mcp.manage") and not has(uu, "system.skills.manage"))
 check("المطوّر يضيف MCP ومهارات", has(ud, "system.mcp.manage") and has(ud, "system.skills.manage"))
 check("is_admin متزامن مع الدور", ua.is_admin and ud.is_admin and not uu.is_admin)
@@ -333,10 +338,23 @@ r = reviewed_role_change(HA, "admin")
 check("المسؤول يمنح «مسؤول» ← صف كامل (كان خطأ 500)", r.status_code == 200 and r.json()["role"] == "admin"
       and "conversations_count" in r.json(), r.text[:150])
 r = client.put(f"/api/admin/users/{D}", headers=HD, json={"role": "user"})
-check("لا أحد يغيّر دوره بنفسه", r.status_code == 400)
+check("المطوّر لا يغيّر دوره (لا صلاحية إدارة مستخدمين أصلاً)", r.status_code in (400, 403))
+r = client.put(f"/api/admin/users/{A}", headers=HA, json={"role": "user"})
+check("لا أحد يغيّر دوره بنفسه (حتى المسؤول)", r.status_code == 400, r.text[:150])
 # قرار المالك 2026-12-06: منح الأدوار كلها للمسؤول وحده
 r = client.put(f"/api/admin/users/{U}", headers=HD, json={"role": "developer"})
-check("المطوّر لا يمنح الأدوار (للمسؤول فقط)", r.status_code == 403 and "للمسؤول فقط" in r.text, r.text[:150])
+check("المطوّر لا يمنح الأدوار (للمسؤول فقط)", r.status_code == 403, r.text[:150])
+check("المطوّر لا يرى قائمة المستخدمين ولا تفاصيل مستخدم (403)",
+      client.get("/api/admin/users", headers=HD).status_code == 403
+      and client.get(f"/api/admin/users/{U}", headers=HD).status_code == 403)
+check("المطوّر لا يعطّل/يحذف مستخدماً ولا يعيد كلمة مروره (403)",
+      client.put(f"/api/admin/users/{U}", headers=HD, json={"is_active": False}).status_code == 403
+      and client.delete(f"/api/admin/users/{U}", headers=HD).status_code == 403
+      and client.post(f"/api/admin/users/{U}/password", headers=HD, json={"password": "abcdefgh12"}).status_code == 403)
+check("المطوّر ما زال يفتح اللوحة ويدير خوادم MCP",
+      client.get("/api/admin/system/mcps", headers=HD).status_code == 200
+      and client.get("/api/admin/system/overview", headers=HD).status_code == 200)
+check("المسؤول يرى المستخدمين", client.get("/api/admin/users", headers=HA).status_code == 200)
 r = reviewed_role_change(HA, "developer")
 check("المسؤول يمنح دور المطوّر (بعد موافقة البوابة)", r.status_code == 200 and r.json()["role"] == "developer")
 perms = client.get("/api/admin/permissions", headers=HA).json()

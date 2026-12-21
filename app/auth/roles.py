@@ -7,7 +7,7 @@
 |---|---|
 | ``user`` | موظفيه وحساباته ومحادثاته وذاكرته فقط (طبقة العزل) |
 | ``admin`` | **صلاحيات كاملة على النظام** (قرار المالك 2026-12-21): لوحة التحكم والمستخدمين والأدوار، و**إضافة/تعديل/تفعيل/حذف خوادم MCP ومهارات النظام** مثل المطوّر |
-| ``developer`` | كل ما سبق (دور تقني مكافئ للمسؤول في الصلاحيات) |
+| ``developer`` | النظام فقط: لوحة التحكم وخوادم MCP ومهارات النظام — **بلا** عرض المستخدمين أو إدارتهم أو منح الأدوار (``EXCLUDED``) |
 
 إدارة MCP والمهارات خارج متناول المستخدم العادي دائماً: خادم MCP بنقل stdio **يشغّل أمراً على هذا الجهاز**،
 والحزمة المرفوعة كودٌ يُنفَّذ (قبل الأدوار كان أي مستخدم مسجّل يستطيع إضافة خادم stdio للنظام كله).
@@ -41,6 +41,13 @@ PERMISSIONS: Dict[str, str] = {
     "admin.roles.grant_developer": "admin",      # المسؤول يمنح كل الأدوار (قرار المالك 2026-12-06)
     "llm.system_models": "admin",         # اختيار أي نموذج OpenRouter على مفتاح النظام (رصيده)
 }
+#: استثناءات من الوراثة: صلاحيات لا يملكها دور رغم أنه أعلى من أدنى دور لها (قرار المالك 2026-12-21): المطوّر
+#: لا يرى المستخدمين ولا يديرهم ولا يمنح الأدوار — إدارة الناس للمسؤول وحده، والمطوّر للنظام (MCP/المهارات)
+EXCLUDED: Dict[str, frozenset] = {
+    "admin.users.view": frozenset({"developer"}),
+    "admin.users.manage": frozenset({"developer"}),
+    "admin.roles.grant_developer": frozenset({"developer"}),
+}
 PERMISSION_LABELS = {
     "own.manage": "إدارة موظفيه وحساباته",
     "admin.dashboard": "فتح لوحة التحكم",
@@ -66,7 +73,9 @@ def has(user, perm: str) -> bool:
     if user is None or getattr(user, "is_active", True) is False:
         return False
     need = PERMISSIONS.get(perm)
-    return need is not None and ROLES.index(role_of(user)) >= ROLES.index(need)
+    role = role_of(user)
+    return (need is not None and ROLES.index(role) >= ROLES.index(need)
+            and role not in EXCLUDED.get(perm, frozenset()))
 
 
 def permissions_of(user) -> List[str]:
@@ -77,7 +86,8 @@ def matrix() -> Dict[str, object]:
     return {
         "roles": [{"id": r, "label": ROLE_LABELS[r]} for r in ROLES],
         "permissions": [{"id": p, "label": PERMISSION_LABELS.get(p, p), "min_role": r,
-                         "roles": [x for x in ROLES if ROLES.index(x) >= ROLES.index(r)]}
+                         "roles": [x for x in ROLES if ROLES.index(x) >= ROLES.index(r)
+                                   and x not in EXCLUDED.get(p, frozenset())]}
                         for p, r in PERMISSIONS.items()],
     }
 
