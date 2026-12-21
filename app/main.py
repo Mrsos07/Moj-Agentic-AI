@@ -335,8 +335,15 @@ from app.aeos.services import identity_store as _identity_store
 
 @app.exception_handler(PermissionError)
 async def permission_denied(request, exc):
+    import re
+
     from app.aeos.security import ledger
-    pending = ledger.challenge.get()
+    # المسار المتزامن يعمل في خيط عامل، فـContextVar الموافقة لا يصل لهذا المعالج في حلقة الأحداث؛ معرّفها في نص
+    # الخطأ نفسه («…موافقة المالك… معاينة <id>»). قيس 2026-12-21: حفظ اسم الوكيل (identity.apply) أظهر «العملية غير
+    # مصرح بها» بدل حوار الموافقة
+    text = str(exc)
+    found = re.search(r"\b[a-f0-9]{32}\b", text) if "موافقة" in text else None
+    pending = ledger.challenge.get() or (found.group(0) if found else None)
     if pending:
         return JSONResponse({"detail": f"راجع طلب الموافقة {pending}", "approval_id": pending}, status_code=403)
     return JSONResponse({"detail": "العملية غير مصرح بها"}, status_code=403)

@@ -383,6 +383,20 @@ check("X Suite تعرض فحص الجلسة والقائمة والحذف بتو
     s in (ROOT / "app" / "x" / "app.py").read_text(encoding="utf-8")
     for s in ("/api/session/check", "/api/session/labels", "/api/session/delete")))
 
+# ═════════════════════════ 7c) الموافقة من مسار متزامن ═════════════════════════
+print("7c) طلب موافقة من مسار متزامن (حفظ اسم الوكيل) يصل لحوار الموافقة لا «غير مصرح بها»")
+import asyncio  # noqa: E402
+
+from app.main import permission_denied  # noqa: E402
+
+aid = "b" * 32
+resp = asyncio.run(permission_denied(None, PermissionError(f"تتطلب العملية موافقة المالك. أرسل في الشات: معاينة {aid}")))
+body = json.loads(resp.body)
+check("معرّف الموافقة من نص الخطأ (ContextVar لا يعبر خيط المسار المتزامن)", resp.status_code == 403
+      and body.get("approval_id") == aid, body)
+resp2 = asyncio.run(permission_denied(None, PermissionError("account-owner")))
+check("رفض حقيقي يبقى «غير مصرح بها» بلا معرّف", json.loads(resp2.body) == {"detail": "العملية غير مصرح بها"})
+
 # ═════════════════════════ 8) حذف الوكيل ═════════════════════════
 print("8) حذف الوكيل: سبب واضح بدل «employee not found»")
 from fastapi import HTTPException  # noqa: E402
