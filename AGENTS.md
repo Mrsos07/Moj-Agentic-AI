@@ -294,6 +294,26 @@
   - `status` and `test` are allowed (`chat.*`, read-only).
   - `replace` only gives instructions to upload from the card. Cookies are never pasted in chat.
 
+## Arabic «X لا Y» contrast template + writing in the cloned voice (2026-12-21, owner complaint)
+- Published examples: «…حاضر في وعي المؤسسة، لا في الخطاب الشعبي فقط» and «هذا اعتراض على التوقيت لا على الحرب». Every
+  post affirmed something and then negated a strawman, opening with a commentator verdict («هذا التصريح يثبت أن…»).
+- The prompt itself pushed it: the concrete anchor list included «أو مقارنة محدّدة», and three hook styles were
+  contrast templates («يقولون… والواقع…», «ليس السبب… بل…», «المشكلة ليست هنا…»). Formats asked for «ما الشائع
+  الخطأ وما الصحيح». All removed or rewritten as affirmative statements.
+- unslop (`employee/unslop.py`):
+  - `contrast_frame` (hard): «لا/وليس» after a comma followed by a preposition or definite noun (`بال…`/`لل…`
+    included); «prep N لا prep»; «وليس + prep/ال»; «لا في … فقط». Plain negation («لا أحد»، «لا بد»، «لا بأس»،
+    «لا تريد») is not flagged.
+  - `verdict_opener` (soft): a sentence starting «هذا/هذه … يثبت/يعني/يكشف/اعتراض/رسالة…» or «الرسالة هنا».
+- `scan_for(text, config, recent)` is used by the post quality gate and `polish` (posts, thread, quote, scheduled):
+  - a frame repeated in ≥ 2 of the last 5 posts adds `repeated_frame` (hard);
+  - a category the CLONED account itself uses in ≥ 30% of its exemplars (`account_habits`, needs ≥ 5) is downgraded
+    to soft, so a post that sounds like its owner is never rewritten.
+  - `fix_hint` asks to rewrite in the owner's voice from «أمثلة حقيقية من أسلوبك».
+- `voice_block(..., seed=cycles)` shows 8 exemplars rotated from the 16-post bank (it was always the same 5). The
+  framing says to copy sentence construction, opener and rhythm, not the commentator template.
+- Tests: section 5 of `verify_unslop.py` uses the owner's two examples verbatim.
+
 ## Evaluation and learning are built on REAL engagement (owner decision, 2026-12-21) — `employee/engagement_eval.py`
 - Success = audience engagement (impressions, likes, reposts, replies from `read_own_metrics` → strategy ledger),
   not "the action executed" and not the critic's taste.

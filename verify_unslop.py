@@ -260,6 +260,70 @@ def check_wiring() -> None:
           "unslop.polish" in src and "_generate_parts(request, context, hint)" in src)
 
 
+# ─────────────────────────── 5) قالب المقارنة وأسلوب الحساب المستنسخ (2026-12-21) ───────────────────────────
+OWNER_1 = "هذا التصريح يثبت أن ملف الحرمين حاضر في وعي المؤسسة العسكرية الباكستانية، لا في الخطاب الشعبي فقط."
+OWNER_2 = "هذا اعتراض على التوقيت لا على الحرب؛ واشنطن ترفض أن تُوقّع على ورقة انتخابية لرجل ولايته منتهية."
+NATURAL = "قائد الجيش الباكستاني قال اليوم إن أمن الحرمين خط أحمر. كلام واضح من رجل لا يتكلم كثيراً."
+
+
+def check_contrast_and_voice() -> None:
+    from app.aeos.capabilities import handlers as H
+    from app.aeos.employee import strategy as S
+    from app.aeos.employee import voice_profile as V
+
+    for name, text in (("مثال المالك 1 «…، لا في الخطاب الشعبي فقط»", OWNER_1),
+                       ("مثال المالك 2 «على التوقيت لا على الحرب»", OWNER_2)):
+        cats = {f["category"]: f["severity"] for f in U.scan(text)}
+        check(f"يُكشف قالب المقارنة: {name}", cats.get("contrast_frame") == "hard" and U.needs_fix(U.scan(text)),
+              str(cats))
+        check(f"ومطلع حكم المعلّق «هذا … يثبت/اعتراض»: {name}", "verdict_opener" in cats, str(cats))
+    for ok in (NATURAL, "لا أحد يعرف متى تنتهي الأزمة، والأسعار ارتفعت 4% هذا الأسبوع.",
+               "الحكومة رفعت الدعم عن الوقود، والناس لا تريد زيادات جديدة."):
+        check(f"النفي العادي لا يُعلَّم: {ok[:40]}…", not U.scan(ok), str(U.scan(ok)))
+
+    plain = "ارتفعت أسعار النفط اليوم بعد قرار أوبك بلس خفض الإنتاج 2%."
+    framed = "هذا القرار يعني أن السوق تتحرك بالسياسة، لا بالعرض والطلب فقط."
+    ctx = ctx_with([])
+    recent = [framed.replace("السوق", "البنوك"), framed.replace("القرار", "الرد"), plain]
+    found = U.scan_for("هذا الرد يعني أن الأزمة سياسية، لا اقتصادية.", ctx.config, recent)
+    check("البناء نفسه في منشورين من آخر خمسة ⇒ علامة صلبة «البناء نفسه في كل منشور»",
+          any(f["category"] == "repeated_frame" and f["severity"] == "hard" for f in found), str(found))
+
+    cfg = ctx.config
+    cfg.business_rules["voice_profile"] = {"version": 2, "style": {}, "analysis": {}, "exemplars": {"posts": [
+        "العالم يتكلم عن الحرب، لا عن الضحايا.", "الأسواق تخاف من الغموض، لا من الأرقام.",
+        "المهم الفعل لا القول دائماً.", "نشتري بالقلب، لا بالعقل، ثم نندم.", "خبر جيد للمستثمرين اليوم.",
+        "السعودية تعلن ميزانية فائض.", "أهلاً بالشتاء أخيراً."]}}
+    habits = U.account_habits(cfg)
+    check("عادة الحساب المستنسخ نفسه (≥30% من أمثلته) تُعرف", "contrast_frame" in habits, str(habits))
+    f2 = U.scan_for("الناس تتابع العناوين، لا التفاصيل.", cfg)
+    check("…فلا تُجبر إعادة كتابة نص يشبه صاحبه (تُخفَّف إلى لينة)",
+          all(f["severity"] == "soft" for f in f2 if f["category"] == "contrast_frame") and not U.needs_fix(f2), str(f2))
+    cfg.business_rules.pop("voice_profile")
+    check("بلا بصمة صوت: لا عادات (القالب صلب كالمعتاد)", not U.account_habits(cfg))
+
+    hint = U.fix_hint(U.scan(OWNER_2))
+    check("تصحيح إعادة الكتابة يطلب صوت صاحب الحساب وأمثلته", "بصوت صاحب الحساب" in hint and "أمثلة" in hint, hint)
+    prompt = H._content_prompt("موضوع", ctx_with([]))
+    check("موجّه الكتابة يمنع قالب المقارنة ومطلع المعلّق بأمثلة المالك نفسها",
+          "قالب المقارنة" in prompt and "لا على الحرب" in prompt and "هذا التصريح يثبت" in prompt)
+    check("موجّه الكتابة لم يعد يطلب «مقارنة محدّدة» كمرساة", "أو مقارنة محدّدة" not in prompt)
+    check("المطالع القالبية أُزيلت («ليس السبب… بل…»، «يقولون… والواقع…»، «المشكلة ليست هنا»)",
+          not any(x in " ".join(H._HOOK_STYLES) for x in ("ليس السبب", "يقولون", "المشكلة ليست هنا")))
+    check("صيغ المحتوى بلا «ما الشائع الخطأ وما الصحيح»",
+          "الشائع الخطأ" not in S.CONTENT_FORMATS["hot_take"]["directive"]
+          and "ليس… بل" in S.CONTENT_FORMATS["myth_bust"]["directive"])
+    vp = {"style": {}, "analysis": {}, "exemplars": {"posts": [f"مثال رقم {i} من أسلوب الحساب" for i in range(16)]}}
+    b0, b1 = V.voice_block(vp, "post", seed=0), V.voice_block(vp, "post", seed=1)
+    check("أمثلة الأسلوب 8 وتتناوب كل دورة من البنك (كانت الخمسة نفسها دائماً)",
+          b0.count("  • ") == 8 and b0 != b1 and "مثال رقم 8 " in b1 and "طريقة بناء الجملة" in b0)
+
+    ctx = ctx_with([OWNER_2, NATURAL])
+    text, issues = H._generate_quality_post("اكتب عن موقف واشنطن", ctx, echo_ref="اكتب عن موقف واشنطن")
+    check("منشور بقالب المقارنة يُعاد توليده بصوت الحساب ويُنشر الطبيعي",
+          text == NATURAL and "قالب المقارنة" in ctx.mcp.prompts[1], str(issues))
+
+
 def main() -> int:
     print("=== 1) التثبيت ===")
     check_installed()
@@ -269,6 +333,8 @@ def main() -> int:
     check_policy()
     print("\n=== 4) الدمج في كل مسارات الكتابة ===")
     check_wiring()
+    print("\n=== 5) قالب المقارنة «X لا Y» وأسلوب الحساب المستنسخ ===")
+    check_contrast_and_voice()
     failed = [n for n, ok, _ in _results if not ok]
     print(f"\n=== النتيجة: {len(_results) - len(failed)}/{len(_results)} نجحت ===")
     for n in failed:

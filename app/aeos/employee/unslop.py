@@ -87,6 +87,16 @@ _AR_PATTERNS: List[tuple] = [
      + _B + r"(?:ليس|ليست|ليسوا|لم يكن|لم تكن) [^.!؟?\n؛;،,]{1,60}[؛;،,]\s*(?:بل|هو|هي|إنه|إنها)(?!\w)|"
      + _B + r"(?:لم|لن) [^.!؟?\n؛;،,]{1,60}[؛;،,]\s*بل(?!\w)",
      "قل ما هو الشيء مباشرة بدل نفي ما ليس هو."),
+    # قالب «المقارنة» (شكوى المالك 2026-12-21، نُشر فعلاً): «حاضر في وعي المؤسسة، لا في الخطاب الشعبي فقط»
+    # و«اعتراض على التوقيت لا على الحرب». يُثبت شيئاً ثم ينفي نقيضاً لم يقله أحد — أشهر بصمة للكتابة الآلية.
+    # العلامة: «لا/وليس» يليها حرف جر أو اسم معرّف (لا «لا أحد/لا يمكن» النفي العادي)، أو حرف الجر نفسه قبلها وبعدها.
+    ("contrast_frame", "hard",
+     # «، لا بالعقل/للحرب» (حرف جر متصل بالمعرّف) — لا «لا بد» ولا «لا بأس»
+     r"[،,؛;]\s*(?:و)?(?:لا|ليس|ليست)\s+(?:(?:في|على|عن|من|مع|الى|إلى|عند|لدى|ب|ل)\s|ال\w|بال\w|لل\w)|"
+     + r"(?<!\w)(في|على|عن|من|مع|الى|إلى|عند|لدى)\s+[^\s،,؛;.!؟?]+(?:\s+[^\s،,؛;.!؟?]+)?\s+(?:لا|وليس|وليست)\s+\1(?!\w)|"
+     + r"\sو(?:ليس|ليست)\s+(?:(?:في|على|عن|من|مع|الى|إلى|عند|لدى)\s|ال\w)|"
+     + r"(?<!\w)لا\s+(?:في|على|عن|من|مع)\s+[^.!؟?\n]{1,40}\sفقط(?!\w)",
+     "قل ما حدث وموقفك منه بجملة مثبتة؛ لا تنفِ نقيضاً لم يقله أحد («X لا Y»)."),
     ("self_qa", "hard",
      _B + r"(?:لماذا|ليش|ما الذي|ماذا) [^؟?\n]{0,40}[؟?]\s*(?:لأن|ببساطة|الجواب|الإجابة)(?!\w)|"
      + _B + r"(?:السبب|الجواب|النتيجة|الخلاصة|السر)\s*[؟?]",
@@ -121,6 +131,13 @@ _AR_PATTERNS: List[tuple] = [
      "استبدل لغة الإعلان بحقيقة قابلة للتحقق."),
 ]
 _AR_COMPILED = [(c, s, re.compile(_norm(p)), fix) for c, s, p, fix in _AR_PATTERNS]
+# مطلع «الحكم التحليلي» في أول الجملة: «هذا التصريح يثبت أن…»، «هذا اعتراض على…»، «الرسالة هنا…» — قالب
+# المعلّق الإخباري الذي يجعل كل منشور شرحاً لخبر بدل كلام صاحب الحساب. لين وحده؛ صلب حين يتكرر (frames)
+_VERDICT = re.compile(_norm(
+    r"^(?:و|ف)?(?:هذا|هذه|ذلك|تلك)\s+(?:[^\s]+\s+){0,2}?(?:يثبت|تثبت|يكشف|تكشف|يعني|تعني|يؤكد|تؤكد|يوضح|توضح|"
+    r"يعكس|تعكس|يفضح|تفضح|يظهر|تظهر|دليل|مؤشر|رسالة|اعتراف|اعتراض|إعلان|اعلان|تحول|ليس|ليست)(?!\w)|"
+    r"^(?:و)?(?:الرسالة|المعنى|الخلاصة|المغزى|الدلالة)\s+(?:هنا|واضحة|الحقيقي|الحقيقية)?\s*[:،]?"))
+FRAME_CATEGORIES = ("contrast_frame", "verdict_opener", "negative_parallelism")
 # الخاتمة الوعظية: الجملة الأخيرة فقط («في النهاية، هذا يذكّرنا…»)
 _CODA = re.compile(_norm(r"^(?:و)?(?:في النهاية|في نهاية المطاف|في الختام|العبرة|الدرس هنا|تذكر دائما|وتذكر)(?!\w)"))
 _SENT_SPLIT = re.compile(r"(?<=[.!؟?…])\s+|\n+")
@@ -133,6 +150,8 @@ LABELS = {
     "reasoning_leak": "تسريب تفكير", "reader_flattery": "مجاملة القارئ",
     "jargon": "مصطلحات إدارية", "marketing": "لغة إعلانية",
     "moralizing_coda": "خاتمة وعظية", "em_dash": "شرطة طويلة (—)",
+    "contrast_frame": "قالب المقارنة «X لا Y»", "verdict_opener": "مطلع حكم تحليلي «هذا يثبت/يعني…»",
+    "repeated_frame": "البناء نفسه في كل منشور",
 }
 
 
@@ -144,6 +163,12 @@ def scan_arabic(text: str) -> List[Dict[str, Any]]:
             out.append({"category": cat, "severity": sev, "phrase": m.group(0).strip(),
                         "suggestion": fix, "lang": "ar"})
     sentences = [s.strip() for s in _SENT_SPLIT.split(masked) if s.strip()]
+    for s in sentences:
+        m = _VERDICT.search(s)
+        if m:
+            out.append({"category": "verdict_opener", "severity": "soft", "phrase": m.group(0).strip()[:40],
+                        "suggestion": "ابدأ بالخبر أو بموقفك أنت بصوتك، لا بشرح ما «يثبته» الخبر كمعلّق.",
+                        "lang": "ar"})
     if len(sentences) >= 2 and _CODA.search(sentences[-1]):
         out.append({"category": "moralizing_coda", "severity": "soft", "phrase": sentences[-1][:40],
                     "suggestion": "احذف الخاتمة الوعظية؛ انتهِ عند آخر معلومة أو موقف.", "lang": "ar"})
@@ -200,6 +225,50 @@ def scan(text: str) -> List[Dict[str, Any]]:
     return out
 
 
+def frames(text: str) -> set:
+    """بُنى الجملة القالبية في النص (للمقارنة بين المنشورات: البناء نفسه كل مرة = قالب آلي)."""
+    return {f["category"] for f in scan(text) if f["category"] in FRAME_CATEGORIES}
+
+
+def account_habits(config) -> set:
+    """فئات يستخدمها **الحساب المستنسخ نفسه** (≥30% من أمثلته الحقيقية): أسلوبه لا علامة آلية — تُخفَّف
+    إلى لينة فلا تُعاد كتابة نص لأنه يشبه صاحبه. بلا بصمة صوت أو بأقل من 5 أمثلة: لا شيء."""
+    try:
+        from . import voice_profile
+
+        posts = ((voice_profile.get(config) or {}).get("exemplars") or {}).get("posts") or []
+    except Exception:  # noqa: BLE001
+        return set()
+    if len(posts) < 5:
+        return set()
+    counts: Dict[str, int] = {}
+    for p in posts:
+        for cat in {f["category"] for f in scan(p)}:
+            counts[cat] = counts.get(cat, 0) + 1
+    return {c for c, n in counts.items() if n / len(posts) >= 0.3}
+
+
+def scan_for(text: str, config=None, recent: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """فحص بأسلوب الحساب: عادات الحساب المستنسخ لينة، والبنية القالبية المكررة في المنشورات الأخيرة صلبة
+    (شكوى المالك: «دائماً» بالبناء نفسه — كل منشور منفرداً قد يمرّ، والتكرار هو العلامة)."""
+    found = scan(text)
+    habits = account_habits(config) if config is not None else set()
+    for f in found:
+        if f["category"] in habits:
+            f["severity"], f["habit"] = "soft", True
+    mine = {f["category"] for f in found if f["category"] in FRAME_CATEGORIES}
+    if mine and recent:
+        last = [frames(r) for r in recent[-5:] if r]
+        repeated = sorted(c for c in mine if sum(c in s for s in last) >= 2)
+        if repeated:
+            found.append({"category": "repeated_frame", "severity": "hard",
+                          "phrase": "، ".join(LABELS.get(c, c) for c in repeated),
+                          "suggestion": "هذا البناء نفسه تكرر في منشوراتك الأخيرة؛ اكتب ببناء مختلف كما في "
+                                        "أمثلة أسلوبك: خبر مباشر، أو موقف بجملة مثبتة، أو تفصيلة لافتة.",
+                          "lang": "ar"})
+    return found
+
+
 def score(findings: List[Dict[str, Any]]) -> int:
     return sum(3 if f.get("severity") == "hard" else 1 for f in findings)
 
@@ -221,15 +290,21 @@ def fix_hint(findings: List[Dict[str, Any]]) -> str:
                      f"{f.get('suggestion') or 'أعد صياغتها بلغة طبيعية مباشرة.'}")
         if len(lines) >= 6:
             break
+    voice = ("\nأعد كتابته **بصوت صاحب الحساب كما في «أمثلة حقيقية من أسلوبك»** أعلاه: طريقة بناء جمله وإيقاعه "
+             "ومفرداته، لا قالب المعلّق الإخباري." if any(f["category"] in FRAME_CATEGORIES + ("repeated_frame",)
+                                                          for f in findings) else "")
     return ("نصّك فيه علامات كتابة آلية (unslop). أعد كتابته بدونها، محافظاً على المعنى نفسه "
-            "وكل الأرقام والأسماء والتواريخ، ولا تضف معلومة جديدة:\n" + "\n".join(lines))
+            "وكل الأرقام والأسماء والتواريخ، ولا تضف معلومة جديدة:\n" + "\n".join(lines) + voice)
 
 
 _RULES_AR = (
     "- اكتب كإنسان لا كنموذج (مبادئ unslop): بلا تمهيد («إليك الحقيقة»، «دعونا نتعمق»)، "
     "بلا توكيد أجوف («نقطة على السطر»)، بلا «ليس مجرد X بل Y»، بلا سؤال تجيب عنه بنفسك "
     "(«لماذا يهم؟ لأن…»)، بلا تهويل («نقلة نوعية»، «لحظة فارقة»)، بلا إسناد مبهم («يرى الخبراء» "
-    "دون اسم)، بلا خاتمة وعظية، وبلا شرطة طويلة (—).")
+    "دون اسم)، بلا خاتمة وعظية، وبلا شرطة طويلة (—).\n"
+    "- ممنوع قالب المقارنة: لا تُثبت شيئاً ثم تنفي نقيضه («حاضر في وعي المؤسسة، لا في الخطاب الشعبي "
+    "فقط»، «اعتراض على التوقيت لا على الحرب»)، ولا تبدأ بحكم المعلّق («هذا التصريح يثبت أن…»، «هذا "
+    "اعتراض على…»). قل ما حدث وموقفك منه بجملة مثبتة وبصوتك أنت، كما تكتب في أمثلة أسلوبك.")
 _RULES_EN = (
     "- Write like a person, not a model (unslop rules): no throat-clearing (\"Here's the thing\"), "
     "no emphasis crutches (\"Let that sink in\"), no \"not just X, it's Y\", no self-answered "
@@ -259,15 +334,16 @@ def prompt_rules(config) -> str:
 
 
 def polish(text: str, regenerate: Callable[[str], str], config,
-           accept: Optional[Callable[[str], bool]] = None) -> tuple:
+           accept: Optional[Callable[[str], bool]] = None, recent: Optional[List[str]] = None) -> tuple:
     """أعد التوليد مرة واحدة بتصحيح محدد إن ظهرت علامات آلية، واحتفظ بالأفضل.
 
     يعيد ``(النص، العلامات المتبقية)``. لا يمنع النشر أبداً: أي فشل ← النص الأصلي.
     ``accept``: شرط إضافي للنسخة الجديدة (مثلاً ألا تكرر ردوداً سابقة).
+    ``recent``: منشورات الموظف الأخيرة — البناء القالبي المكرر فيها علامة صلبة (``scan_for``).
     """
     if not text or not enabled(config):
         return text, []
-    found = scan(text)
+    found = scan_for(text, config, recent)
     if not needs_fix(found):
         return text, found
     try:
@@ -277,7 +353,7 @@ def polish(text: str, regenerate: Callable[[str], str], config,
         return text, found
     if not retry:
         return text, found
-    again = scan(retry)
+    again = scan_for(retry, config, recent)
     if score(again) < score(found) and (accept is None or accept(retry)):
         logger.info("unslop rewrite: %s → %s",
                     sorted({f["category"] for f in found}), sorted({f["category"] for f in again}))

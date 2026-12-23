@@ -259,7 +259,9 @@ def _quality_issues(text: str, context: "ExecutionContext", brief: str = "") -> 
     if _overused_in_post(t, context, brief):
         issues.append("repeated_signature")
     # علامات الكتابة الآلية (مهارة unslop): إعادة توليد بتصحيح محدد، لا منع للنشر
-    if unslop.enabled(context.config) and unslop.needs_fix(unslop.scan(t)):
+    # بأسلوب الحساب: عادات الحساب المستنسخ لا تُعدّ آلية، والبناء القالبي المكرر في آخر المنشورات صلب
+    if unslop.enabled(context.config) and unslop.needs_fix(
+            unslop.scan_for(t, context.config, _recent_post_texts(context))):
         issues.append("ai_slop")
     return issues
 
@@ -393,15 +395,15 @@ def _is_http_url(value: str) -> bool:
 
 #: أنماط مطالع تتناوب — بلا تناوب تبدأ كل المنشورات بالنمط نفسه
 #: فيصير الحساب أحادي النغمة حتى لو تنوّعت مواضيعه.
+#: أُزيلت المطالع القالبية (2026-12-21، شكوى المالك من «X لا Y» في كل منشور): «يقولون… والواقع…»،
+#: «ليس السبب… بل…»، «المشكلة ليست هنا…»، و«سؤال تجيب عنه بنفسك» (يناقض قاعدة unslop نفسها).
 _HOOK_STYLES = (
-    "ابدأ بحقيقة أو رقم صادم في جملة قصيرة جداً، ثم فسّره.",
-    "ابدأ بمفارقة أو تناقض واضح («يقولون … والواقع …»).",
-    "ابدأ بجملة موقف حاسمة من ثلاث إلى خمس كلمات، ثم برهانها.",
-    "ابدأ بسؤال محدّد جداً (لا سؤال عام)، ثم أجب عنه بنفسك بإيجاز.",
+    "ابدأ بحقيقة أو رقم لافت في جملة قصيرة جداً، ثم ما يعنيه لك.",
+    "ابدأ بجملة موقف حاسمة من ثلاث إلى خمس كلمات، ثم سببها.",
     "ابدأ بمشهد/تفصيلة ملموسة (مكان، لحظة، رقم)، ثم اربطها بالفكرة.",
-    "ابدأ بتصحيح اعتقاد شائع («ليس السبب … بل …»).",
-    "ابدأ بجملة اعتراضية عفوية كأنك تكمل حديثاً («المشكلة ليست هنا…»).",
-    "ابدأ بمقارنة زمنية («قبل سنتين … اليوم …»).",
+    "ابدأ بالخبر نفسه كما ترويه لصديق، ثم تعليقك عليه بجملة.",
+    "ابدأ بردّ فعلك العفوي على الخبر بكلماتك أنت، ثم التفصيلة التي أثارته.",
+    "ابدأ بمقارنة زمنية بالأرقام («قبل سنتين … اليوم …»).",
 )
 
 #: نبرات كتابة تتناوب أيضاً — المطلع وحده لا يكفي: النبرة والإيقاع هما ما يجعل
@@ -594,8 +596,9 @@ def _content_prompt(brief: str, context: "ExecutionContext") -> str:
         "- التزم حرفياً بتعليمات الشخصية ومحظوراتها (Do/Don't) وقيمها الواردة في تعليمات النظام.",
         "- اكتب كصانع محتوى مؤثّر: زاوية جديدة تماماً، فكرة تستحق المشاركة، لا تكرار لما نشرته سابقاً.",
         # جاذبية المحتوى: مرساة ملموسة + مطلع متنوّع + ممنوع القوالب الفارغة
+        # «أو مقارنة محدّدة» أُزيلت (2026-12-21): كانت تدفع لقالب «X لا Y» في كل منشور
         "- ضع «مرساة ملموسة» واحدة على الأقل: رقم، أو اسم، أو تاريخ، أو مكان، "
-        "أو مقارنة محدّدة — الجملة التي لا تحمل شيئاً ملموساً تُحذف.",
+        "أو تفصيلة مرئية من الحدث — الجملة التي لا تحمل شيئاً ملموساً تُحذف.",
         "- ممنوع منعاً باتاً هذه القوالب الفارغة: "
         + "، ".join(f"«{c}»" for c in _CLICHES[:8]) + " وما يشبهها.",
         vrules.get("hook") or f"- نمط المطلع المطلوب لهذا المنشور: {_hook_style(context)}",
@@ -612,7 +615,9 @@ def _content_prompt(brief: str, context: "ExecutionContext") -> str:
     if mcp_block:
         lines += ["", mcp_block]
     if vp:
-        lines += ["", voice_profile.voice_block(vp, "post")]
+        # الأمثلة تتناوب كل دورة من بنك الأمثلة (16) — كانت الخمسة نفسها دائماً
+        lines += ["", voice_profile.voice_block(vp, "post",
+                                                seed=int(context.config.runtime_state.cycles_completed or 0))]
     if focus:
         lines.insert(1, f"مجال التخصص الذي يجب أن يدور حوله المحتوى: {focus}.")
     if dialect:
@@ -672,7 +677,8 @@ def _generate_quality_post(brief: str, context: "ExecutionContext",
                       if i in _QUALITY_FIX_HINTS)
     if "ai_slop" in hard:
         # تصحيح بالعبارات الفعلية التي ظهرت في هذا النص (لا توجيه عام)
-        hints = (hints + "\n" if hints else "") + unslop.fix_hint(unslop.scan(text))
+        hints = (hints + "\n" if hints else "") + unslop.fix_hint(
+            unslop.scan_for(text, context.config, _recent_post_texts(context)))
     if "repeated_signature" in hard:
         used = _overused_in_post(text, context, ref)
         hints = (hints + "\n" if hints else "") + (
@@ -1752,7 +1758,8 @@ class PublishThreadCapability(ICapability):
                 joined, _ = unslop.polish(
                     "\n\n".join(parts),
                     lambda hint: "\n\n".join(self._generate_parts(request, context, hint)),
-                    context.config, accept=lambda t: len([p for p in t.split("\n\n") if p.strip()]) >= 2)
+                    context.config, accept=lambda t: len([p for p in t.split("\n\n") if p.strip()]) >= 2,
+                    recent=_recent_post_texts(context))
                 parts = [p for p in joined.split("\n\n") if p.strip()]
         deferred = context.scratch.pop("_thread_deferred", "")
         if deferred:
@@ -1873,7 +1880,7 @@ class QuotePostCapability(ICapability):
                 ))
                 return (gen.data.get("text", "") or "").strip()
 
-            text, _ = unslop.polish(_gen_quote(), _gen_quote, context.config)
+            text, _ = unslop.polish(_gen_quote(), _gen_quote, context.config, recent=_recent_post_texts(context))
         if not text:
             return CapabilityResult.fail("no quote comment generated", self.name)
         text = _normalize_post_text(text)
@@ -1958,7 +1965,8 @@ class SchedulePostCapability(ICapability):
                 ))
                 return (gen.data.get("text", "") or "").strip()
 
-            text, _ = unslop.polish(_gen_scheduled(), _gen_scheduled, context.config)
+            text, _ = unslop.polish(_gen_scheduled(), _gen_scheduled, context.config,
+                                    recent=_recent_post_texts(context))
         if not text:
             return CapabilityResult.fail("no content to schedule", self.name)
         text = _normalize_post_text(text)

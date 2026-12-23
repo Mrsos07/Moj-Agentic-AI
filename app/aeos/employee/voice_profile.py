@@ -808,8 +808,8 @@ def _style_rules(style: Dict[str, Any], kind: str) -> List[str]:
     return out
 
 
-def voice_block(profile: Dict[str, Any], kind: str = "general") -> str:
-    """كتلة الموجّه: kind = general | post | reply."""
+def voice_block(profile: Dict[str, Any], kind: str = "general", seed: int = 0) -> str:
+    """كتلة الموجّه: kind = general | post | reply. ``seed`` يدوّر أمثلة المنشورات من البنك."""
     if not profile:
         return ""
     a = profile.get("analysis") or {}
@@ -850,9 +850,14 @@ def voice_block(profile: Dict[str, Any], kind: str = "general") -> str:
                      "إلا إذا كان الموضوع نفسه عنها: " + "، ".join(era[:6]) + ".")
     ex = profile.get("exemplars") or {}
     if kind == "post" and ex.get("posts"):
-        lines.append("أمثلة حقيقية من أسلوبك — للإيقاع والنبرة فقط؛ **ممنوع نسخ جملها أو "
-                     "إعادة وقائعها**، اكتب جديداً تماماً بنفس الروح:")
-        lines += [f"  • {p[:280]}" for p in ex["posts"][:5]]
+        bank = list(ex["posts"])
+        n = min(8, len(bank))
+        start = (seed * n) % len(bank) if seed and len(bank) > n else 0
+        picked = (bank[start:] + bank[:start])[:n]
+        lines.append("أمثلة حقيقية من أسلوبك — **اكتب كما يكتب صاحبها: طريقة بناء الجملة والمطلع والإيقاع "
+                     "والمفردات**، لا قالب المعلّق الإخباري («هذا يثبت أن…»، «X لا Y»). ممنوع نسخ جملها أو "
+                     "إعادة وقائعها؛ موضوعك جديد، والصوت صوتها:")
+        lines += [f"  • {p[:280]}" for p in picked]
     if kind == "reply" and a.get("reply_kinds"):
         # الإصدار 2: نوع الرد وطوله وأمثلته تُختار لكل رد في reply_plan؛ هنا الوصف العام فقط
         if a.get("variety"):
