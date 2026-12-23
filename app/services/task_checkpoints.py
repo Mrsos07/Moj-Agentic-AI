@@ -57,6 +57,10 @@ PHASE_LABELS = {
     "decide": "القرار", "guard": "مراجعة الشخصية", "execute": "التنفيذ على X",
     "evaluate": "التقييم", "learn": "التعلّم", "critique": "النقد الذاتي",
     "graph_memory": "الذاكرة المعرفية", "support": "طلب الدعم", "save": "الحفظ",
+    # المراحل التشغيلية الموحّدة (12، منذ 2026-12-21). الأسماء القديمة أعلاه تبقى لنقاط الاستعادة المحفوظة قبلها
+    "observe_analyze": "الرصد والتحليل", "behavioral_context": "السياق السلوكي",
+    "priorities_strategy": "الأولويات والاستراتيجية", "think_plan": "التفكير والتخطيط",
+    "evaluate_learn_support": "التقييم والتعلم والدعم", "memory_save": "الذاكرة والحفظ",
     # أمر المالك قبل أن تبدأ دورته (employee_mission.dispatch_directed)
     "research": "تجهيز الرسالة الإعلامية", "queued": "بانتظار انتهاء الدورة الجارية",
     "campaign": "تنفيذ الحملة",

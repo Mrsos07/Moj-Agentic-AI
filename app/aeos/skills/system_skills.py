@@ -108,6 +108,48 @@ def _state() -> Dict[str, Any]:
 def _save_state(st: Dict[str, Any]) -> None:
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     STATE_PATH.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+    _catalog_cache.clear()           # كل تعديل من اللوحة (رفع/تعديل/تفعيل/حذف) ينتهي هنا
+
+
+#: كتالوج SKILL.md المحلَّل. قيس 2026-12-21: الدورة الواحدة كانت تستدعي list_skills ~29 مرة (المخطط، مهارات
+#: الموظف، القنوات)، وكل استدعاء يحلّل كل ملف ويمسح كل مجلد مهارة — 77% من زمن دورة محاكاة. المفتاح: مسار كل
+#: SKILL.md + mtime + الحجم (تغيّر أي ملف يبطل الكاش فوراً)؛ قائمة الملفات المرجعية تُعاد بعد مهلة قصيرة فقط.
+_CATALOG_TTL = float(os.getenv("SYSTEM_SKILLS_CACHE_SECONDS", "5") or 0)
+_catalog_cache: Dict[str, Any] = {}
+_catalog_lock = threading.Lock()
+
+
+def _catalog() -> List[tuple]:
+    """[(path, parsed | ValueError/OSError, resources)] — نسخة مخزّنة ما لم يتغيّر ملف أو تنتهِ المهلة."""
+    import time
+
+    paths = sorted(SKILLS_DIR.glob(f"*/{FILE}"))
+    sig = []
+    for p in paths:
+        try:
+            st = p.stat()
+            sig.append((str(p), st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append((str(p), 0, 0))
+    sig_t = tuple(sig)
+    with _catalog_lock:
+        hit = _catalog_cache.get("v")
+        if hit and hit[0] == sig_t and time.monotonic() - hit[1] < _CATALOG_TTL:
+            return hit[2]
+    items = []
+    for path in paths:
+        try:
+            sk: Any = parse(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            items.append((path, exc, []))
+            continue
+        resources = sorted(str(p.relative_to(path.parent)).replace("\\", "/")
+                           for p in path.parent.rglob("*") if p.is_file() and p.name != FILE)
+        items.append((path, sk, resources[:30]))
+    if _CATALOG_TTL > 0:
+        with _catalog_lock:
+            _catalog_cache["v"] = (sig_t, time.monotonic(), items)
+    return items
 
 
 def _meta(slug: str) -> Dict[str, Any]:
@@ -117,23 +159,21 @@ def _meta(slug: str) -> Dict[str, Any]:
 # ─────────────────────────── read ───────────────────────────
 def list_skills(enabled_only: bool = False, with_body: bool = False) -> List[Dict[str, Any]]:
     out = []
-    for path in sorted(SKILLS_DIR.glob(f"*/{FILE}")):
-        try:
-            sk = parse(path.read_text(encoding="utf-8"))
-        except (ValueError, OSError) as exc:
-            out.append({"slug": path.parent.name, "name": path.parent.name, "error": str(exc),
+    state_skills = _state().get("skills") or {}      # حالة اللوحة مرة واحدة للاستدعاء (كانت تُقرأ لكل مهارة)
+    for path, sk, resources in _catalog():
+        if isinstance(sk, Exception):
+            out.append({"slug": path.parent.name, "name": path.parent.name, "error": str(sk),
                         "enabled": False, "description": ""})
             continue
-        meta = _meta(path.parent.name)
+        meta = state_skills.get(path.parent.name) or {}
         enabled = bool(meta.get("enabled", True))
         if enabled_only and not enabled:
             continue
-        resources = sorted(str(p.relative_to(path.parent)).replace("\\", "/")
-                           for p in path.parent.rglob("*") if p.is_file() and p.name != FILE)
-        item = {"slug": path.parent.name, **{k: v for k, v in sk.items() if k != "body"},
+        item = {"slug": path.parent.name, **{k: (list(v) if isinstance(v, list) else v)
+                                              for k, v in sk.items() if k != "body"},
                 "enabled": enabled, "builtin": bool(meta.get("builtin", not meta.get("added_by"))),
                 "added_by": meta.get("added_by", ""), "added_at": meta.get("added_at", ""),
-                "resources": resources[:30], "chars": len(sk["body"])}
+                "resources": list(resources), "chars": len(sk["body"])}
         if with_body:
             item["body"] = sk["body"]
         out.append(item)

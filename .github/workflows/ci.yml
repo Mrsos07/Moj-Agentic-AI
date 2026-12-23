@@ -136,7 +136,8 @@ jobs:
             verify_memory_lifecycle.py verify_memory_index.py verify_memory_context.py verify_memory.py \
             verify_workflows.py verify_checkpoints.py verify_isolation.py verify_security.py verify_agent_security.py \
             verify_runtime.py verify_x_control.py verify_coordinator.py verify_tools.py verify_system_admin.py \
-            verify_cycle_quality.py verify_learning.py verify_custom_skill.py verify_creator.py verify_browser_pool.py
+            verify_cycle_quality.py verify_learning.py verify_custom_skill.py verify_creator.py verify_browser_pool.py \
+            verify_aeos_stages.py verify_aeos_efficiency.py
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: verify-results, path: verify-ci.json, retention-days: 30}

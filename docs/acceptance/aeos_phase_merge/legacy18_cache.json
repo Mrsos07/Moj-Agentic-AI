@@ -1,0 +1,1952 @@
+{
+ "note": "محاكاة معزولة: نموذج وموصلات وهمية، الكتابة على X محاكاة. الزمن النموذجي = نداءات × كلفة ثابتة.",
+ "cost_ms": {
+  "llm": 2500,
+  "x_read": 9000,
+  "x_write": 12000,
+  "search": 1500,
+  "news": 1200,
+  "content": 3000,
+  "other": 300
+ },
+ "repeat": 5,
+ "scenarios": {
+  "scheduled_normal": {
+   "legacy": {
+    "cold": {
+     "wall_ms": [
+      1753.2,
+      946.7
+     ],
+     "modeled_ms": [
+      159900.0,
+      0.0
+     ],
+     "cpu_ms": [
+      834.0,
+      934.6
+     ],
+     "peak_kb": [
+      29215.8,
+      107.9
+     ],
+     "llm_calls": [
+      9.0,
+      0.0
+     ],
+     "tokens_in": [
+      3369.0,
+      0.0
+     ],
+     "tokens_out": [
+      1080.0,
+      0.0
+     ],
+     "x_reads": [
+      5.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      4.0,
+      0.0
+     ],
+     "search": [
+      2.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      11.0,
+      0.0
+     ],
+     "db_selects": [
+      55.0,
+      0.0
+     ],
+     "db_writes": [
+      16.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 1302,
+     "wall_p95": 3644,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 122.0,
+      "decide": 1.4,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 304.8,
+      "graph_memory": 0.0,
+      "guard": 126.2,
+      "learn": 138.6,
+      "observe": 890.8,
+      "performance": 0.2,
+      "plan": 50.0,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 3.2,
+      "topic_intel": 1.8
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "quote_post",
+       "succeeded",
+       ""
+      ],
+      [
+       "follow_user",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ],
+      [
+       "bookmark_post",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    },
+    "warm": {
+     "wall_ms": [
+      844.0,
+      39.8
+     ],
+     "modeled_ms": [
+      60100.0,
+      0.0
+     ],
+     "cpu_ms": [
+      277.6,
+      43.6
+     ],
+     "peak_kb": [
+      29292.2,
+      54.1
+     ],
+     "llm_calls": [
+      7.0,
+      0.0
+     ],
+     "tokens_in": [
+      3737.0,
+      0.0
+     ],
+     "tokens_out": [
+      840.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      1.0,
+      0.0
+     ],
+     "search": [
+      0.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      4.0,
+      0.0
+     ],
+     "db_selects": [
+      38.0,
+      0.0
+     ],
+     "db_writes": [
+      15.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 827,
+     "wall_p95": 901,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 175.0,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 77.8,
+      "graph_memory": 0.0,
+      "guard": 12.6,
+      "learn": 89.6,
+      "observe": 314.8,
+      "performance": 0.0,
+      "plan": 48.6,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.4,
+      "topic_intel": 1.8
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    }
+   },
+   "v2": {
+    "cold": {
+     "wall_ms": [
+      1249.2,
+      33.0
+     ],
+     "modeled_ms": [
+      157400.0,
+      0.0
+     ],
+     "cpu_ms": [
+      374.6,
+      67.9
+     ],
+     "peak_kb": [
+      29338.2,
+      18.6
+     ],
+     "llm_calls": [
+      8.0,
+      0.0
+     ],
+     "tokens_in": [
+      2586.0,
+      0.0
+     ],
+     "tokens_out": [
+      960.0,
+      0.0
+     ],
+     "x_reads": [
+      5.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      4.0,
+      0.0
+     ],
+     "search": [
+      2.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      11.0,
+      0.0
+     ],
+     "db_selects": [
+      55.0,
+      0.0
+     ],
+     "db_writes": [
+      16.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 1233,
+     "wall_p95": 1305,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 117.6,
+      "decide": 4.2,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 301.8,
+      "graph_memory": 0.0,
+      "guard": 17.0,
+      "learn": 141.6,
+      "observe": 521.2,
+      "performance": 0.0,
+      "plan": 35.2,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.8,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.6
+     },
+     "route": "normal",
+     "results": [
+      [
+       "quote_post",
+       "succeeded",
+       ""
+      ],
+      [
+       "follow_user",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ],
+      [
+       "bookmark_post",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    },
+    "warm": {
+     "wall_ms": [
+      836.6,
+      31.8
+     ],
+     "modeled_ms": [
+      55100.0,
+      0.0
+     ],
+     "cpu_ms": [
+      259.0,
+      27.2
+     ],
+     "peak_kb": [
+      29361.4,
+      31.2
+     ],
+     "llm_calls": [
+      5.0,
+      0.0
+     ],
+     "tokens_in": [
+      2125.0,
+      0.0
+     ],
+     "tokens_out": [
+      600.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      1.0,
+      0.0
+     ],
+     "search": [
+      0.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      4.0,
+      0.0
+     ],
+     "db_selects": [
+      38.0,
+      0.0
+     ],
+     "db_writes": [
+      15.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 822,
+     "wall_p95": 878,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 176.0,
+      "decide": 1.2,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 89.0,
+      "graph_memory": 0.0,
+      "guard": 8.2,
+      "learn": 92.0,
+      "observe": 336.8,
+      "performance": 0.0,
+      "plan": 38.4,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 0.8
+     },
+     "route": "normal",
+     "results": [
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    }
+   }
+  },
+  "scheduled_quiet": {
+   "legacy": {
+    "cold": {
+     "wall_ms": [
+      518.8,
+      67.5
+     ],
+     "modeled_ms": [
+      23100.0,
+      0.0
+     ],
+     "cpu_ms": [
+      183.8,
+      26.9
+     ],
+     "peak_kb": [
+      29364.8,
+      28.4
+     ],
+     "llm_calls": [
+      3.0,
+      0.0
+     ],
+     "tokens_in": [
+      1469.0,
+      0.0
+     ],
+     "tokens_out": [
+      360.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      0.0,
+      0.0
+     ],
+     "search": [
+      0.0,
+      0.0
+     ],
+     "content": [
+      0.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      0.0,
+      0.0
+     ],
+     "db_selects": [
+      25.0,
+      0.0
+     ],
+     "db_writes": [
+      3.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 544,
+     "wall_p95": 591,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 46.0,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 0.2,
+      "graph_memory": 0.0,
+      "guard": 0.0,
+      "learn": 52.8,
+      "observe": 286.2,
+      "performance": 0.0,
+      "plan": 31.4,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.2
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "wait",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    },
+    "warm": {
+     "wall_ms": [
+      537.6,
+      59.1
+     ],
+     "modeled_ms": [
+      23100.0,
+      0.0
+     ],
+     "cpu_ms": [
+      208.8,
+      21.3
+     ],
+     "peak_kb": [
+      29365.6,
+      34.6
+     ],
+     "llm_calls": [
+      3.0,
+      0.0
+     ],
+     "tokens_in": [
+      1469.0,
+      0.0
+     ],
+     "tokens_out": [
+      360.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      0.0,
+      0.0
+     ],
+     "search": [
+      0.0,
+      0.0
+     ],
+     "content": [
+      0.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      0.0,
+      0.0
+     ],
+     "db_selects": [
+      25.0,
+      0.0
+     ],
+     "db_writes": [
+      3.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 552,
+     "wall_p95": 598,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 43.2,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.2,
+      "execute": 0.0,
+      "graph_memory": 0.0,
+      "guard": 0.0,
+      "learn": 50.6,
+      "observe": 280.4,
+      "performance": 0.0,
+      "plan": 36.4,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 2.6
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "wait",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    }
+   },
+   "v2": {
+    "cold": {
+     "wall_ms": [
+      496.4,
+      20.2
+     ],
+     "modeled_ms": [
+      14400.0,
+      0.0
+     ],
+     "cpu_ms": [
+      190.0,
+      45.7
+     ],
+     "peak_kb": [
+      29445.6,
+      17.0
+     ],
+     "llm_calls": [
+      0.0,
+      0.0
+     ],
+     "tokens_in": [
+      0.0,
+      0.0
+     ],
+     "tokens_out": [
+      0.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      0.0,
+      0.0
+     ],
+     "search": [
+      0.0,
+      0.0
+     ],
+     "content": [
+      0.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      1.0,
+      0.0
+     ],
+     "memory_writes": [
+      0.0,
+      0.0
+     ],
+     "db_selects": [
+      22.0,
+      0.0
+     ],
+     "db_writes": [
+      3.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 492,
+     "wall_p95": 532,
+     "phase_ms": {
+      "analyze": 0.0,
+      "decide": 0.0,
+      "evaluate": 0.0,
+      "execute": 0.0,
+      "guard": 0.0,
+      "learn": 57.8,
+      "observe": 299.8,
+      "performance": 0.0,
+      "plan": 34.2,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "support": 0.0
+     },
+     "route": "fast",
+     "results": [
+      [
+       "wait",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [
+      "critique",
+      "emotion",
+      "graph_memory",
+      "strategy",
+      "think",
+      "topic_intel"
+     ],
+     "phase_errors": [],
+     "mcp_cache": []
+    },
+    "warm": {
+     "wall_ms": [
+      499.2,
+      64.9
+     ],
+     "modeled_ms": [
+      14400.0,
+      0.0
+     ],
+     "cpu_ms": [
+      196.6,
+      12.8
+     ],
+     "peak_kb": [
+      29468.4,
+      18.1
+     ],
+     "llm_calls": [
+      0.0,
+      0.0
+     ],
+     "tokens_in": [
+      0.0,
+      0.0
+     ],
+     "tokens_out": [
+      0.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      0.0,
+      0.0
+     ],
+     "search": [
+      0.0,
+      0.0
+     ],
+     "content": [
+      0.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      1.0,
+      0.0
+     ],
+     "memory_writes": [
+      0.0,
+      0.0
+     ],
+     "db_selects": [
+      22.0,
+      0.0
+     ],
+     "db_writes": [
+      3.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 487,
+     "wall_p95": 616,
+     "phase_ms": {
+      "analyze": 0.0,
+      "decide": 0.0,
+      "evaluate": 0.0,
+      "execute": 0.0,
+      "guard": 0.0,
+      "learn": 61.8,
+      "observe": 307.0,
+      "performance": 0.0,
+      "plan": 31.0,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "support": 0.0
+     },
+     "route": "fast",
+     "results": [
+      [
+       "wait",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [
+      "critique",
+      "emotion",
+      "graph_memory",
+      "strategy",
+      "think",
+      "topic_intel"
+     ],
+     "phase_errors": [],
+     "mcp_cache": []
+    }
+   }
+  },
+  "directed_link": {
+   "legacy": {
+    "cold": {
+     "wall_ms": [
+      1126.4,
+      122.4
+     ],
+     "modeled_ms": [
+      141400.0,
+      0.0
+     ],
+     "cpu_ms": [
+      334.0,
+      37.9
+     ],
+     "peak_kb": [
+      29519.6,
+      16.7
+     ],
+     "llm_calls": [
+      7.0,
+      0.0
+     ],
+     "tokens_in": [
+      2597.0,
+      0.0
+     ],
+     "tokens_out": [
+      840.0,
+      0.0
+     ],
+     "x_reads": [
+      5.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      3.0,
+      0.0
+     ],
+     "search": [
+      2.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      10.0,
+      0.0
+     ],
+     "db_selects": [
+      53.0,
+      0.0
+     ],
+     "db_writes": [
+      14.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 1109,
+     "wall_p95": 1349,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 125.4,
+      "decide": 1.4,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 195.4,
+      "graph_memory": 0.0,
+      "guard": 17.6,
+      "learn": 127.0,
+      "observe": 511.2,
+      "performance": 0.0,
+      "plan": 44.4,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.6
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "quote_post",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ],
+      [
+       "follow_user",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "skipped",
+       "لم يعد الإجراء مسموحاً وفق الحدود أو الميزانية الحالية"
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": [
+      "miss"
+     ]
+    },
+    "warm": {
+     "wall_ms": [
+      880.8,
+      68.1
+     ],
+     "modeled_ms": [
+      90300.0,
+      0.0
+     ],
+     "cpu_ms": [
+      281.0,
+      35.6
+     ],
+     "peak_kb": [
+      29560.2,
+      13.2
+     ],
+     "llm_calls": [
+      6.0,
+      0.0
+     ],
+     "tokens_in": [
+      3380.0,
+      0.0
+     ],
+     "tokens_out": [
+      720.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      3.0,
+      0.0
+     ],
+     "search": [
+      1.0,
+      0.0
+     ],
+     "content": [
+      3.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      7.0,
+      0.0
+     ],
+     "db_selects": [
+      44.0,
+      0.0
+     ],
+     "db_writes": [
+      18.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 884,
+     "wall_p95": 988,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 149.8,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 194.4,
+      "graph_memory": 0.0,
+      "guard": 15.8,
+      "learn": 88.0,
+      "observe": 289.2,
+      "performance": 0.0,
+      "plan": 30.8,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.8,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.4
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ],
+      [
+       "quote_post",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "skipped",
+       "لم يعد الإجراء مسموحاً وفق الحدود أو الميزانية الحالية"
+      ],
+      [
+       "follow_user",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    }
+   },
+   "v2": {
+    "cold": {
+     "wall_ms": [
+      1054.6,
+      69.1
+     ],
+     "modeled_ms": [
+      152700.0,
+      0.0
+     ],
+     "cpu_ms": [
+      321.6,
+      51.0
+     ],
+     "peak_kb": [
+      29563.2,
+      18.3
+     ],
+     "llm_calls": [
+      6.0,
+      0.0
+     ],
+     "tokens_in": [
+      1794.0,
+      0.0
+     ],
+     "tokens_out": [
+      720.0,
+      0.0
+     ],
+     "x_reads": [
+      5.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      4.0,
+      0.0
+     ],
+     "search": [
+      2.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      11.0,
+      0.0
+     ],
+     "db_selects": [
+      55.0,
+      0.0
+     ],
+     "db_writes": [
+      16.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 1052,
+     "wall_p95": 1135,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 109.6,
+      "decide": 0.4,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 250.0,
+      "graph_memory": 0.0,
+      "guard": 26.8,
+      "learn": 124.6,
+      "observe": 418.0,
+      "performance": 0.0,
+      "plan": 30.0,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.4
+     },
+     "route": "deep",
+     "results": [
+      [
+       "quote_post",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ],
+      [
+       "follow_user",
+       "succeeded",
+       ""
+      ],
+      [
+       "bookmark_post",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": [
+      "miss"
+     ]
+    },
+    "warm": {
+     "wall_ms": [
+      653.4,
+      56.8
+     ],
+     "modeled_ms": [
+      47600.0,
+      0.0
+     ],
+     "cpu_ms": [
+      184.0,
+      23.1
+     ],
+     "peak_kb": [
+      29593.4,
+      22.6
+     ],
+     "llm_calls": [
+      2.0,
+      0.0
+     ],
+     "tokens_in": [
+      590.0,
+      0.0
+     ],
+     "tokens_out": [
+      240.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      1.0,
+      0.0
+     ],
+     "search": [
+      0.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      4.0,
+      0.0
+     ],
+     "db_selects": [
+      38.0,
+      0.0
+     ],
+     "db_writes": [
+      15.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 633,
+     "wall_p95": 737,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 147.0,
+      "decide": 0.8,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 48.0,
+      "graph_memory": 0.0,
+      "guard": 0.0,
+      "learn": 82.0,
+      "observe": 266.4,
+      "performance": 0.0,
+      "plan": 27.4,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.0
+     },
+     "route": "deep",
+     "results": [
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": []
+    }
+   }
+  },
+  "source_down": {
+   "legacy": {
+    "cold": {
+     "wall_ms": [
+      1086.6,
+      44.3
+     ],
+     "modeled_ms": [
+      160500.0,
+      0.0
+     ],
+     "cpu_ms": [
+      334.0,
+      54.4
+     ],
+     "peak_kb": [
+      29583.4,
+      16.3
+     ],
+     "llm_calls": [
+      9.0,
+      0.0
+     ],
+     "tokens_in": [
+      3369.0,
+      0.0
+     ],
+     "tokens_out": [
+      1080.0,
+      0.0
+     ],
+     "x_reads": [
+      5.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      4.0,
+      0.0
+     ],
+     "search": [
+      2.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      11.0,
+      0.0
+     ],
+     "db_selects": [
+      55.0,
+      0.0
+     ],
+     "db_writes": [
+      16.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 1104,
+     "wall_p95": 1135,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 105.4,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 261.4,
+      "graph_memory": 0.0,
+      "guard": 14.6,
+      "learn": 123.0,
+      "observe": 456.2,
+      "performance": 0.0,
+      "plan": 38.2,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 2.0
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "quote_post",
+       "succeeded",
+       ""
+      ],
+      [
+       "follow_user",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ],
+      [
+       "bookmark_post",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": [
+      "miss",
+      "miss"
+     ]
+    },
+    "warm": {
+     "wall_ms": [
+      736.2,
+      64.6
+     ],
+     "modeled_ms": [
+      61600.0,
+      0.0
+     ],
+     "cpu_ms": [
+      268.2,
+      24.7
+     ],
+     "peak_kb": [
+      29632.0,
+      32.0
+     ],
+     "llm_calls": [
+      7.0,
+      0.0
+     ],
+     "tokens_in": [
+      3737.0,
+      0.0
+     ],
+     "tokens_out": [
+      840.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      1.0,
+      0.0
+     ],
+     "search": [
+      1.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      4.0,
+      0.0
+     ],
+     "db_selects": [
+      38.0,
+      0.0
+     ],
+     "db_writes": [
+      15.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 744,
+     "wall_p95": 843,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 152.6,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 67.0,
+      "graph_memory": 0.0,
+      "guard": 9.8,
+      "learn": 84.6,
+      "observe": 290.0,
+      "performance": 0.0,
+      "plan": 51.0,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.2
+     },
+     "route": "legacy",
+     "results": [
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": [
+      "hit"
+     ]
+    }
+   },
+   "v2": {
+    "cold": {
+     "wall_ms": [
+      1092.6,
+      56.0
+     ],
+     "modeled_ms": [
+      158000.0,
+      0.0
+     ],
+     "cpu_ms": [
+      287.0,
+      71.5
+     ],
+     "peak_kb": [
+      29619.4,
+      24.5
+     ],
+     "llm_calls": [
+      8.0,
+      0.0
+     ],
+     "tokens_in": [
+      2586.0,
+      0.0
+     ],
+     "tokens_out": [
+      960.0,
+      0.0
+     ],
+     "x_reads": [
+      5.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      4.0,
+      0.0
+     ],
+     "search": [
+      2.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      11.0,
+      0.0
+     ],
+     "db_selects": [
+      55.0,
+      0.0
+     ],
+     "db_writes": [
+      16.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 1061,
+     "wall_p95": 1194,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 109.4,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 282.8,
+      "graph_memory": 0.0,
+      "guard": 19.2,
+      "learn": 124.0,
+      "observe": 446.6,
+      "performance": 0.0,
+      "plan": 28.4,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.0
+     },
+     "route": "normal",
+     "results": [
+      [
+       "quote_post",
+       "succeeded",
+       ""
+      ],
+      [
+       "follow_user",
+       "succeeded",
+       ""
+      ],
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ],
+      [
+       "bookmark_post",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": [
+      "miss",
+      "miss"
+     ]
+    },
+    "warm": {
+     "wall_ms": [
+      715.6,
+      22.2
+     ],
+     "modeled_ms": [
+      56600.0,
+      0.0
+     ],
+     "cpu_ms": [
+      227.6,
+      37.6
+     ],
+     "peak_kb": [
+      29641.8,
+      12.1
+     ],
+     "llm_calls": [
+      5.0,
+      0.0
+     ],
+     "tokens_in": [
+      2125.0,
+      0.0
+     ],
+     "tokens_out": [
+      600.0,
+      0.0
+     ],
+     "x_reads": [
+      0.0,
+      0.0
+     ],
+     "x_writes_simulated": [
+      1.0,
+      0.0
+     ],
+     "search": [
+      1.0,
+      0.0
+     ],
+     "content": [
+      2.0,
+      0.0
+     ],
+     "memory_reads": [
+      4.0,
+      0.0
+     ],
+     "agent_memory_reads": [
+      2.0,
+      0.0
+     ],
+     "memory_writes": [
+      4.0,
+      0.0
+     ],
+     "db_selects": [
+      38.0,
+      0.0
+     ],
+     "db_writes": [
+      15.0,
+      0.0
+     ],
+     "phase_count": [
+      18.0,
+      0.0
+     ],
+     "stage_count": [
+      18.0,
+      0.0
+     ],
+     "phase_checkpoints": [
+      18.0,
+      0.0
+     ],
+     "layout": "legacy18",
+     "wall_p50": 711,
+     "wall_p95": 754,
+     "phase_ms": {
+      "analyze": 0.0,
+      "critique": 151.0,
+      "decide": 0.0,
+      "emotion": 0.0,
+      "evaluate": 0.0,
+      "execute": 60.2,
+      "graph_memory": 0.0,
+      "guard": 10.4,
+      "learn": 79.2,
+      "observe": 291.8,
+      "performance": 0.0,
+      "plan": 30.8,
+      "prioritize": 0.0,
+      "save": 0.0,
+      "strategy": 0.0,
+      "support": 0.0,
+      "think": 0.0,
+      "topic_intel": 1.2
+     },
+     "route": "normal",
+     "results": [
+      [
+       "publish_content",
+       "succeeded",
+       ""
+      ]
+     ],
+     "phase_skips": [],
+     "phase_errors": [],
+     "mcp_cache": [
+      "hit"
+     ]
+    }
+   }
+  }
+ }
+}

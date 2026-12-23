@@ -154,11 +154,9 @@ class TmpWorkspace:
 
 
 def build_cycle(llm):
+    """نفس قائمة المراحل التي يبنيها المحرك (``pipeline.build_phases``) — لا قائمة ثانية تُصان هنا."""
     from app.aeos.cognition.cycle import CognitiveCycle
-    from app.aeos.cognition.phases import (AnalyzePhase, CritiquePhase, DecidePhase, EmotionPhase, EvaluatePhase,
-                                           ExecutePhase, GraphMemoryPhase, LearnPhase, ObservePhase, PerformancePhase,
-                                           PersonaGuardPhase, PlanPhase, PrioritizePhase, SavePhase, StrategyPhase,
-                                           SupportPhase, ThinkPhase, TopicIntelPhase)
+    from app.aeos.cognition.pipeline import build_phases
     from app.aeos.decision.engine import WeightedUtilityDecisionEngine
     from app.aeos.planner.planner import SkillBasedPlanner
     from app.aeos.skills.builtin import default_skills
@@ -168,11 +166,41 @@ def build_cycle(llm):
     for sk in default_skills():
         skills.register(sk)
     planner = SkillBasedPlanner(skills, llm)
-    return CognitiveCycle([
-        ObservePhase(), TopicIntelPhase(), PerformancePhase(), EmotionPhase(None), AnalyzePhase(), ThinkPhase(),
-        StrategyPhase(), PrioritizePhase(), PlanPhase(planner), DecidePhase(WeightedUtilityDecisionEngine()),
-        PersonaGuardPhase(), ExecutePhase(), EvaluatePhase(), LearnPhase(), CritiquePhase(), GraphMemoryPhase(None),
-        SupportPhase(), SavePhase()])
+    return CognitiveCycle(build_phases(planner, WeightedUtilityDecisionEngine(), None))
+
+
+def instrument() -> None:
+    """عدّادات العمل المتكرر: قراءات الذاكرة (الطبقات + الذاكرة طويلة المدى) واستعلامات القاعدة."""
+    from sqlalchemy import event
+
+    from app.aeos.memory import agent_memory as AM
+    from app.aeos.memory.manager import MemoryManager
+    from app.db.database import engine
+
+    def wrap(owner, name, kind):
+        orig = getattr(owner, name)
+        if getattr(orig, "_metered", False):
+            return
+
+        def f(*a, **k):
+            M.add(kind, name)
+            return orig(*a, **k)
+        f._metered = True
+        setattr(owner, name, f)
+
+    for n in ("recall", "recall_all", "remember", "store"):
+        if hasattr(MemoryManager, n):
+            wrap(MemoryManager, n, "memory_read" if n.startswith("recall") else "memory_write")
+    for n in ("employee_brief", "list_memories", "search", "recall"):
+        if hasattr(AM, n):
+            wrap(AM, n, "agent_memory_read")
+    for n in ("add", "reinforce"):
+        if hasattr(AM, n):
+            wrap(AM, n, "agent_memory_write")
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _q(conn, cursor, statement, params, context, executemany):   # noqa: ANN001
+        M.add("db_select" if statement.lstrip()[:6].upper() == "SELECT" else "db_write")
 
 
 SCENARIOS = {
@@ -223,14 +251,31 @@ def run_once(cfg, workspace, scenario, llm):
     ev = Event(EventType(scenario["etype"]), employee_id=cfg.id, payload=dict(scenario["payload"]), source="scheduler")
     ctx = ExecutionContext(config=cfg, event=ev, memory=MemoryManager(), mcp=FakeMCP(scenario.get("search_ok", True)),
                            capabilities=caps, workspace=workspace, llm=llm, cycle_id=f"rp{time.time_ns()}")
+    # كل نقطة استعادة «phase» في الإنتاج = كتابة في task_checkpoints + بثّ للواجهة: تُعدّ هنا
+    ctx.checkpoint_cb = lambda kind, data: M.add("checkpoint_" + kind)
     from app.aeos.security import gateway
 
+    import tracemalloc
+
     M.reset()
-    t0 = time.perf_counter()
+    tracemalloc.reset_peak()
+    t0, c0 = time.perf_counter(), time.process_time()
     with gateway.execution(REPLAY_USER, cfg.id, source="replay"):   # هوية المالك الوهمي في القاعدة المؤقتة
         rep = build_cycle(llm).run(ctx)
     wall = int((time.perf_counter() - t0) * 1000)
+    cpu = int((time.process_time() - c0) * 1000)
+    peak_kb = tracemalloc.get_traced_memory()[1] // 1024
     return {"route": (rep.get("route") or {}).get("route") or "legacy", "wall_ms": wall, "modeled_ms": M.modeled_ms(),
+            "cpu_ms": cpu, "peak_kb": peak_kb,
+            "memory_reads": M.counts.get("memory_read", 0), "agent_memory_reads": M.counts.get("agent_memory_read", 0),
+            "memory_writes": M.counts.get("memory_write", 0) + M.counts.get("agent_memory_write", 0),
+            "db_selects": M.counts.get("db_select", 0), "db_writes": M.counts.get("db_write", 0),
+            "phase_count": len(rep.get("phase_timings_ms") or {}) + len(rep.get("phase_skips") or {}),
+            "stage_count": len(rep.get("stages") or rep.get("phase_timings_ms") or {})
+            + (0 if rep.get("stages") else len(rep.get("phase_skips") or {})),
+            "phase_checkpoints": M.counts.get("checkpoint_phase", 0),
+            "layout": rep.get("phase_layout") or "legacy18",
+            "phase_timings_ms": rep.get("phase_timings_ms") or {},
             "llm_calls": M.counts.get("llm", 0), "tokens_in": M.tokens_in, "tokens_out": M.tokens_out,
             "x_reads": M.counts.get("x_read", 0), "x_writes_simulated": len(M.writes),
             "search": M.counts.get("search", 0), "content": M.counts.get("content", 0),
@@ -267,6 +312,10 @@ def main() -> int:
 
     gateway.current.reset(token)
     llm = CountingLLM()
+    import tracemalloc
+
+    instrument()
+    tracemalloc.start()
     out = {"note": "محاكاة معزولة: نموذج وموصلات وهمية، الكتابة على X محاكاة. الزمن النموذجي = نداءات × كلفة ثابتة.",
            "cost_ms": COST_MS, "repeat": a.repeat, "scenarios": {}}
     for name, sc in SCENARIOS.items():
@@ -285,16 +334,28 @@ def main() -> int:
             for temp, rs in runs.items():
                 summ[temp] = {k: (round(statistics.fmean(r[k] for r in rs), 1),
                                   round(statistics.pstdev(r[k] for r in rs), 1))
-                              for k in ("wall_ms", "modeled_ms", "llm_calls", "tokens_in", "tokens_out", "x_reads",
-                                        "x_writes_simulated", "search", "content")}
+                              for k in ("wall_ms", "modeled_ms", "cpu_ms", "peak_kb", "llm_calls", "tokens_in",
+                                        "tokens_out", "x_reads", "x_writes_simulated", "search", "content",
+                                        "memory_reads", "agent_memory_reads", "memory_writes", "db_selects",
+                                        "db_writes", "phase_count", "stage_count", "phase_checkpoints")}
+                summ[temp]["layout"] = rs[-1]["layout"]
+                walls = sorted(r["wall_ms"] for r in rs)
+                summ[temp]["wall_p50"] = walls[len(walls) // 2]
+                summ[temp]["wall_p95"] = walls[min(len(walls) - 1, int(round(0.95 * (len(walls) - 1))))]
+                names = {n for r in rs for n in r["phase_timings_ms"]}
+                summ[temp]["phase_ms"] = {n: round(statistics.fmean(r["phase_timings_ms"].get(n, 0) for r in rs), 1)
+                                          for n in sorted(names)}
                 summ[temp]["route"] = rs[-1]["route"]
                 summ[temp]["results"] = rs[-1]["results"]
                 summ[temp]["phase_skips"] = rs[-1]["phase_skips"]
                 summ[temp]["phase_errors"] = rs[-1]["phase_errors"]
                 summ[temp]["mcp_cache"] = rs[-1]["mcp_cache"]
             out["scenarios"][name][prof] = summ
-            print(name, prof, json.dumps({t: {k: summ[t][k] for k in ("route", "modeled_ms", "llm_calls", "x_reads",
-                                                                      "x_writes_simulated")} for t in summ},
+            print(name, prof, json.dumps({t: {k: summ[t][k] for k in ("route", "wall_p50", "llm_calls", "x_reads",
+                                                                      "x_writes_simulated", "memory_reads",
+                                                                      "agent_memory_reads", "db_selects",
+                                                                      "stage_count", "phase_checkpoints")}
+                                              for t in summ},
                                          ensure_ascii=False))
     p = Path(a.out)
     p.parent.mkdir(parents=True, exist_ok=True)

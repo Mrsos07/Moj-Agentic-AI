@@ -294,6 +294,34 @@
   - `status` and `test` are allowed (`chat.*`, read-only).
   - `replace` only gives instructions to upload from the card. Cookies are never pasted in chat.
 
+## AEOS runs 12 real stages, not 18 phases shown as 12 groups (2026-12-21) — `docs/AEOS_PHASES.md`
+- The engine registers 12 `Stage` objects (`cognition/stages.py`, built ONLY by `pipeline.build_phases`, which
+  bootstrap AND `scripts/cycle_replay.py` both use).
+  - Each stage runs internal steps that keep the old phase names. Skip rules (`FAST_SKIP`,
+    `OPTIONAL_UNDER_PRESSURE`, guard-without-decisions, stop → only `save`), per-step timing, `phase_skips` and
+    per-step error isolation are unchanged.
+  - The budget is checked before EVERY step.
+  - The checkpoint, `PHASE_COMPLETED` and `phase_groups_ms` are per stage: 12 checkpoints per cycle, not 18.
+- The order comes from `stages.STEP_DEPENDS`, which `verify_aeos_stages` section 1 asserts.
+  - analyze (event only) merges with observe.
+  - prioritize and strategy now run BEFORE think: think/`planning_prompt` read `prioritized_goals`, `content_plan`
+    and `strategy_block`, which the old order produced after think.
+  - Measured side effect: the legacy-profile think prompt is ~60 tokens longer.
+  - support moved before critique/graph_memory: nothing reads `help_request` inside the cycle.
+- Measured repeated work removed:
+  - `system_skills.list_skills` was called ~29×/cycle and re-parsed every SKILL.md + rglob'd every skill dir each
+    time (77% of simulated cycle time). It is now cached by per-file mtime/size and a 5 s TTL
+    (`SYSTEM_SKILLS_CACHE_SECONDS`); `_save_state` clears it.
+  - `cycle_outcome` is one pass for evaluate/learn/support.
+- Replay (`docs/acceptance/aeos_phase_merge/comparison.md`, 5 reps, same inputs): wall p50 −66…−80%, CPU −76…−91%,
+  identical results and LLM calls.
+  - The time gain comes from the catalog cache, not the merge: `unified_nocache` ≈ before, `legacy18_cache` ≈
+    after. The merge's own gain is 18 → 12 checkpoint DB writes and pushes per cycle.
+  - This is simulation only: it says nothing about network time or content quality.
+- Rollback: `AEOS_PHASE_LAYOUT=legacy18` (the same step objects, flat).
+  - Old checkpoints keep their names: both old and new labels are in `task_checkpoints.PHASE_LABELS`, and resume
+    keys on recorded actions, not phase names.
+
 ## Tools and learning handled correctly (2026-12-21, measured on prod cycles)
 - Observation in prod was fine: 10 trends, 10 news, 10 timeline, 12 top posts per cycle.
   - The emaad session was expired (x_session paused it).

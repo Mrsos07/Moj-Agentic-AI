@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 from ..core.events import Event, EventType
 from ..runtime.budget import BudgetExceeded, Cancelled
 from .phases import ICognitivePhase
+from .stages import Stage
 
 if TYPE_CHECKING:
     from .context import ExecutionContext
@@ -25,8 +26,7 @@ logger = logging.getLogger("aeos.cognition.cycle")
 OPTIONAL_UNDER_PRESSURE = frozenset({"emotion", "critique", "graph_memory"})
 
 
-#: المراحل الأصلية الـ18 ← 12 مجموعة تشغيلية (للتقارير والتنسيق؛ أسماء المراحل وتوقيتها وأسباب
-#: تخطيها ونقاط الاستعادة تبقى على مستوى المرحلة الفرعية كما هي، فلا يتأثر أي مستهلك قائم)
+#: تجميع تقريري لمسار التراجع ``legacy18`` فقط (المسار الافتراضي يسجّل 12 مرحلة فعلية — stages.py)
 PHASE_GROUPS = {
     "observe": "01_event_observe", "analyze": "01_event_observe", "topic_intel": "02_topic_intel",
     "performance": "03_performance", "emotion": "04_behavioral_context", "prioritize": "05_strategy_priorities",
@@ -107,8 +107,16 @@ class CognitiveCycle:
             except Exception:  # noqa: BLE001 - تعذّر الاختيار ⇒ المسار الكامل لا السريع
                 logger.exception("route selection failed for %s", eid)
                 context.scratch["route"] = {"route": "normal", "reason": "تعذّر اختيار المسار"}
-        for phase in _ordered(self._phases, v2):
-            # نقطة فحص تعاونية بين المراحل: إلغاء/فقدان عقد/مهلة ⇒ تتوقف المراحل الباقية (عدا الحفظ)
+        from app.core import observability as OBS
+
+        stage_timings: Dict[str, int] = {}
+        stage_steps: Dict[str, List[str]] = {}
+        unified = any(isinstance(p, Stage) for p in self._phases)
+        units = self._phases if unified else _ordered(self._phases, v2)
+
+        def check_budget() -> None:
+            # نقطة فحص تعاونية قبل كل خطوة: إلغاء/فقدان عقد/مهلة ⇒ تتوقف الخطوات الباقية (عدا الحفظ)
+            nonlocal stop_reason
             if budget is not None and not stop_reason:
                 try:
                     budget.check()
@@ -116,6 +124,10 @@ class CognitiveCycle:
                     stop_reason = f"cancelled: {exc}"
                 except BudgetExceeded as exc:
                     stop_reason = f"{exc.limit}: {exc}"
+
+        def run_step(phase) -> None:
+            """خطوة واحدة (= مرحلة قديمة): التخطي والتوقيت وعزل الخطأ على مستوى الخطوة كما كانت."""
+            check_budget()
             skip = (f"توقفت الدورة ({stop_reason})" if stop_reason and not getattr(phase, "always_run", False)
                     else skip_reason(phase, context, budget))
             if skip:
@@ -126,18 +138,14 @@ class CognitiveCycle:
                         phase.prepare(context)
                     except Exception:  # noqa: BLE001
                         logger.exception("phase '%s' prepare failed", phase.name)
-                if callable(checkpoint):
-                    checkpoint("phase", name=phase.name, total=len(self._phases))
-                continue
+                return
             before = set(context.scratch)
             p_start = time.time()
             outcome = "ok"
-            from app.core import observability as OBS
-
             try:
                 with OBS.span(f"phase.{phase.name}", phase=phase.name):
                     phase.run(context)
-            except Exception:  # noqa: BLE001 - one phase must not kill the cycle
+            except Exception:  # noqa: BLE001 - one step must not kill the cycle (ولا بقية خطوات مرحلتها)
                 outcome = "error"
                 logger.exception("phase '%s' failed for employee %s", phase.name, eid)
                 context.scratch.setdefault("phase_errors", []).append(phase.name)
@@ -147,11 +155,25 @@ class CognitiveCycle:
                 written = sorted(set(context.scratch) - before)
                 if written:
                     phase_outputs[phase.name] = written
-                if callable(checkpoint):
-                    checkpoint("phase", name=phase.name, total=len(self._phases))
-                if self._bus:
-                    self._bus.publish(Event(EventType.PHASE_COMPLETED, employee_id=eid,
-                                            payload={"phase": phase.name}))
+
+        for unit in units:
+            steps = unit.steps if isinstance(unit, Stage) else (unit,)
+            s_start = time.time()
+            if isinstance(unit, Stage) and not stop_reason:
+                try:
+                    unit.begin(context)
+                except Exception:  # noqa: BLE001 - العمل المشترك تحسين: كل خطوة تحسبه بنفسها إن تعذّر
+                    logger.exception("stage '%s' begin failed", unit.name)
+            for step in steps:
+                run_step(step)
+            # حدود المرحلة الموحّدة: نقطة استعادة واحدة وحدث اكتمال واحد وتوقيت واحد (كانت لكل مرحلة من 18)
+            stage_timings[unit.name] = int((time.time() - s_start) * 1000)
+            stage_steps[unit.name] = [getattr(s, "name", "") for s in steps]
+            if callable(checkpoint):
+                checkpoint("phase", name=unit.name, total=len(units))
+            if self._bus:
+                self._bus.publish(Event(EventType.PHASE_COMPLETED, employee_id=eid,
+                                        payload={"phase": unit.name, "steps": stage_steps[unit.name]}))
 
         duration_ms = int((time.time() - started) * 1000)
         report = {
@@ -187,8 +209,12 @@ class CognitiveCycle:
             "images": context.scratch.get("image_log") or [],
             "tool_calls": context.scratch.get("tool_use") or [],
             "available_tools": sorted({f"{t['label']}.{t['tool']}" for t in context.scratch.get("available_tools") or []}),
+            # الخطوات الداخلية بأسمائها (المراحل القديمة) — توافق مع كل مستهلك قائم
             "phase_timings_ms": phase_timings,
-            "phase_groups_ms": group_timings(phase_timings),
+            # المراحل التشغيلية: الموحّدة فعلاً (زمن المرحلة كاملاً) أو تجميع المسطّح القديم للتقرير
+            "phase_groups_ms": stage_timings if unified else group_timings(phase_timings),
+            "phase_layout": "unified" if unified else "legacy18",
+            "stages": stage_steps,
             "profile": "v2" if v2 else "legacy",
             "route": context.scratch.get("route"),
             "tool_call_log": context.scratch.get("tool_call_log") or [],

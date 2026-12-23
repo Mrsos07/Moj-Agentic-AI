@@ -44,6 +44,23 @@ def is_audit_unavailable(reason) -> bool:
     return str(reason or "").startswith(AUDIT_UNAVAILABLE)
 
 
+def cycle_outcome(context: "ExecutionContext", refresh: bool = False) -> Dict[str, Any]:
+    """ملخص نتائج التنفيذ مرة واحدة للمرحلة الموحّدة (التقييم والتعلّم والدعم) بدل فرزها في كل خطوة.
+    يُعاد حسابه إن تغيّرت قائمة النتائج (المسار المسطّح القديم يستدعيه بلا ``begin``)."""
+    results = context.scratch.get("execution_results", []) or []
+    memo = context.scratch.get("_cycle_outcome")
+    if not refresh and memo and memo["_src"] is results and memo["_n"] == len(results):
+        return memo
+    done = [r for r in results if r.get("status") != "skipped"]
+    successes = sum(1 for r in results if r.get("success"))
+    skipped = len(results) - len(done)
+    memo = {"_src": results, "_n": len(results), "results": results, "done": done,
+            "successes": successes, "skipped": skipped, "failures": len(results) - successes - skipped,
+            "failed": [r for r in done if not r.get("success")]}
+    context.scratch["_cycle_outcome"] = memo
+    return memo
+
+
 class ICognitivePhase(abc.ABC):
     name: str
 
@@ -644,7 +661,7 @@ class AnalyzePhase(ICognitivePhase):
     name = "analyze"
 
     def run(self, context: "ExecutionContext") -> None:
-        obs = context.scratch.get("observations", {})
+        # الحدث وحده (لا مواد الرصد) — لذا اندمج مع الرصد في المرحلة الأولى (stages.py)
         event = context.event
         analysis: Dict[str, Any] = {
             "requires_response": event.type.value in ("mention", "reply", "notification"),
@@ -1403,10 +1420,8 @@ class EvaluatePhase(ICognitivePhase):
     name = "evaluate"
 
     def run(self, context: "ExecutionContext") -> None:
-        results = context.scratch.get("execution_results", [])
-        successes = sum(1 for r in results if r.get("success"))
-        skipped = sum(1 for r in results if r.get("status") == "skipped")
-        failures = len(results) - successes - skipped
+        out = cycle_outcome(context)
+        results, successes, skipped, failures = out["results"], out["successes"], out["skipped"], out["failures"]
         from ..employee import goal_progress
 
         # تقدّم الأهداف من القياس الفعلي فقط: نجاح التنفيذ يُسجَّل «بانتظار القياس» لا تقدّماً
@@ -1433,8 +1448,7 @@ class LearnPhase(ICognitivePhase):
     def run(self, context: "ExecutionContext") -> None:
         from . import learning
 
-        evaluation = context.scratch.get("evaluation", {})
-        results = context.scratch.get("execution_results", [])
+        results = cycle_outcome(context)["results"]
         # التجربة أولاً: كل ذراع (فعل × مهارة) قُبل/فشل/رُفض يُحدّث سياسة القرار للدورة التالية
         try:
             exp = learning.record_cycle(context)
@@ -1567,8 +1581,8 @@ class SupportPhase(ICognitivePhase):
 
     def run(self, context: "ExecutionContext") -> None:
         obs = context.scratch.get("observations", {}) or {}
-        results = [r for r in context.scratch.get("execution_results", []) or []
-                   if r.get("status") != "skipped"]
+        outcome = cycle_outcome(context)
+        results = outcome["done"]
         rs = context.config.runtime_state
         flags = rs.flags
 
@@ -1589,7 +1603,7 @@ class SupportPhase(ICognitivePhase):
 
         # 2) every executed action failed this cycle
         if results:
-            failed = [r for r in results if not r.get("success")]
+            failed = outcome["failed"]
             if failed and len(failed) == len(results):
                 sample = "؛ ".join(
                     f"{r.get('capability')}: {str(r.get('error') or '')[:80]}"

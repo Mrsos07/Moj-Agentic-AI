@@ -17,12 +17,7 @@ from typing import Any, Dict, Optional
 from .capabilities.handlers import default_capabilities
 from .capabilities.registry import CapabilityRegistry
 from .cognition.cycle import CognitiveCycle
-from .cognition.phases import (
-    AnalyzePhase, CritiquePhase, DecidePhase, EmotionPhase, EvaluatePhase,
-    ExecutePhase, GraphMemoryPhase, LearnPhase, ObservePhase, PerformancePhase,
-    PersonaGuardPhase, PlanPhase, PrioritizePhase, SavePhase, StrategyPhase,
-    SupportPhase, ThinkPhase, TopicIntelPhase,
-)
+from .cognition.pipeline import build_phases
 from .core.container import Container
 from .core.events import Event, EventType, InMemoryEventBus
 from .core.interfaces import IEmployeeRepository, IJobQueue, IRuntimeManager
@@ -187,16 +182,7 @@ class AEOSPlatform:
 
         # --- cognitive cycle factory (fresh instance per runtime) ---
         def cycle_factory() -> CognitiveCycle:
-            phases = [
-                ObservePhase(), TopicIntelPhase(), PerformancePhase(),
-                EmotionPhase(graph_memory),
-                AnalyzePhase(), ThinkPhase(), StrategyPhase(), PrioritizePhase(),
-                PlanPhase(planner), DecidePhase(decision_engine),
-                PersonaGuardPhase(), ExecutePhase(),
-                EvaluatePhase(), LearnPhase(), CritiquePhase(),
-                GraphMemoryPhase(graph_memory), SupportPhase(), SavePhase(),
-            ]
-            return CognitiveCycle(phases, event_bus=bus)
+            return CognitiveCycle(build_phases(planner, decision_engine, graph_memory), event_bus=bus)
 
         # --- runtime manager ---
         runtime: IRuntimeManager = RuntimeManager(
