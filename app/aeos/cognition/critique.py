@@ -102,6 +102,38 @@ def _engagement_trend(config) -> Dict[str, Any]:
             "previous_avg": round(o_avg, 1)}
 
 
+def _engagement_eval(context: "ExecutionContext") -> Dict[str, Any]:
+    ev = (context.scratch.get("evaluation") or {}).get("engagement")
+    if ev:
+        return ev
+    try:
+        from ..employee import engagement_eval
+
+        return engagement_eval.evaluate(context.config)
+    except Exception:  # noqa: BLE001
+        logger.debug("engagement evaluation unavailable", exc_info=True)
+        return {"score": None}
+
+
+def finalize_score(critique: Dict[str, Any], findings: Dict[str, Any]) -> Dict[str, Any]:
+    """درجة الدورة = الأداء الحقيقي متى قيس (قرار المالك 2026-12-21)؛ جودة الكتابة تبقى درجة ثانوية منفصلة.
+    بلا قياس بعد تبقى درجة الجودة وحدها ويُذكر أنها ليست أداءً حقيقياً."""
+    ev = findings.get("engagement_eval") or {}
+    critique["quality_score"] = critique.get("score")
+    critique["engagement"] = {k: ev.get(k) for k in ("score", "label", "totals", "vs_baseline",
+                                                     "engagement_rate", "posts", "basis", "best_post")}
+    if ev.get("score") is not None:
+        critique["score"] = ev["score"]
+        critique["score_basis"] = "engagement"
+        if ev["score"] >= 8.5:
+            best = ev.get("best_post") or {}
+            critique.setdefault("strengths", []).insert(0, "تفاعل ممتاز من الجمهور"
+                                                        + (f" — الأنجح بصيغة «{best.get('format')}»" if best.get("format") else ""))
+    else:
+        critique["score_basis"] = "quality"
+    return critique
+
+
 def deterministic_findings(context: "ExecutionContext") -> Dict[str, Any]:
     """أرقام الدورة الحقيقية — أساس أي حكم على الجودة (تعمل بلا LLM)."""
     results = context.scratch.get("execution_results", []) or []
@@ -180,6 +212,8 @@ def deterministic_findings(context: "ExecutionContext") -> Dict[str, Any]:
         "emotion_applied": bool(context.scratch.get("emotion_state")),
         "graph_facts_used": len(context.scratch.get("graph_facts") or []),
         "engagement_trend": _engagement_trend(context.config),
+        # الأداء الحقيقي (التفاعل) — يحسبه التقييم في المرحلة نفسها؛ يُعاد حسابه إن لم يسبق
+        "engagement_eval": _engagement_eval(context),
     }
     findings["idle_reason"] = _idle_reason(context, findings) if findings["idle"] else ""
     findings["issues"] = _rule_based_issues(findings)
@@ -284,8 +318,20 @@ def _rule_based_issues(f: Dict[str, Any]) -> List[Dict[str, str]]:
              f"خطة الدورة كانت «{f['plan_format']}» ولم تُنفّذ بصيغتها",
              "التزم بصيغة المحتوى المحدّدة في خطة الدورة (ثريد يعني عدة تغريدات "
              "مترابطة، لا تغريدة واحدة).")
+    ev = f.get("engagement_eval") or {}
+    low = ev.get("score") is not None and ev["score"] < 5
+    if low:
+        best = ev.get("best_post") or {}
+        what = "، ".join(x for x in (f"صيغة «{best['format']}»" if best.get("format") else "",
+                                     f"محور «{best['pillar']}»" if best.get("pillar") else "") if x)
+        basis = (f"{ev['vs_baseline']}× من معدّل حسابك" if ev.get("basis") == "vs_baseline"
+                 else f"معدل تفاعل {ev.get('engagement_rate', 0) * 100:.1f}%")
+        _add("low_engagement",
+             f"تفاعل الجمهور ضعيف ({ev['score']}/10، {basis})",
+             "التفاعل الحقيقي هو مقياس نجاحك: كرّر ما لقي تفاعلاً فعلاً"
+             + (f" ({what})" if what else "") + " بخطّاف أقوى وفكرة أكثر تحديداً، واترك ما لم يتفاعل معه أحد.")
     trend = f["engagement_trend"]
-    if trend.get("direction") == "down":
+    if trend.get("direction") == "down" and not low:
         _add("engagement_down",
              f"تفاعلك هابط ({trend['previous_avg']} ← {trend['recent_avg']})",
              "غيّر الصيغة أو المحور: ما تفعله الآن يفقد التفاعل. ابدأ بخطّاف "
@@ -355,7 +401,7 @@ def build_critique(context: "ExecutionContext") -> Dict[str, Any]:
         )
         if gate:
             critique["llm_skipped"] = gate
-        return critique
+        return finalize_score(critique, findings)
 
     facts_lines = [
         f"- إجراءات: {findings['actions']} (نجح {findings['successes']}، فشل {findings['failures']})",
@@ -369,6 +415,7 @@ def build_critique(context: "ExecutionContext") -> Dict[str, Any]:
         f"- خطة الدورة: {findings['plan_pillar']} / {findings['plan_format']} "
         f"(نُفّذت: {'نعم' if findings['plan_followed'] else 'لا'})",
         f"- اتجاه التفاعل: {findings['engagement_trend']}",
+        "- الأداء الحقيقي (مقياس النجاح الأساسي — تفاعل الجمهور): " + _engagement_line(findings),
     ]
     if findings["guard_reasons"]:
         facts_lines.append("- أسباب رفض الحارس: " + " | ".join(findings["guard_reasons"]))
@@ -428,7 +475,9 @@ def build_critique(context: "ExecutionContext") -> Dict[str, Any]:
             "- خمسة توجيهات كحد أقصى، كل واحد أقل من 160 حرفاً.\n"
             "- ممنوع أن يخالف أي توجيه تعليمات المستخدم الثابتة أو محظورات "
             "الشخصية أو نطاق التخصص.\n"
-            "- إن كان الأداء جيداً فقل ذلك بوضوح ولا تخترع مشكلات."
+            "- إن كان الأداء جيداً فقل ذلك بوضوح ولا تخترع مشكلات.\n"
+            "- مقياس النجاح الأساسي هو التفاعل الحقيقي للجمهور (انطباعات، إعجابات، إعادات نشر، ردود): ابنِ "
+            "توجيهاتك على ما لقي تفاعلاً فعلاً، لا على ذوقك في الكتابة وحده."
         ),
         temperature=0.25,
     ) or {}
@@ -441,7 +490,13 @@ def build_critique(context: "ExecutionContext") -> Dict[str, Any]:
         # فلا يُبنى عليها منحنى تعلّم. الدرجة النهائية مزيج ثابت تهيمن عليه الأرقام.
         critique["llm_score"], critique["rule_score"] = critique["score"], rule_score
         critique["score"] = round(0.6 * rule_score + 0.4 * critique["llm_score"], 1)
-    return critique
+    return finalize_score(critique, findings)
+
+
+def _engagement_line(findings: Dict[str, Any]) -> str:
+    from ..employee.engagement_eval import summary_line
+
+    return summary_line(findings.get("engagement_eval") or {})
 
 
 def _clean_llm_critique(data: Dict[str, Any], base: Dict[str, Any]) -> Dict[str, Any]:

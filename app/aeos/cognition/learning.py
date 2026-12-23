@@ -133,24 +133,36 @@ def record_cycle(context: "ExecutionContext") -> Dict[str, Any]:
 
 
 # ─────────────────────────── policy ───────────────────────────
-def _engagement_bonus(config, arm: str) -> Tuple[float, int]:
-    """عائد متأخر: متوسط تفاعل منشورات هذا الذراع المقيسة ÷ متوسط كل المنشورات − 1."""
-    from ..employee import strategy
+#: وزن التفاعل الحقيقي في قيمة الذراع متى قيس (قرار المالك 2026-12-21: النجاح = تفاعل الجمهور، لا «نُفِّذ الفعل»).
+#: كان 0.25 فقط فوق نسبة التنفيذ، فذراع ينجح تنفيذه ولا يتفاعل معه أحد يبقى «ناجحاً».
+ENGAGEMENT_WEIGHT = 0.65
 
-    posts = [p for p in (strategy._ledger(config)["posts"] or {}).values() if p.get("measured")]
+
+def _engagement_bonus(config, arm: str) -> Tuple[float, int]:
+    """عائد التفاعل الحقيقي لهذا الذراع في [-1، 1]: log2(متوسط تفاعل منشوراته الناضجة ÷ وسيط كل منشورات
+    الحساب الناضجة) ÷ 2 ⇒ ضعف معدّل الحساب = +0.5، أربعة أضعاف = +1، النصف = −0.5. منشورات عمرها دون
+    ``engagement_min_age_hours`` لا تدخل (لم تأخذ فرصتها بعد)."""
+    import math
+    from statistics import median
+
+    from ..employee import engagement_eval
+
+    posts = engagement_eval.mature_posts(config)
     if len(posts) < 4:
         return 0.0, 0
-    mine = [int(p.get("engagement", 0) or 0) for p in posts if p.get("arm") == arm]
+    mine = [p["engagement"] for p in posts if p.get("arm") == arm]
     if not mine:
         return 0.0, 0
-    overall = sum(int(p.get("engagement", 0) or 0) for p in posts) / len(posts)
+    overall = median(p["engagement"] for p in posts)
     if overall <= 0:
-        return 0.0, len(mine)
-    return max(-1.0, min(1.0, (sum(mine) / len(mine)) / overall - 1.0)), len(mine)
+        return (0.5 if sum(mine) > 0 else 0.0), len(mine)
+    ratio = (sum(mine) / len(mine)) / overall
+    return max(-1.0, min(1.0, math.log2(max(ratio, 1 / 16)) / 2.0)), len(mine)
 
 
 def value(config, arm: str) -> Tuple[float, Dict[str, Any]]:
-    """قيمة الذراع المتعلَّمة في [-0.5, 0.5] تقريباً، مُرجَّحة بعدد العيّنات."""
+    """قيمة الذراع المتعلَّمة في [-0.5, 0.5] تقريباً. متى قيس تفاعل منشوراته يهيمن (65%) على نسبة
+    التنفيذ/الرفض (35%)؛ بلا قياس تبقى نسبة التنفيذ وحدها (أفعال لا تُقاس على حسابنا: إعجاب/متابعة…)."""
     rec = state(config)["arms"].get(arm)
     if not rec:
         return 0.0, {}
@@ -162,9 +174,13 @@ def value(config, arm: str) -> Tuple[float, Dict[str, Any]]:
     mean = (pos + 1.0) / (n + 2.0) - 0.5
     conf = min(1.0, n / _CONF_SAMPLES)
     bonus, bn = _engagement_bonus(config, arm)
-    v = mean * conf + 0.25 * bonus * min(1.0, bn / 3.0)
+    if bn:
+        w = ENGAGEMENT_WEIGHT * min(1.0, bn / 3.0)          # ثقة القياس تكبر بعدد المنشورات المقيسة
+        v = (1.0 - w) * mean * conf + w * 0.5 * bonus
+    else:
+        v = mean * conf
     return round(v, 4), {"n": int(n), "ok": int(rec["ok"]), "rej": int(rec["rej"]),
-                         "fail": int(rec["fail"]), "engagement_bonus": round(bonus, 2)}
+                         "fail": int(rec["fail"]), "engagement_bonus": round(bonus, 2), "measured_posts": bn}
 
 
 def is_suppressed(config, arm: str) -> bool:
@@ -189,6 +205,20 @@ def adjustment(config, action) -> Tuple[Optional[float], str]:
 
 
 # ─────────────────────────── learning curve ───────────────────────────
+def record_engagement(config, engagement: Dict[str, Any]) -> Dict[str, Any]:
+    """منحنى الأداء = درجة التفاعل الحقيقي (``engagement_eval``) — تُسجَّل مرة لكل قياس جديد فقط
+    (القياس كل ``metrics_read_every_minutes``؛ تسجيل الدرجة نفسها كل دورة يزيّف المنحنى)."""
+    st = state(config)
+    score = (engagement or {}).get("score")
+    sig = (engagement or {}).get("signature") or ""
+    if score is None or not sig or sig == st.get("engagement_sig"):
+        return {**curve(config), "recorded": False}
+    st["engagement_sig"] = sig
+    st["last_engagement"] = {"score": score, "label": engagement.get("label"),
+                             "totals": engagement.get("totals"), "posts": engagement.get("posts")}
+    return {**record_score(config, float(score)), "recorded": True}
+
+
 def record_score(config, score: float) -> Dict[str, Any]:
     st = state(config)
     scores = (list(st["scores"]) + [round(float(score), 1)])[-_SCORE_WINDOW:]

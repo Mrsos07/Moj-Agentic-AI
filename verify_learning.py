@@ -147,6 +147,7 @@ check("بتساوي كل شيء: يُفضَّل الذراع الذي نجح س�
 check("التفسير يذكر القيمة المتعلَّمة", "learned=" in pick[0].explanation, pick[0].explanation)
 
 print("5) العائد المتأخر: تفاعل المنشورات الحقيقي")
+from datetime import datetime, timedelta, timezone  # noqa: E402
 cfg4 = make_config()
 for i, (arm, eng) in enumerate([("publish_content|trend_participation", 90),
                                 ("publish_content|trend_participation", 110),
@@ -155,7 +156,9 @@ for i, (arm, eng) in enumerate([("publish_content|trend_participation", 90),
     strategy.record_published(cfg4, url=f"https://x.com/me/status/{i}", text="t", pillar="p",
                               format_id="insight", arm=arm)
     p = strategy._ledger(cfg4)["posts"][f"https://x.com/me/status/{i}"]
-    p.update(measured=True, engagement=eng)
+    # نُشر قبل يوم (منشور عمره ثوانٍ لا يُقيَّم: engagement_min_age_hours — 2026-12-21)
+    p.update(measured=True, engagement=eng,
+             posted_at=(datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds"))
 for arm in ("publish_content|trend_participation", "publish_content|daily_content_creator"):
     L.record(cfg4, arm, "ok")
 hi = L.value(cfg4, "publish_content|trend_participation")[0]

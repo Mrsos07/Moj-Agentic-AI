@@ -294,6 +294,29 @@
   - `status` and `test` are allowed (`chat.*`, read-only).
   - `replace` only gives instructions to upload from the card. Cookies are never pasted in chat.
 
+## Evaluation and learning are built on REAL engagement (owner decision, 2026-12-21) — `employee/engagement_eval.py`
+- Success = audience engagement (impressions, likes, reposts, replies from `read_own_metrics` → strategy ledger),
+  not "the action executed" and not the critic's taste.
+- `evaluate(config)`:
+  - Only mature posts count: ≥ `engagement_min_age_hours` (6). A post a few minutes old is never punished.
+  - The window is `engagement_window_days` (7). Each post uses `strategy.engagement_score` (one formula).
+  - Score = 6 + 4·log2(window avg ÷ the account's OWN median of older posts), clamped to [1, 10]: 2× = 10 (ممتاز),
+    1× = 6, ½ = 2. With < 3 older posts it uses the engagement-rate bands (1% ≈ 6.5, 3% ≈ 8.5, 5% ≈ 9.5).
+  - No measured mature posts → `score=None` («لا قياس كافٍ بعد»); nothing is invented.
+- Wiring:
+  - `EvaluatePhase` writes `evaluation.engagement`, the primary dimension.
+  - `LearnPhase` → `learning.record_engagement` puts the learning curve on engagement, ONCE per new measurement
+    (signature = urls + `measured_at`), and adds the numbers to the lesson.
+  - `CritiquePhase` no longer records its own score. `critique.finalize_score`: `score` = engagement when measured,
+    with `quality_score` kept separately. Low engagement (< 5) adds a `low_engagement` directive that names the best
+    format/pillar, and suppresses the duplicate `engagement_down`.
+  - The LLM critic is told engagement is the success measure.
+  - The graph episode gets `الأداء_الحقيقي`.
+- Arm values: when the arm's posts are measured, engagement weighs 65% (`ENGAGEMENT_WEIGHT`, scaled by up to 3
+  measured posts), using log2(arm avg ÷ account median)/2. Execution ok/fail/rejection is the other 35%. Unmeasurable
+  arms (like/follow…) keep the execution ratio alone.
+- Tests: `verify_engagement_eval.py` (in CI). `verify_learning` §5 posts are now backdated one day (maturity rule).
+
 ## AEOS runs 12 real stages, not 18 phases shown as 12 groups (2026-12-21) — `docs/AEOS_PHASES.md`
 - The engine registers 12 `Stage` objects (`cognition/stages.py`, built ONLY by `pipeline.build_phases`, which
   bootstrap AND `scripts/cycle_replay.py` both use).

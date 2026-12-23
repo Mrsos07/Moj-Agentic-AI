@@ -1429,10 +1429,19 @@ class EvaluatePhase(ICognitivePhase):
         impact = goal_progress.apply_measurements(context.config)
         quality = [r for r in results if r.get("success") and isinstance(r.get("output"), dict)
                    and "quality_issues" in r["output"]]
+        # مؤشر النجاح الأساسي: تفاعل الحساب الحقيقي (انطباعات/إعجابات/إعادات نشر/ردود) — قرار المالك
+        try:
+            from ..employee import engagement_eval
+
+            engagement = engagement_eval.evaluate(context.config)
+        except Exception:  # noqa: BLE001 - القياس لا يُسقط الدورة
+            logger.exception("engagement evaluation failed")
+            engagement = {"score": None, "label": "تعذّر القياس", "basis": "error"}
         context.scratch["evaluation"] = {
             "actions": len(results), "successes": successes, "failures": failures,
             "skipped": skipped,
-            # ثلاثة أبعاد منفصلة: التنفيذ، جودة النص، والأثر المقيس
+            # أربعة أبعاد منفصلة: الأداء الحقيقي (الأساس)، التنفيذ، جودة النص، وأثر الأهداف المقيس
+            "engagement": engagement,
             "execution": {"succeeded": successes, "failed": failures, "skipped": skipped},
             "quality": {"checked": len(quality),
                         "with_issues": sum(1 for r in quality if r["output"].get("quality_issues"))},
@@ -1456,8 +1465,20 @@ class LearnPhase(ICognitivePhase):
             logger.exception("experience recording failed")
             exp = {"ok": [], "fail": [], "rejected": [], "suspended": []}
         context.scratch["experience"] = exp
+        # منحنى التعلّم = الأداء الحقيقي (التفاعل)، لا رأي النقد في الكتابة — ويُسجَّل فقط عند قياس جديد
+        engagement = (context.scratch.get("evaluation") or {}).get("engagement") or {}
+        try:
+            context.scratch["performance_curve"] = learning.record_engagement(context.config, engagement)
+        except Exception:  # noqa: BLE001
+            logger.exception("engagement learning failed")
         # درس مقروء من التجربة (كان قالباً ثابتاً «executed X(succeeded)» لا يُتعلَّم منه)
         bits = []
+        if engagement.get("score") is not None and context.scratch.get("performance_curve", {}).get("recorded"):
+            from ..employee.engagement_eval import summary_line
+
+            best = engagement.get("best_post") or {}
+            bits.append(summary_line(engagement) + (
+                f"؛ الأنجح: {best.get('format') or '—'}/{best.get('pillar') or '—'}" if best else ""))
         if exp["ok"]:
             bits.append("نجح: " + "، ".join(dict.fromkeys(exp["ok"])))
         if exp["fail"]:
@@ -1522,7 +1543,8 @@ class CritiquePhase(ICognitivePhase):
                 0, f"⚠️ الدرس «{esc['lesson'][:90]}» لم ينفع بعد {esc['seen_after']} دورات — "
                    "غيّر النهج كلياً لا الصياغة.")
         C.store_critique(context.config, result)
-        curve = learning.record_score(context.config, float(result.get("score") or 0))
+        # المنحنى يسجّله التعلّم من التفاعل الحقيقي (record_engagement) — لا رأي النقد في الكتابة
+        curve = context.scratch.get("performance_curve") or learning.curve(context.config)
         context.scratch["critique"] = result
         # الدروس طويلة المدى: الصيغة المكرّرة لفكرة قائمة تقوّي الأصل ولا تُضاف نسخة
         # (قيس: 5 صيغ لـ«انشر عن اليمن بعنوان صادم» محفوظة كخمسة دروس مستقلة).
@@ -1545,10 +1567,19 @@ class CritiquePhase(ICognitivePhase):
             logger.debug("storing critique lessons failed", exc_info=True)
 
         account = getattr(context.config, "account_username", "") or "الموظف الذكي"
-        lines = [f"🧪 **تقييم دورة @{account}: {result.get('score')}/10**"]
+        from ..employee.engagement_eval import summary_line
+
+        eng = (result.get("findings") or {}).get("engagement_eval") or {}
+        if result.get("score_basis") == "engagement":
+            lines = [f"📈 **أداء @{account} الحقيقي: {result.get('score')}/10 — {eng.get('label', '')}**",
+                     f"_{summary_line(eng)}_"]
+        else:
+            lines = [f"📈 **أداء @{account}:** {summary_line(eng)}"]
         if curve.get("trend") in ("up", "down", "flat"):
             arrow = {"up": "↑ يتحسّن", "down": "↓ يتراجع", "flat": "→ مستقر"}[curve["trend"]]
-            lines[0] += f" · المنحنى {curve['recent_avg']} (كان {curve['previous_avg']}) {arrow}"
+            lines[0] += f" · منحنى التفاعل {curve['recent_avg']} (كان {curve['previous_avg']}) {arrow}"
+        if result.get("quality_score") is not None:
+            lines.append(f"🧪 جودة كتابة الدورة (ثانوية): {result['quality_score']}/10")
         if result.get("verdict"):
             lines.append(f"_{result['verdict']}_")
         exp = context.scratch.get("experience") or {}
@@ -2070,6 +2101,16 @@ class GraphMemoryPhase(ICognitivePhase):
                 "ناجحة": evaluation.get("successes", 0),
                 "فاشلة": evaluation.get("failures", 0),
             }
+            eng = evaluation.get("engagement") or {}
+            if eng.get("score") is not None:
+                t, best = eng.get("totals") or {}, eng.get("best_post") or {}
+                episode["الأداء_الحقيقي"] = {
+                    "الدرجة": eng["score"], "التقدير": eng.get("label"),
+                    "انطباعات": t.get("views", 0), "إعجابات": t.get("likes", 0),
+                    "إعادات_نشر": t.get("reposts", 0), "ردود": t.get("replies", 0),
+                    "الأنجح": {"الصيغة": best.get("format", ""), "المحور": best.get("pillar", ""),
+                               "النص": str(best.get("text") or "")[:120]},
+                }
         if lesson:
             episode["الدرس_المستفاد"] = str(lesson)[:400]
         if emo.get("mood"):
